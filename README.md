@@ -92,3 +92,10 @@ generated from `src/careerbench_runner/conf.py`.
 ## Stack
 
 Python 3.14+, Django 5, Django Ninja, Celery with Redis, Postgres, uvicorn.
+
+## License
+
+CareerBench Runner is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). The names are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
+
+The bench (personas, goals, and evals) is a separate repository and is not covered by this license.
+
