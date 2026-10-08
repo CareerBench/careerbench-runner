@@ -1,0 +1,136 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ project_name }} Explorer{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300..700;1,300..700&family=Lora:ital,wght@0,500..700;1,500..700&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            cream: '#FFFAEE',
+            aubergine: '#413A53',
+            plum: '#632E62',
+            offwhite: '#FBF7FF',
+            muted: '#7D758A',
+            mid: '#595959',
+            line: '#D8D8D8',
+            purple: { DEFAULT: '#C285F7', 100: '#EFE0FD' },
+            orange: '#FF4F00',
+            coral: { DEFAULT: '#FF8052', 200: '#FFB191' },
+            mint: { DEFAULT: '#A7F0E0', 100: '#ECFBF8' },
+            peri: { DEFAULT: '#5677EC', 200: '#B2C0F7' },
+            magenta: '#DB3C7B',
+            pass: { bg: '#e5f4ec', fg: '#1f7a4d', dot: '#2b9e66' },
+            fail: { bg: '#fbe7e6', fg: '#a82f2b', dot: '#d1403a' },
+            na: { bg: '#f0eef2', fg: '#7D758A', dot: '#c9c4d0' },
+            track: '#f0eef2',
+            warm: '#faf6ef',
+          },
+          fontFamily: {
+            display: ['"Tiempos Headline"', 'Lora', '"Source Serif 4"', 'Georgia', 'serif'],
+            sans: ['Inter', '"Helvetica Neue"', 'Arial', 'sans-serif'],
+            mono: ['ui-monospace', 'Menlo', 'Consolas', 'monospace'],
+          },
+          boxShadow: {
+            card: '0 2px 10px rgba(65,58,83,.10)',
+            lift: '0 10px 30px rgba(65,58,83,.18)',
+            modal: '0 24px 64px rgba(65,58,83,.40)',
+            bub: '0 1px 5px rgba(65,58,83,.10)',
+            tab: '0 1px 3px rgba(65,58,83,.14)',
+          },
+          borderRadius: {
+            card: '12px',
+            modal: '14px',
+          },
+        },
+      },
+    };
+  </script>
+  <link rel="stylesheet" href="{% static 'explorer/explorer.css' %}">
+  <script src="{% static 'explorer/htmx.min.js' %}" defer></script>
+</head>
+<body class="min-h-screen bg-cream text-aubergine font-sans font-light antialiased">
+  <header class="sticky top-0 z-[60] flex flex-none items-center gap-[13px] border-b border-line bg-cream px-[26px] py-3">
+    <a href="{% url 'explorer:jobs_list' %}" class="flex items-center gap-[13px] text-inherit no-underline hover:opacity-90">
+      <span class="font-display text-[17px] font-semibold tracking-[-0.01em] text-aubergine">{{ project_name }} Explorer</span>
+    </a>
+    <nav class="ml-3 flex items-center gap-4 text-[13px]" aria-label="Explorer sections">
+      <a href="{% url 'explorer:runs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Runs</a>
+      <a href="{% url 'explorer:jobs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Jobs</a>
+    </nav>
+    <div class="flex-1"></div>
+    <div class="font-mono text-[11px] text-muted">evaluation suite</div>
+  </header>
+
+  {% block body %}{% endblock %}
+
+  <div id="modal-root"></div>
+
+  <script>
+    document.addEventListener('click', function (e) {
+      var root = document.getElementById('modal-root');
+      if (!root) return;
+      if (e.target.matches('.modal-overlay') || e.target.closest('[data-close]')) {
+        root.innerHTML = '';
+      }
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        var root = document.getElementById('modal-root');
+        if (root) root.innerHTML = '';
+      }
+    });
+
+    // Grid matrix zoom (buttons live inside the swappable #run-body, so the
+    // function must be defined once at page level).
+    function matrixZoom(delta) {
+      var el = document.getElementById('grid-scroll');
+      if (!el) return;
+      var cur = parseInt(getComputedStyle(el).getPropertyValue('--cell-size')) || 48;
+      var next = Math.max(16, Math.min(96, cur + delta));
+      el.style.setProperty('--cell-size', next + 'px');
+    }
+
+    // The run nav-header stays put while htmx swaps #run-body / #evals-body, so
+    // active-state styling for the tabs is re-synced here from the request path.
+    document.body.addEventListener('htmx:afterOnLoad', function (evt) {
+      var path = (evt.detail && evt.detail.pathInfo && evt.detail.pathInfo.requestPath) || '';
+      var isGrid = path.indexOf('/grid/') !== -1;
+      var isEvals = path.indexOf('/evals/') !== -1;
+      if (!isGrid && !isEvals) return;
+
+      document.querySelectorAll('[data-view-tab]').forEach(function (el) {
+        var on = el.getAttribute('data-view-tab') === (isEvals ? 'evals' : 'grid');
+        el.classList.toggle('border-aubergine', on);
+        el.classList.toggle('font-semibold', on);
+        el.classList.toggle('text-aubergine', on);
+        el.classList.toggle('border-transparent', !on);
+        el.classList.toggle('font-normal', !on);
+        el.classList.toggle('text-muted', !on);
+      });
+
+      if (!isEvals) return;
+      var isDet = path.indexOf('tab=deterministic') !== -1;
+      document.querySelectorAll('[data-tab]').forEach(function (el) {
+        var on = el.getAttribute('data-tab') === (isDet ? 'deterministic' : 'llm');
+        el.classList.toggle('bg-white', on);
+        el.classList.toggle('text-aubergine', on);
+        el.classList.toggle('shadow-tab', on);
+        el.classList.toggle('text-muted', !on);
+      });
+      var toolbar = document.getElementById('evals-toolbar');
+      var sort = document.getElementById('evals-sort');
+      // Keep the goal filter visible on both tabs; only hide Sort on det.
+      if (sort) sort.classList.toggle('hidden', isDet);
+      else if (toolbar) toolbar.classList.toggle('hidden', isDet);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# Image context is the repo root. The image gets src/, manage.py, docker/ and
+# docs/. The root .git is excluded; `.git` here matches only the root.
+.git
+.env
+.env.*
+!.env.example
+.mcp.json
+.venv
+**/.venv
+**/__pycache__
+**/*.pyc
+staticfiles
+*.egg-info

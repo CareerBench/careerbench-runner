@@ -1,0 +1,65 @@
+"""OpenRouter client for persona LLM completions (OpenAI-compatible chat completions)."""
+from __future__ import annotations
+
+from typing import Any
+
+import httpx
+from django.conf import settings
+
+from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
+from careerbench_runner.llm.config import effort_from_settings
+from careerbench_runner.llm.openai_client import OpenAIClient
+from careerbench_runner.llm.ratelimit import RateLimitGuard
+
+
+def check_model_exists(model: str) -> None:
+    """Reject a model id OpenRouter does not serve, so a typo fails here and not in every transcript."""
+    try:
+        resp = httpx.get(f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/models", timeout=10.0)
+        resp.raise_for_status()
+        known = {m.get("id") for m in resp.json().get("data", [])}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise ValueError(f"Could not check the model against OpenRouter's model list: {exc}") from exc
+    if model not in known:
+        raise ValueError(f"OpenRouter does not serve a model called {model!r} (GET /models)")
+
+
+class OpenRouterClient(OpenAIClient):
+    """Persona completions through OpenRouter.
+
+    ``reasoning_effort`` (``low``, ``medium``, ``high``, or ``none`` for no
+    reasoning) is the job's persona effort; when omitted it comes from the
+    Anthropic thinking settings, so a Claude persona served through OpenRouter
+    thinks the way it does on the Anthropic API, under the same token ceiling.
+    """
+
+    provider = "openrouter"
+
+    def __init__(
+        self,
+        reasoning_effort: str | None = None,
+        timeout: float = 120.0,
+        max_retries: int | None = None,
+        rate_limits: RateLimitGuard | None = None,
+    ) -> None:
+        if not settings.OPENROUTER_API_KEY:
+            raise ValueError("OPENROUTER_API_KEY is required")
+        super().__init__(
+            api_key=settings.OPENROUTER_API_KEY,
+            base_url=settings.OPENROUTER_BASE_URL,
+            timeout=timeout,
+            max_retries=max_retries,
+            rate_limits=rate_limits,
+        )
+        effort = reasoning_effort or effort_from_settings()
+        self.reasoning_effort = None if effort == "none" else effort
+
+    def _completion_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
+        """With reasoning on, the ceiling covers reasoning and reply together, as on Anthropic."""
+        if not self.reasoning_effort:
+            return super()._completion_kwargs(temperature, max_tokens)
+        return {
+            "temperature": temperature,
+            "max_tokens": THINKING_MAX_TOKENS,
+            "extra_body": {"reasoning": {"effort": self.reasoning_effort}},
+        }

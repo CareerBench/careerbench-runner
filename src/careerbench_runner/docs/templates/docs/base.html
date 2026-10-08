@@ -1,0 +1,35 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-excalidraw-cdn="{{ excalidraw_cdn }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ project_name }} docs{% endblock %}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..700&family=Lora:wght@500..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{% static 'docs/docs.css' %}">
+  <style>{{ highlight_css|safe }}</style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{% url 'docs:index' %}">{{ project_name }} <span>docs</span></a>
+  <nav class="links">
+    <a href="/api/docs">API</a>
+    <a href="/">Explorer</a>
+    <a href="{% url 'admin:index' %}">Admin</a>
+  </nav>
+</header>
+<div class="layout {% block layout_class %}{% endblock %}">
+  <aside class="sidebar">
+    {% for section in sections %}{% include "docs/_section.html" %}{% endfor %}
+    {% if internal_sections %}
+      <div class="internal-divider" title="Notes of the organisation running this deployment; staff only">Internal</div>
+      {% for section in internal_sections %}{% include "docs/_section.html" %}{% endfor %}
+    {% endif %}
+  </aside>
+  <main class="content">{% block content %}{% endblock %}</main>
+  {% block aside %}{% endblock %}
+</div>
+<script type="module" src="{% static 'docs/excalidraw-viewer.js' %}"></script>
+</body>
+</html>

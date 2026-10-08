@@ -1,0 +1,72 @@
+# CareerBench Runner's stack: Postgres, Redis, the API, one generation worker, one eval
+# worker and beat, all from the same image. Ports and bind mounts for development
+# are in docker-compose.override.yml.
+x-app: &app
+  build:
+    context: .
+  env_file:
+    - ./.env
+  environment: &app-env
+    DJANGO_SETTINGS_MODULE: careerbench_runner.settings.development
+    POSTGRES_HOST: db
+    REDIS_URL: redis://redis:6379/0
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: careerbench
+      POSTGRES_USER: careerbench
+      POSTGRES_PASSWORD: careerbench
+    volumes:
+      - careerbench-postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U careerbench -d careerbench"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  api:
+    <<: *app
+    command: ["docker/run_django.sh"]
+    ports:
+      - "${CAREERBENCH_PORT:-1080}:8090"
+
+  # One worker per queue family (src/careerbench_runner/jobs/queues.py); same
+  # image, only CELERY_QUEUES differs.
+  worker:
+    <<: *app
+    command: ["docker/run_celery_worker.sh"]
+    environment:
+      <<: *app-env
+      CELERY_QUEUES: gen,default
+
+  worker-eval:
+    <<: *app
+    command: ["docker/run_celery_worker.sh"]
+    environment:
+      <<: *app-env
+      CELERY_QUEUES: eval
+
+  # Periodic tasks: the judge-batch poller and the metrics publisher. One replica.
+  beat:
+    <<: *app
+    command: ["docker/run_celery_beat.sh"]
+
+volumes:
+  careerbench-postgres-data:

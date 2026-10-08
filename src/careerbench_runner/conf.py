@@ -1,0 +1,320 @@
+"""CareerBench configuration: every environment variable, typed and documented, read once.
+
+``careerbench/settings/base.py`` builds the usual UPPERCASE Django settings from
+:data:`config`, so application code keeps using ``django.conf.settings`` and tests
+keep using ``override_settings``. This module is the one place that knows a
+variable's name, type, default and meaning; ``manage.py config_reference`` renders
+it as documentation, and a typo in ``.env`` fails at startup instead of at first use.
+
+Adding a setting: add a field with :func:`setting` to the right section (or a new
+section), then map it in the settings module.
+"""
+from __future__ import annotations
+
+import json
+import os
+from collections.abc import Callable, Mapping
+import copy
+from dataclasses import MISSING, dataclass, field, fields
+from typing import Any, get_type_hints
+
+
+def setting(env: str, default: Any, help: str, *, parse: Callable[[str], Any] | None = None, alias: str | None = None) -> Any:
+    """A dataclass field bound to environment variable ``env`` (``alias`` is a legacy name)."""
+    metadata = {"env": env, "help": help, "parse": parse, "alias": alias}
+    if isinstance(default, (list, dict)):
+        return field(default_factory=lambda: copy.deepcopy(default), metadata=metadata)
+    return field(default=default, metadata=metadata)
+
+
+def _default_of(f) -> Any:
+    return f.default_factory() if f.default is MISSING else f.default
+
+
+def csv(raw: str) -> list[str]:
+    return [item.strip() for item in raw.split(",") if item.strip()]
+
+
+def flag(raw: str) -> bool:
+    return raw == "1"
+
+
+def json_or_default(default: Any) -> Callable[[str], Any]:
+    def parse(raw: str) -> Any:
+        try:
+            return json.loads(raw)
+        except json.JSONDecodeError:
+            return default
+
+    return parse
+
+
+ANTHROPIC_ONLY_ERROR = "only 'anthropic' is supported"
+PANEL_NEEDS_ANTHROPIC_ERROR = (
+    "the judge panel needs an anthropic judge; openai is only an optional additional judge"
+)
+
+
+def anthropic_provider(raw: str) -> str:
+    """A provider CareerBench runs itself (applicability gate): Anthropic only."""
+    provider = raw.strip().lower()
+    if provider != "anthropic":
+        raise ValueError(ANTHROPIC_ONLY_ERROR)
+    return provider
+
+
+PERSONA_PROVIDER_ERROR = "only 'anthropic' and 'openrouter' are supported"
+
+
+def persona_provider(raw: str) -> str:
+    """The persona LLM's provider: Anthropic, or any model OpenRouter serves."""
+    provider = raw.strip().lower()
+    if provider not in ("anthropic", "openrouter"):
+        raise ValueError(PERSONA_PROVIDER_ERROR)
+    return provider
+
+
+PERSONA_EFFORT_ERROR = "effort must be 'low', 'medium', 'high' or 'none'"
+
+
+def persona_effort(raw: str) -> str:
+    """The persona's reasoning effort; ``none`` turns reasoning off."""
+    effort = raw.strip().lower()
+    if effort not in ("low", "medium", "high", "none"):
+        raise ValueError(PERSONA_EFFORT_ERROR)
+    return effort
+
+
+def check_panel_has_anthropic(providers: list[str]) -> None:
+    if "anthropic" not in providers:
+        raise ValueError(PANEL_NEEDS_ANTHROPIC_ERROR)
+
+
+class ConfigError(ValueError):
+    """An environment variable could not be parsed."""
+
+
+@dataclass(frozen=True)
+class Section:
+    """A group of settings. Subclasses declare fields with :func:`setting`."""
+
+    title: str = field(default="", init=False, repr=False, compare=False)
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str], **nested: Any):
+        hints = get_type_hints(cls)
+        values: dict[str, Any] = dict(nested)
+        for f in fields(cls):
+            if f.name in values or "env" not in f.metadata:
+                continue
+            meta = f.metadata
+            raw = env.get(meta["env"])
+            if raw is None and meta["alias"]:
+                raw = env.get(meta["alias"])
+            default = _default_of(f)
+            if raw is None:
+                values[f.name] = default
+                continue
+            parse = meta["parse"] or _parser_for(hints.get(f.name), default)
+            try:
+                values[f.name] = parse(raw)
+            except (TypeError, ValueError) as exc:
+                raise ConfigError(f"{meta['env']}={raw!r}: {exc}") from exc
+        return cls(**values)
+
+    @classmethod
+    def documented_fields(cls):
+        """``(env, default, help)`` for every variable in this section."""
+        return [
+            (f.metadata["env"], _default_of(f), f.metadata["help"])
+            for f in fields(cls)
+            if "env" in f.metadata
+        ]
+
+
+def _parser_for(type_hint: Any, default: Any) -> Callable[[str], Any]:
+    if type_hint is bool or isinstance(default, bool):
+        return flag
+    if type_hint is int or (isinstance(default, int) and not isinstance(default, bool)):
+        return int
+    if type_hint is float or isinstance(default, float):
+        return float
+    if isinstance(default, list):
+        return csv
+    return str
+
+
+# ── Sections ─────────────────────────────────────────────────────────────────
+
+
+@dataclass(frozen=True)
+class DjangoConfig(Section):
+    title = "Django"
+    secret_key: str = setting("DJANGO_SECRET_KEY", "dev-insecure-change-me", "Django secret key; required in production")
+    debug: bool = setting("DJANGO_DEBUG", True, "Debug mode (1/0)")
+    allowed_hosts: list[str] = setting("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "api"], "Comma-separated Host header allowlist")
+    csrf_trusted_origins: list[str] = setting("DJANGO_CSRF_TRUSTED_ORIGINS", [], "Comma-separated origins with scheme (HTTPS admin/explorer)")
+    environment: str = setting("ENVIRONMENT", "local", "Deployment name; the Environment dimension on metrics")
+    project_name: str = setting("PROJECT_NAME", "CareerBench Runner", "Display name of this deployment: API title, docs, Explorer and admin headers")
+
+
+@dataclass(frozen=True)
+class DatabaseConfig(Section):
+    title = "Database"
+    name: str = setting("POSTGRES_DB", "careerbench", "Database name")
+    user: str = setting("POSTGRES_USER", "careerbench", "Database user")
+    password: str = setting("POSTGRES_PASSWORD", "careerbench", "Database password")
+    host: str = setting("POSTGRES_HOST", "db", "Database host")
+    port: str = setting("POSTGRES_PORT", "5432", "Database port")
+    via_proxy: bool = setting("POSTGRES_VIA_PROXY", False, "1 behind a connection pooler: TLS required, no prepared statements or server-side cursors")
+
+
+@dataclass(frozen=True)
+class CeleryConfig(Section):
+    title = "Celery"
+    broker_url: str = setting("REDIS_URL", "redis://redis:6379/0", "Broker and result backend (rediss://...?ssl_cert_reqs=required for ElastiCache TLS)")
+    task_time_limit: int = setting("CELERY_TASK_TIME_LIMIT", 1800, "Hard kill per task, seconds")
+    task_soft_time_limit: int = setting("CELERY_TASK_SOFT_TIME_LIMIT", 1500, "Soft limit per task, seconds")
+    worker_concurrency: int = setting("CELERY_WORKER_CONCURRENCY", 4, "Prefork pool size per worker process")
+    worker_prefetch_multiplier: int = setting("CELERY_WORKER_PREFETCH_MULTIPLIER", 1, "Tasks a worker reserves ahead; 1 keeps long transcripts spread across workers")
+
+
+@dataclass(frozen=True)
+class AdmissionConfig(Section):
+    title = "Admission control"
+    max_concurrent: int = setting("MAX_CONCURRENT_CELERY_TASKS", 20, "Fallback cap on pending/in-progress work per queue before 429")
+    gen: int | None = setting("MAX_CONCURRENT_GEN", None, "Cap for transcripts on the default generation queue `gen` (default: the fallback)", parse=int)
+    eval: int | None = setting("MAX_CONCURRENT_EVAL", None, "Cap for eval result rows (default: the fallback)", parse=int)
+
+    def cap(self, value: int | None) -> int:
+        return self.max_concurrent if value is None else value
+
+
+@dataclass(frozen=True)
+class CompareConfig(Section):
+    title = "Compare"
+    applicability_drift_threshold: float = setting("COMPARE_APPLICABILITY_DRIFT_THRESHOLD", 0.10, "Flag an eval whose applicable-row count moved by more than this fraction vs the baseline")
+
+
+@dataclass(frozen=True)
+class MetricsConfig(Section):
+    title = "Metrics"
+    enabled: bool = setting("METRICS_CLOUDWATCH_ENABLED", False, "Publish QueueDepth / ActiveWork / ProvisionedTargets / RateLimitHits to CloudWatch from beat")
+    namespace: str = setting("METRICS_NAMESPACE", "CareerBench", "CloudWatch namespace")
+    region: str = setting("METRICS_AWS_REGION", "", "Region for the CloudWatch client (empty: the AWS SDK's own resolution)", alias="AWS_REGION")
+    interval_s: int = setting("METRICS_INTERVAL_S", 60, "Beat interval for metrics.publish")
+
+
+@dataclass(frozen=True)
+class ProvidersConfig(Section):
+    title = "LLM providers"
+    openai_api_key: str = setting("OPENAI_API_KEY", "", "OpenAI API key (only for an optional additional openai judge)")
+    openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com", "OpenAI base URL")
+    anthropic_api_key: str = setting("ANTHROPIC_API_KEY", "", "Anthropic API key (anthropic persona LLM, judges, Agent SDK)")
+    anthropic_base_url: str = setting("ANTHROPIC_BASE_URL", "https://api.anthropic.com", "Anthropic base URL")
+    anthropic_thinking_type: str = setting("ANTHROPIC_THINKING_TYPE", "adaptive", "Anthropic thinking mode; with adaptive or enabled, ANTHROPIC_THINKING_EFFORT is also the default persona effort (none otherwise)")
+    anthropic_thinking_effort: str = setting("ANTHROPIC_THINKING_EFFORT", "high", "Anthropic thinking effort; also the default persona effort (a job's persona_llm.effort takes precedence)")
+    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM)")
+    openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions)")
+    openrouter_max_retries: int = setting("OPENROUTER_MAX_RETRIES", 3, "Attempts per openrouter advisor reply on 429, 5xx and timeouts")
+    shared_cooldown: bool = setting("PROVIDER_SHARED_COOLDOWN", True, "After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py)")
+
+
+@dataclass(frozen=True)
+class PersonaConfig(Section):
+    title = "Persona LLM"
+    provider: str = setting("PERSONA_LLM_PROVIDER", "anthropic", "anthropic, or openrouter (PERSONA_ROLEPLAYING_LLM is then an OpenRouter model id)", parse=persona_provider)
+    model: str = setting("PERSONA_ROLEPLAYING_LLM", "claude-sonnet-4-6", "Model that plays the learner; a job's persona_llm override takes precedence")
+    temperature: float = setting("PERSONA_TEMPERATURE", 0.7, "Persona sampling temperature")
+    max_retries: int = setting("PERSONA_MAX_RETRIES", 5, "Total attempts per persona LLM call")
+    backoff_initial_seconds: float = setting("PERSONA_BACKOFF_INITIAL_SECONDS", 2.0, "Backoff start for provider 429s")
+    backoff_max_seconds: float = setting("PERSONA_BACKOFF_MAX_SECONDS", 60.0, "Backoff cap")
+    max_retry_after_seconds: float = setting("PERSONA_MAX_RETRY_AFTER_SECONDS", 60.0, "Longest Retry-After honoured")
+    max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 12, "Messages (both sides) before a conversation stops with max_messages")
+
+
+@dataclass(frozen=True)
+class DocsConfig(Section):
+    title = "Documentation"
+    root: str = setting("DOCS_ROOT", "", "Folder with nav.yaml, Markdown pages and diagrams/ (default: the repo's docs/); settings.DOCS_ROOTS may append more")
+    public: bool = setting("DOCS_PUBLIC", False, "Serve /docs/ without a staff login")
+    excalidraw_cdn: str = setting("DOCS_EXCALIDRAW_CDN", "https://esm.sh", "ES-module CDN the browser loads Excalidraw and React from (or a vendored copy)")
+
+
+@dataclass(frozen=True)
+class BenchContentConfig(Section):
+    title = "Bench content"
+    goal_refs_path: str = setting("GOAL_REFS_PATH", "", "YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs")
+
+
+DEFAULT_JUDGE_PANEL = [
+    {"provider": "anthropic", "model_identifier": "claude-opus-4-6"},
+]
+
+
+def judge_panel(raw: str) -> list[dict[str, str]]:
+    panel = json_or_default(DEFAULT_JUDGE_PANEL)(raw)
+    if not isinstance(panel, list) or not all(isinstance(j, dict) for j in panel):
+        raise ValueError("must be a JSON list of {provider, model_identifier}")
+    check_panel_has_anthropic([str(j.get("provider", "")).strip().lower() for j in panel])
+    return panel
+
+
+@dataclass(frozen=True)
+class JudgeConfig(Section):
+    title = "Eval / LLM-as-judge"
+    max_workers_per_provider: int = setting("JUDGE_MAX_WORKERS_PER_PROVIDER", 4, "Parallel judge calls per provider inside one eval pair")
+    applicability_provider: str = setting("APPLICABILITY_LLM_PROVIDER", "anthropic", "Provider of the applicability check (anthropic only)", parse=anthropic_provider)
+    applicability_model: str = setting("APPLICABILITY_LLM", "claude-sonnet-4-6", "Model of the applicability check")
+    panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one", parse=judge_panel)
+    mode: str = setting("JUDGE_MODE", "sync", "Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat)")
+    batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
+
+
+@dataclass(frozen=True)
+class Config:
+    """Everything the public CareerBench Runner reads from the environment, grouped.
+
+    An extension defines its own aggregate the same way and appends it to
+    ``settings.CAREERBENCH_CONFIGS`` so ``config_reference`` documents both.
+    """
+
+    django: DjangoConfig
+    database: DatabaseConfig
+    celery: CeleryConfig
+    admission: AdmissionConfig
+    compare: CompareConfig
+    metrics: MetricsConfig
+    providers: ProvidersConfig
+    persona: PersonaConfig
+    content: BenchContentConfig
+    judge: JudgeConfig
+    docs: DocsConfig
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Config:
+        env = os.environ if env is None else env
+        return cls(
+            django=DjangoConfig.from_env(env),
+            database=DatabaseConfig.from_env(env),
+            celery=CeleryConfig.from_env(env),
+            admission=AdmissionConfig.from_env(env),
+            compare=CompareConfig.from_env(env),
+            metrics=MetricsConfig.from_env(env),
+            providers=ProvidersConfig.from_env(env),
+            persona=PersonaConfig.from_env(env),
+            content=BenchContentConfig.from_env(env),
+            judge=JudgeConfig.from_env(env),
+            docs=DocsConfig.from_env(env),
+        )
+
+    def sections(self) -> list[Section]:
+        """Every section, nested ones included, in documentation order."""
+        return [
+            self.django, self.database, self.celery, self.admission, self.compare,
+            self.metrics, self.providers, self.persona, self.content, self.judge, self.docs,
+        ]
+
+
+config = Config.from_env()
+"""The process-wide configuration, read from the environment at import time."""

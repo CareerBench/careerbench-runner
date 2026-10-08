@@ -1,0 +1,38 @@
+# Development: the checkout is bind-mounted so code and docs reload without a
+# rebuild; the bench content, a sibling checkout (../eval-persona-goal-content),
+# is mounted read-only for `just load-content`.
+x-dev-mounts: &dev-mounts
+  - ./src:/src/app/src
+  - ./manage.py:/src/app/manage.py:ro
+  - ./docs:/src/app/docs:ro
+  - ./reports:/src/app/reports
+  - ../eval-persona-goal-content:/eval-persona-goal-content:ro
+
+services:
+  db:
+    ports:
+      - "${CAREERBENCH_DB_PORT:-5433}:5432"
+
+  redis:
+    ports:
+      - "${CAREERBENCH_REDIS_PORT:-6381}:6379"
+
+  api:
+    user: root  # the bind-mounted checkout belongs to you; makemigrations must be able to write it
+    volumes: *dev-mounts
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  worker:
+    user: root  # the bind-mounted checkout belongs to you; makemigrations must be able to write it
+    volumes: *dev-mounts
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  worker-eval:
+    user: root  # the bind-mounted checkout belongs to you; makemigrations must be able to write it
+    volumes: *dev-mounts
+
+  beat:
+    user: root  # the bind-mounted checkout belongs to you; makemigrations must be able to write it
+    volumes: *dev-mounts

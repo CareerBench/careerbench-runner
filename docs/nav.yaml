@@ -1,0 +1,29 @@
+# Navigation for /docs/ (the docs app in src/careerbench_runner/docs). `file` is
+# relative to this folder. A deployment that installs more apps appends its own
+# docs folder to settings.DOCS_ROOTS; its nav.yaml is merged after this one, and
+# sections flagged `internal: true` stay staff-only even when DOCS_PUBLIC is on.
+sections:
+  - title: Start here
+    pages:
+      - {slug: index, title: What CareerBench Runner is, file: index.md}
+      - {slug: operations/running-locally, title: Running it locally, file: operations/running-locally.md}
+  - title: Concepts
+    pages:
+      - {slug: concepts/targets, title: Targets, file: concepts/targets.md}
+      - {slug: concepts/evals-and-content, title: Bench content and evals, file: concepts/evals-and-content.md}
+      - {slug: concepts/personas, title: Personas, file: concepts/personas.md}
+  - title: Architecture
+    pages:
+      - {slug: architecture/overview, title: System overview, file: architecture/overview.md}
+      - {slug: architecture/code-structure, title: Code structure, file: architecture/code-structure.md}
+      - {slug: architecture/target-contract, title: Writing a target interface, file: architecture/target-contract.md}
+      - {slug: architecture/conversation, title: One conversation, end to end, file: architecture/conversation.md}
+      - {slug: architecture/data-model, title: Data model, file: architecture/data-model.md}
+  - title: Features
+    pages:
+      - {slug: features/api, title: REST API, file: features/api.md}
+      - {slug: features/explorer, title: Eval Explorer, file: features/explorer.md}
+  - title: Operations
+    pages:
+      - {slug: operations/configuration, title: Configuration reference, file: operations/configuration.md}
+      - {slug: operations/rate-limits, title: Upstream rate limits, file: operations/rate-limits.md}

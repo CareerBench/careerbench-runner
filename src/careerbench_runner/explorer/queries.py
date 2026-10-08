@@ -1,0 +1,2292 @@
+"""View-model builders for the Synthetic Eval Explorer.
+
+These functions translate the EvalRun / Transcript / EvalResult schema into the
+shapes the mockup expects (runs list, persona x goal grid, evals list, eval
+definition drilldown, and conversation view). Aggregation semantics match
+``evals.reporting`` so numbers line up with ``just eval-report``.
+"""
+from __future__ import annotations
+
+import uuid
+import json
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from django.core.cache import cache
+from django.db.models import Count, Q
+
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, TranscriptStatus
+from careerbench_runner.llm.config import persona_llm_or_default
+from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.evals.reporting import BucketCounts, run_judges_label
+from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
+from careerbench_runner.targets.registry import registry
+from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
+
+# Count expressions mirroring evals.reporting._aggregate_buckets, reusable for
+# both overall aggregates and values().annotate() group-bys.
+_BUCKET_ANNOTATIONS = dict(
+    tasks_total=Count("id"),
+    tasks_pending=Count(
+        "id",
+        filter=Q(
+            status__in=[
+                EvalResultStatus.PENDING,
+                EvalResultStatus.IN_PROGRESS,
+            ]
+        ),
+    ),
+    tasks_completed=Count("id", filter=Q(status=EvalResultStatus.COMPLETED)),
+    n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
+    n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
+    n_not_applicable=Count("id", filter=Q(applicable=False)),
+    n_errors=Count(
+        "id",
+        filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
+    ),
+)
+
+
+# Cell/badge coloring: saturated fail→pass endpoints (V2 base, boosted so
+# mid-rate cells don't read as muddy gray-green on cream).
+_PALETTE = {
+    "pass": (16, 168, 90),
+    "fail": (228, 46, 40),
+    "na": (203, 198, 210),
+}
+
+
+def _lerp(a: tuple, b: tuple, t: float) -> tuple[int, int, int]:
+    return (
+        round(a[0] + (b[0] - a[0]) * t),
+        round(a[1] + (b[1] - a[1]) * t),
+        round(a[2] + (b[2] - a[2]) * t),
+    )
+
+
+def _boost_chroma(rgb: tuple[int, int, int], amount: float = 0.22) -> tuple[int, int, int]:
+    """Pull midtones away from gray after RGB lerp (which desaturates)."""
+    r, g, b = rgb
+    avg = (r + g + b) / 3.0
+    return (
+        max(0, min(255, round(r + (r - avg) * amount))),
+        max(0, min(255, round(g + (g - avg) * amount))),
+        max(0, min(255, round(b + (b - avg) * amount))),
+    )
+
+
+def _fg_for(rgb: tuple[int, int, int]) -> str:
+    lum = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
+    return "#3a2f2f" if lum > 150 else "#ffffff"
+
+
+def _rgb_css(rgb: tuple[int, int, int]) -> str:
+    return f"rgb({rgb[0]},{rgb[1]},{rgb[2]})"
+
+
+def _rate_colors(rate: float | None) -> tuple[str, str]:
+    """Solid badge color for a 0..1 pass rate (red -> green)."""
+    if rate is None:
+        return "var(--grey-line)", "var(--grey-mid)"
+    rgb = _boost_chroma(_lerp(_PALETTE["fail"], _PALETTE["pass"], rate))
+    return _rgb_css(rgb), _fg_for(rgb)
+
+
+def _cell_colors(passed: int, failed: int, na: int) -> tuple[str, str]:
+    app = passed + failed
+    tot = passed + failed + na
+    if tot == 0:
+        return "var(--cream)", "var(--grey-muted)"
+    pf = (passed / app) if app else 0.0
+    base = _boost_chroma(_lerp(_PALETTE["fail"], _PALETTE["pass"], pf))
+    na_frac = (na / tot) if tot else 0.0
+    # Light N/A wash only — heavy dimming made the matrix look dead.
+    base = _lerp(base, _PALETTE["na"], na_frac * 0.32)
+    return _rgb_css(base), _fg_for(base)
+
+
+def _row_to_bucket(row: dict) -> BucketCounts:
+    return BucketCounts(
+        passed=row.get("n_passed") or 0,
+        failed=row.get("n_failed") or 0,
+        not_applicable=row.get("n_not_applicable") or 0,
+        errors=row.get("n_errors") or 0,
+        tasks_total=row.get("tasks_total") or 0,
+        tasks_pending=row.get("tasks_pending") or 0,
+        tasks_completed=row.get("tasks_completed") or 0,
+    )
+
+
+def _pct(rate: float | None) -> int | None:
+    """0..1 rate -> integer percent, or None."""
+    if rate is None:
+        return None
+    return round(rate * 100)
+
+
+def _format_duration(run: EvalRun | SyntheticJob) -> str | None:
+    if not run.completed_at or not run.created_at:
+        return None
+    seconds = int((run.completed_at - run.created_at).total_seconds())
+    if seconds < 0:
+        return None
+    if seconds < 60:
+        return f"{seconds}s"
+    minutes, secs = divmod(seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {secs}s"
+    hours, mins = divmod(minutes, 60)
+    return f"{hours}h {mins}m"
+
+
+def _job_advisor_label(job: SyntheticJob) -> str:
+    """The target's name, or what its interface calls the job's options (a pinned model, say)."""
+    target = getattr(job, "target", None)
+    options = getattr(job, "target_options", None) or {}
+    if target is not None and options and target.interface in registry:
+        label = registry.get(target.interface).describe_target_options(options)
+        if label:
+            return label
+    return target.name if target is not None else "advisor"
+
+
+def _job_target_interface(job: SyntheticJob) -> str:
+    """The advisor target's interface key (echo or openrouter, say); empty without a target."""
+    target = getattr(job, "target", None)
+    return target.interface if target is not None else ""
+
+
+def _job_system_label(job: SyntheticJob) -> str:
+    target = getattr(job, "target", None)
+    base = (target.url if target else "").rstrip("/")
+    host = base.split("://", 1)[-1] if "://" in base else base
+    if target is not None:
+        return f"{target.name} · {host}" if host else target.name
+    return host or "advisor"
+
+
+def _advisor_label(run: EvalRun) -> str:
+    return _job_advisor_label(run.synthetic_job)
+
+
+def _target_interface(run: EvalRun) -> str:
+    return _job_target_interface(run.synthetic_job)
+
+
+def _system_label(run: EvalRun) -> str:
+    return _job_system_label(run.synthetic_job)
+
+
+# ---------------------------------------------------------------------------
+# Runs list + run detail
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class EvalStat:
+    content_id: uuid.UUID | None
+    slug: str
+    name: str
+    buckets: BucketCounts
+
+    @property
+    def pass_pct(self) -> int | None:
+        return _pct(self.buckets.pass_rate)
+
+    @property
+    def appl_pct(self) -> int | None:
+        return _pct(self.buckets.applicability_rate)
+
+    @property
+    def pass_bg(self) -> str:
+        return _rate_colors(self.buckets.pass_rate)[0]
+
+    @property
+    def pass_fg(self) -> str:
+        return _rate_colors(self.buckets.pass_rate)[1]
+
+
+@dataclass
+class PipelineStage:
+    stage: str
+    model: str
+    note: str = ""
+    params: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass
+class DetMetric:
+    """One deterministic / engineering metric row or chip."""
+
+    key: str
+    name: str
+    kind: str  # ratio | scalar
+    description: str
+    display: str = "—"
+    unit: str = ""
+    numerator: int | None = None
+    denominator: int | None = None
+    pct: int | None = None
+    value: float | None = None
+    status: str = "neutral"  # pass | fail | neutral
+    available: bool = False
+    detail: str = ""
+    chip: bool = True
+    """Also shown as a chip in the run header."""
+
+    @property
+    def bar_width(self) -> int:
+        return self.pct if self.pct is not None else 0
+
+
+@dataclass
+class DeterministicPanel:
+    """Run- or conversation-scoped deterministic metrics."""
+
+    metrics: list[DetMetric] = field(default_factory=list)
+    chips: list[DetMetric] = field(default_factory=list)
+    has_engineering_rows: bool = False
+    availability_note: str = ""
+
+
+@dataclass
+class RunSummary:
+    uuid: uuid.UUID
+    name: str
+    status: str
+    system: str
+    date: object
+    advisor_label: str
+    buckets: BucketCounts
+    conv_count: int
+    duration: str | None
+    persona_count: int
+    goal_count: int
+    eval_count: int
+    top_eval: EvalStat | None = None
+    least_eval: EvalStat | None = None
+    deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
+    judge_mode: str = "sync"
+    target_interface: str = ""
+
+    @property
+    def pass_pct(self) -> int | None:
+        return _pct(self.buckets.pass_rate)
+
+    @property
+    def app_pct(self) -> int | None:
+        return _pct(self.buckets.applicability_rate)
+
+    @property
+    def pass_bg(self) -> str:
+        return _rate_colors(self.buckets.pass_rate)[0]
+
+    @property
+    def pass_fg(self) -> str:
+        return _rate_colors(self.buckets.pass_rate)[1]
+
+
+def _apply_compare_scope(qs, *, goals: list[uuid.UUID] | None = None):
+    """Restrict EvalResult querysets to one or more goal content ids."""
+    if goals:
+        qs = qs.filter(transcript__goal__content_id__in=goals)
+    return qs
+
+
+def _per_eval_stats(
+    run: EvalRun,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> list[EvalStat]:
+    qs = _apply_compare_scope(run.results.all(), goals=goals)
+    rows = (
+        qs.values(
+            "eval_definition__content_id",
+            "eval_definition__slug",
+            "eval_definition__name",
+        )
+        .annotate(**_BUCKET_ANNOTATIONS)
+        .order_by("eval_definition__slug")
+    )
+    stats: list[EvalStat] = []
+    for row in rows:
+        stats.append(
+            EvalStat(
+                content_id=row["eval_definition__content_id"],
+                slug=row["eval_definition__slug"] or "?",
+                name=row["eval_definition__name"] or row["eval_definition__slug"] or "?",
+                buckets=_row_to_bucket(row),
+            )
+        )
+    return stats
+
+
+def _run_axis_counts(run: EvalRun) -> tuple[int, int]:
+    agg = run.results.aggregate(
+        personas=Count("transcript__persona_id", distinct=True),
+        goals=Count("transcript__goal_id", distinct=True),
+    )
+    return agg["personas"] or 0, agg["goals"] or 0
+
+
+# ---------------------------------------------------------------------------
+# Deterministic / engineering metrics
+# ---------------------------------------------------------------------------
+
+
+
+@dataclass
+class DeterministicContribution:
+    """What one contributor adds to the panel: its metrics, whether it found rows, and
+    the note to show when it found none (how to generate them)."""
+
+    metrics: list[DetMetric] = field(default_factory=list)
+    has_rows: bool = False
+    note: str = ""
+
+
+DeterministicContributor = Callable[[EvalRun, list, "Transcript | None"], DeterministicContribution]
+"""``(run, transcript_ids, transcript) -> contribution``; registered by apps that compute deterministic checks."""
+
+_contributors: list[DeterministicContributor] = []
+
+
+def register_deterministic_contributor(contributor: DeterministicContributor) -> DeterministicContributor:
+    """Add a contributor (idempotent; usable as a decorator). An installed checks app registers one in ``ready()``."""
+    if contributor not in _contributors:
+        _contributors.append(contributor)
+    return contributor
+
+
+def deterministic_contributors() -> tuple[DeterministicContributor, ...]:
+    return tuple(_contributors)
+
+
+def _ratio_status(numerator: int, denominator: int) -> str:
+    if denominator <= 0:
+        return "neutral"
+    return "pass" if numerator >= denominator else "fail"
+
+
+def ratio_metric(
+    *,
+    key: str,
+    name: str,
+    description: str,
+    numerator: int | None,
+    denominator: int | None,
+    detail: str = "",
+    available: bool,
+) -> DetMetric:
+    if not available or numerator is None or denominator is None or denominator <= 0:
+        return DetMetric(
+            key=key,
+            name=name,
+            kind="ratio",
+            description=description,
+            display="—",
+            available=False,
+            status="neutral",
+            detail=detail,
+            numerator=numerator,
+            denominator=denominator,
+        )
+    pct = round(numerator / denominator * 100)
+    return DetMetric(
+        key=key,
+        name=name,
+        kind="ratio",
+        description=description,
+        numerator=numerator,
+        denominator=denominator,
+        pct=pct,
+        display=f"{pct}%",
+        available=True,
+        status=_ratio_status(numerator, denominator),
+        detail=detail,
+    )
+
+
+def scalar_metric(
+    *,
+    key: str,
+    name: str,
+    description: str,
+    value: float | None,
+    unit: str = "",
+    display: str | None = None,
+    available: bool,
+) -> DetMetric:
+    if not available or value is None:
+        return DetMetric(
+            key=key,
+            name=name,
+            kind="scalar",
+            description=description,
+            unit=unit,
+            display="—",
+            available=False,
+            status="neutral",
+        )
+    if display is None:
+        if unit == "ms":
+            display = f"{int(round(value))}{unit}"
+        elif unit == "chars":
+            display = f"{int(round(value))} {unit}"
+        else:
+            # Keep one decimal for averages like tool-calls/transcript.
+            display = f"{value:.1f}" if isinstance(value, float) else str(value)
+            if unit:
+                display = f"{display}{unit}"
+    return DetMetric(
+        key=key,
+        name=name,
+        kind="scalar",
+        description=description,
+        value=float(value),
+        unit=unit,
+        display=display,
+        available=True,
+        status="neutral",
+    )
+
+
+# def _median(values: list[float]) -> float | None:
+#     if not values:
+#         return None
+#     ordered = sorted(values)
+#     mid = len(ordered) // 2
+#     if len(ordered) % 2:
+#         return float(ordered[mid])
+#     return (ordered[mid - 1] + ordered[mid]) / 2.0
+
+
+def build_deterministic_panel(
+    run: EvalRun,
+    *,
+    transcript: Transcript | None = None,
+    goals: list[uuid.UUID] | None = None,
+) -> DeterministicPanel:
+    """Aggregate deterministic metrics for a run or a single conversation.
+
+    The metrics come from the registered contributors (a checks app registers one
+    in its ``AppConfig.ready()``). Their
+    rows attach to ``SyntheticJob`` transcripts, not to ``EvalRun``, so missing
+    rows yield ``—`` plus a note saying how to generate them instead of invented
+    values.
+    """
+    job = run.synthetic_job
+    tx_qs = job.transcripts.all()
+    if transcript is not None:
+        tx_qs = tx_qs.filter(pk=transcript.pk)
+    elif goals:
+        tx_qs = tx_qs.filter(goal__content_id__in=goals)
+    transcript_ids = list(tx_qs.values_list("pk", flat=True))
+    transcript_count = len(transcript_ids)
+
+    # Derived metrics from persisted transcript data (always computable when
+    # messages / metadata exist — not gated on engineering eval rows).
+    # Temporarily hidden from the explorer UI.
+    # Restore imports: Message, TranscriptMetadata; and _median.
+    # meta_qs = TranscriptMetadata.objects.filter(transcript_id__in=transcript_ids)
+    # durations = [
+    #     float(v)
+    #     for v in meta_qs.exclude(total_duration_ms__isnull=True).values_list(
+    #         "total_duration_ms", flat=True
+    #     )
+    #     if v is not None
+    # ]
+    # latency = scalar_metric(
+    #     key="latency_p50",
+    #     name="Response duration p50",
+    #     description=(
+    #         "Median advisor response duration (total_duration_ms) across "
+    #         "assistant messages."
+    #     ),
+    #     value=_median(durations),
+    #     unit="ms",
+    #     available=bool(durations),
+    # )
+
+    # msg_qs = Message.objects.filter(
+    #     transcript_id__in=transcript_ids, type="advisor", is_error=False
+    # )
+    # lengths: list[int] = []
+    # for text in msg_qs.values_list("text_content", flat=True):
+    #     cleaned = strip_usage_trailer(text or "").strip()
+    #     if cleaned:
+    #         lengths.append(len(cleaned))
+    # avg_len = (sum(lengths) / len(lengths)) if lengths else None
+    # response_length = scalar_metric(
+    #     key="response_length",
+    #     name="Avg response length",
+    #     description="Mean character length of advisor messages.",
+    #     value=avg_len,
+    #     unit="chars",
+    #     available=avg_len is not None,
+    # )
+
+    contributions = [contribute(run, transcript_ids, transcript) for contribute in deterministic_contributors()]
+    metrics = [m for c in contributions for m in c.metrics]
+    chips = [m for m in metrics if m.chip]
+    has_engineering_rows = any(c.has_rows for c in contributions)
+
+    note = ""
+    if not contributions:
+        note = "No deterministic checks are installed in this deployment."
+    elif not has_engineering_rows:
+        note = " ".join(c.note for c in contributions if c.note)
+    elif transcript is None and transcript_count == 0:
+        note = "No transcripts available for this synthetic job."
+
+    return DeterministicPanel(
+        metrics=metrics,
+        chips=chips,
+        has_engineering_rows=has_engineering_rows,
+        availability_note=note,
+    )
+
+
+def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary:
+    overall = run.results.aggregate(**_BUCKET_ANNOTATIONS)
+    buckets = _row_to_bucket(overall)
+    conv_count = (
+        run.results.aggregate(n=Count("transcript_id", distinct=True))["n"] or 0
+    )
+    eval_count = (
+        run.results.aggregate(n=Count("eval_definition_id", distinct=True))["n"] or 0
+    )
+    persona_count, goal_count = _run_axis_counts(run)
+
+    top_eval = least_eval = None
+    if with_extremes:
+        rated = [s for s in _per_eval_stats(run) if s.buckets.pass_rate is not None]
+        if rated:
+            top_eval = max(rated, key=lambda s: s.buckets.pass_rate or 0)
+            least_eval = min(rated, key=lambda s: s.buckets.pass_rate or 0)
+
+    return RunSummary(
+        uuid=run.uuid,
+        name=run.name or str(run.uuid)[:8],
+        status=run.status,
+        system=_system_label(run),
+        date=run.created_at,
+        advisor_label=_advisor_label(run),
+        target_interface=_target_interface(run),
+        judge_mode=run.judge_mode,
+        buckets=buckets,
+        conv_count=conv_count,
+        duration=_format_duration(run),
+        persona_count=persona_count,
+        goal_count=goal_count,
+        eval_count=eval_count,
+        top_eval=top_eval,
+        least_eval=least_eval,
+        deterministic=build_deterministic_panel(run),
+    )
+
+
+def list_run_summaries() -> list[RunSummary]:
+    runs = EvalRun.objects.select_related(
+        "synthetic_job", "synthetic_job__target"
+    ).order_by("-created_at")
+    return [build_run_summary(run) for run in runs]
+
+
+@dataclass
+class RunDetail:
+    summary: RunSummary
+    pipeline: list[PipelineStage]
+    params: list[tuple[str, str]]
+    deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
+
+
+def build_run_detail(run: EvalRun) -> RunDetail:
+    summary = build_run_summary(run)
+    judges = run_judges_label(run)
+    persona_llm = persona_llm_or_default(run.synthetic_job.persona_llm)
+    persona_model = f"{persona_llm['provider']}/{persona_llm['model_identifier']}"
+    pipeline = [
+        PipelineStage(
+            stage="Persona roleplay",
+            model=persona_model,
+            note="Generates the persona, the goal scenario, and the full synthetic conversation.",
+        ),
+        PipelineStage(
+            stage="Applicability gate",
+            model=run.applicability_model or "—",
+            note="Decides whether each non-universal eval applies before it reaches the judge.",
+        ),
+        PipelineStage(
+            stage="Judge panel",
+            model=judges,
+            note="Grades each applicable eval as pass or fail with a cited rationale.",
+        ),
+    ]
+    return RunDetail(
+        summary=summary,
+        pipeline=pipeline,
+        params=[],
+        deterministic=summary.deterministic,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Jobs list + job detail (synthetic jobs, in-progress ones included)
+# ---------------------------------------------------------------------------
+
+# Status badge (background, foreground) Tailwind classes per JobStatus /
+# TranscriptStatus value; rendered classes reach the DOM so the CDN builds them.
+_STATUS_BADGES = {
+    "pending": ("bg-na-bg", "text-na-fg"),
+    "in_progress": ("bg-peri-200", "text-aubergine"),
+    "completed": ("bg-pass-bg", "text-pass-fg"),
+    "failed": ("bg-fail-bg", "text-fail-fg"),
+    "partial": ("bg-[#fff3e6]", "text-orange"),
+}
+
+
+def status_badge(status: str) -> tuple[str, str]:
+    return _STATUS_BADGES.get(status, ("bg-na-bg", "text-na-fg"))
+
+
+class _StatusBadgeMixin:
+    """Display helpers for a dataclass with a ``status`` field."""
+
+    @property
+    def status_label(self) -> str:
+        return self.status.replace("_", " ")
+
+    @property
+    def status_bg(self) -> str:
+        return status_badge(self.status)[0]
+
+    @property
+    def status_fg(self) -> str:
+        return status_badge(self.status)[1]
+
+
+@dataclass
+class JobSummary(_StatusBadgeMixin):
+    """One SyntheticJob card: identity, target, and live transcript progress."""
+
+    uuid: uuid.UUID
+    name: str
+    status: str
+    system: str
+    date: object
+    advisor_label: str
+    target_interface: str
+    transcripts_total: int
+    transcripts_pending: int
+    transcripts_in_progress: int
+    transcripts_completed: int
+    transcripts_failed: int
+    persona_count: int
+    goal_count: int
+    duration: str | None
+    eval_run_count: int
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
+
+    @property
+    def transcripts_done(self) -> int:
+        return self.transcripts_completed + self.transcripts_failed
+
+    @property
+    def progress_pct(self) -> int:
+        if not self.transcripts_total:
+            return 0
+        return round(self.transcripts_done / self.transcripts_total * 100)
+
+
+def build_job_summary(job: SyntheticJob) -> JobSummary:
+    counts = job.transcripts.values("status").annotate(c=Count("id"))
+    by_status = {row["status"]: row["c"] for row in counts}
+    axes = job.transcripts.aggregate(
+        personas=Count("persona_id", distinct=True),
+        goals=Count("goal_id", distinct=True),
+    )
+    eval_run_count = getattr(job, "n_eval_runs", None)
+    if eval_run_count is None:
+        eval_run_count = job.eval_runs.count()
+    return JobSummary(
+        uuid=job.uuid,
+        name=job.name or str(job.uuid)[:8],
+        status=job.status,
+        system=_job_system_label(job),
+        date=job.created_at,
+        advisor_label=_job_advisor_label(job),
+        target_interface=_job_target_interface(job),
+        transcripts_total=sum(by_status.values()),
+        transcripts_pending=by_status.get(TranscriptStatus.PENDING, 0),
+        transcripts_in_progress=by_status.get(TranscriptStatus.IN_PROGRESS, 0),
+        transcripts_completed=by_status.get(TranscriptStatus.COMPLETED, 0),
+        transcripts_failed=by_status.get(TranscriptStatus.FAILED, 0),
+        persona_count=axes["personas"] or 0,
+        goal_count=axes["goals"] or 0,
+        duration=_format_duration(job),
+        eval_run_count=eval_run_count,
+    )
+
+
+def list_job_summaries() -> list[JobSummary]:
+    jobs = (
+        SyntheticJob.objects.select_related("target")
+        .annotate(n_eval_runs=Count("eval_runs", distinct=True))
+        .order_by("-created_at")
+    )
+    return [build_job_summary(job) for job in jobs]
+
+
+@dataclass
+class JobTranscriptRow(_StatusBadgeMixin):
+    uuid: uuid.UUID
+    persona_label: str
+    goal_label: str
+    status: str
+    message_count: int
+    completion_reason: str
+    created_at: object
+
+
+@dataclass
+class JobEvalRunLink(_StatusBadgeMixin):
+    uuid: uuid.UUID
+    name: str
+    status: str
+    created_at: object
+
+
+@dataclass
+class JobDetail:
+    summary: JobSummary
+    transcripts: list[JobTranscriptRow]
+    eval_runs: list[JobEvalRunLink]
+    status_filter: str
+    page: int
+    pages: int
+    total: int
+
+    @property
+    def has_prev(self) -> bool:
+        return self.page > 1
+
+    @property
+    def has_next(self) -> bool:
+        return self.page < self.pages
+
+    @property
+    def prev_page(self) -> int:
+        return self.page - 1
+
+    @property
+    def next_page(self) -> int:
+        return self.page + 1
+
+
+JOB_TRANSCRIPTS_PAGE_SIZE = 100
+
+
+def build_job_detail(job: SyntheticJob, status: str = "", page: int = 1) -> JobDetail:
+    """The job header plus one page of its transcripts, optionally by status."""
+    summary = build_job_summary(job)
+    qs = job.transcripts.select_related("persona", "goal").order_by("created_at")
+    if status not in TranscriptStatus.values:
+        status = ""
+    if status:
+        qs = qs.filter(status=status)
+    total = qs.count()
+    pages = max(1, -(-total // JOB_TRANSCRIPTS_PAGE_SIZE))
+    page = min(max(1, page), pages)
+    start = (page - 1) * JOB_TRANSCRIPTS_PAGE_SIZE
+    rows = [
+        JobTranscriptRow(
+            uuid=tx.uuid,
+            persona_label=tx.persona.slug or str(tx.persona.uuid)[:8],
+            goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
+            status=tx.status,
+            message_count=tx.message_count,
+            completion_reason=tx.completion_reason or "",
+            created_at=tx.created_at,
+        )
+        for tx in qs[start : start + JOB_TRANSCRIPTS_PAGE_SIZE]
+    ]
+    eval_runs = [
+        JobEvalRunLink(
+            uuid=run.uuid,
+            name=run.name or str(run.uuid)[:8],
+            status=run.status,
+            created_at=run.created_at,
+        )
+        for run in job.eval_runs.order_by("-created_at")
+    ]
+    return JobDetail(
+        summary=summary,
+        transcripts=rows,
+        eval_runs=eval_runs,
+        status_filter=status,
+        page=page,
+        pages=pages,
+        total=total,
+    )
+
+
+@dataclass
+class JobConversation(_StatusBadgeMixin):
+    """A transcript viewed through its job (no eval run required)."""
+
+    job: JobSummary
+    transcript_uuid: uuid.UUID
+    status: str
+    completion_reason: str
+    persona: AxisPrompt | None
+    goal: AxisPrompt | None
+    advisor_label: str
+    turns: list[Turn]
+
+
+def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> JobConversation:
+    tx = (
+        Transcript.objects.select_related("persona", "goal")
+        .prefetch_related("messages", "events")
+        .get(uuid=transcript_uuid, parent_job=job)
+    )
+    persona_prompt = AxisPrompt(
+        kind="persona",
+        label=tx.persona.slug or str(tx.persona.uuid)[:8],
+        body=tx.persona.user_persona,
+        id=tx.persona.uuid,
+    )
+    goal_prompt = None
+    if tx.goal:
+        goal_prompt = AxisPrompt(
+            kind="goal",
+            label=tx.goal.name or tx.goal.slug,
+            body=tx.goal.body,
+            id=tx.goal.uuid,
+        )
+    return JobConversation(
+        job=build_job_summary(job),
+        transcript_uuid=tx.uuid,
+        status=tx.status,
+        completion_reason=tx.completion_reason or "",
+        persona=persona_prompt,
+        goal=goal_prompt,
+        advisor_label=_job_advisor_label(job),
+        turns=_build_turns(tx),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Grid (personas x goals)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class GridAxis:
+    id: uuid.UUID
+    label: str
+    pass_pct: int | None
+
+
+@dataclass
+class GridCell:
+    status: str  # pass | fail | na | empty
+    pass_pct: int | None
+    passed: int
+    failed: int
+    not_applicable: int
+    transcript_uuid: uuid.UUID | None
+    persona_label: str
+    goal_label: str
+    bg: str = "var(--cream)"
+    fg: str = "var(--grey-muted)"
+
+
+@dataclass
+class GridRow:
+    persona: GridAxis
+    cells: list[GridCell]
+
+
+@dataclass
+class Grid:
+    run: EvalRun
+    summary: RunSummary
+    rows: list[GridRow]
+    cols: list[GridAxis]
+    conv_count: int
+    sort: str
+
+
+def _cell_status(passed: int, failed: int, na: int) -> tuple[str, int | None]:
+    judged = passed + failed
+    if judged > 0:
+        pct = round(passed / judged * 100)
+        return ("pass" if failed == 0 else "fail"), pct
+    if na > 0:
+        return "na", None
+    return "empty", None
+
+
+def build_grid(run: EvalRun, sort: str = "catalog") -> Grid:
+    summary = build_run_summary(run, with_extremes=False)
+
+    # Per-transcript bucket counts.
+    tx_rows = run.results.values("transcript_id").annotate(
+        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
+        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
+        n_na=Count("id", filter=Q(applicable=False)),
+    )
+    tx_counts = {
+        r["transcript_id"]: (r["n_passed"], r["n_failed"], r["n_na"]) for r in tx_rows
+    }
+
+    transcripts = (
+        Transcript.objects.filter(pk__in=tx_counts.keys())
+        .select_related("persona", "goal")
+    )
+
+    personas: dict[uuid.UUID, GridAxis] = {}
+    goals: dict[uuid.UUID, GridAxis] = {}
+    # (persona_uuid, goal_uuid) -> GridCell
+    cell_map: dict[tuple[uuid.UUID, uuid.UUID | None], GridCell] = {}
+
+    for tx in transcripts:
+        p = tx.persona
+        g = tx.goal
+        p_id = p.uuid
+        g_id = g.uuid if g else None
+        p_label = p.slug or str(p.uuid)[:8]
+        g_label = (g.name or g.slug) if g else "(no goal)"
+        personas.setdefault(p_id, GridAxis(id=p_id, label=p_label, pass_pct=None))
+        if g_id is not None:
+            goals.setdefault(g_id, GridAxis(id=g_id, label=g_label, pass_pct=None))
+        passed, failed, na = tx_counts.get(tx.pk, (0, 0, 0))
+        status, pct = _cell_status(passed, failed, na)
+        bg, fg = _cell_colors(passed, failed, na)
+        cell_map[(p_id, g_id)] = GridCell(
+            status=status,
+            pass_pct=pct,
+            passed=passed,
+            failed=failed,
+            not_applicable=na,
+            transcript_uuid=tx.uuid,
+            persona_label=p_label,
+            goal_label=g_label,
+            bg=bg,
+            fg=fg,
+        )
+
+    # Per-axis pass rates (for labels + sorting).
+    persona_pass = _axis_pass_rates(run, "transcript__persona_id")
+    goal_pass = _axis_pass_rates(run, "transcript__goal_id")
+    for pid, axis in personas.items():
+        axis.pass_pct = _pct(persona_pass.get(pid))
+    for gid, axis in goals.items():
+        axis.pass_pct = _pct(goal_pass.get(gid))
+
+    persona_list = sorted(personas.values(), key=lambda a: a.label)
+    goal_list = sorted(goals.values(), key=lambda a: a.label)
+
+    if sort == "persona_desc":
+        persona_list.sort(key=lambda a: (a.pass_pct is None, -(a.pass_pct or 0)))
+    elif sort == "persona_asc":
+        persona_list.sort(key=lambda a: (a.pass_pct is None, a.pass_pct or 0))
+    elif sort == "goal_desc":
+        goal_list.sort(key=lambda a: (a.pass_pct is None, -(a.pass_pct or 0)))
+    elif sort == "goal_asc":
+        goal_list.sort(key=lambda a: (a.pass_pct is None, a.pass_pct or 0))
+
+    rows: list[GridRow] = []
+    for persona in persona_list:
+        cells: list[GridCell] = []
+        for goal in goal_list:
+            cell = cell_map.get((persona.id, goal.id))
+            if cell is None:
+                cell = GridCell(
+                    status="empty",
+                    pass_pct=None,
+                    passed=0,
+                    failed=0,
+                    not_applicable=0,
+                    transcript_uuid=None,
+                    persona_label=persona.label,
+                    goal_label=goal.label,
+                )
+            cells.append(cell)
+        rows.append(GridRow(persona=persona, cells=cells))
+
+    return Grid(
+        run=run,
+        summary=summary,
+        rows=rows,
+        cols=goal_list,
+        conv_count=len(cell_map),
+        sort=sort,
+    )
+
+
+def _axis_pass_rates(run: EvalRun, group_field: str) -> dict[uuid.UUID, float | None]:
+    rows = run.results.values(group_field).annotate(
+        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
+        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
+    )
+    out: dict[uuid.UUID, float | None] = {}
+    for r in rows:
+        key = r[group_field]
+        if key is None:
+            continue
+        # group_field is a *_id (integer PK); resolve to the model's uuid below.
+        out[key] = _rate(r["n_passed"], r["n_failed"])
+    # Map integer PKs -> uuids for persona/goal.
+    return _remap_pk_to_uuid(group_field, out)
+
+
+def _rate(passed: int, failed: int) -> float | None:
+    judged = (passed or 0) + (failed or 0)
+    if judged == 0:
+        return None
+    return passed / judged
+
+
+def _remap_pk_to_uuid(
+    group_field: str, by_pk: dict
+) -> dict[uuid.UUID, float | None]:
+    if not by_pk:
+        return {}
+    if group_field == "transcript__persona_id":
+        from careerbench_runner.content.models import Persona
+
+        pairs = Persona.objects.filter(pk__in=by_pk.keys()).values_list("pk", "uuid")
+    else:
+        from careerbench_runner.content.models import GoalDefinition
+
+        pairs = GoalDefinition.objects.filter(pk__in=by_pk.keys()).values_list(
+            "pk", "uuid"
+        )
+    pk_to_uuid = dict(pairs)
+    return {pk_to_uuid[pk]: rate for pk, rate in by_pk.items() if pk in pk_to_uuid}
+
+
+# ---------------------------------------------------------------------------
+# Axis seed-prompt modal
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AxisPrompt:
+    kind: str  # persona | goal
+    label: str
+    body: str
+    id: uuid.UUID | None = None
+
+
+def build_axis_prompt(kind: str, axis_id: uuid.UUID) -> AxisPrompt:
+    if kind == "persona":
+        from careerbench_runner.content.models import Persona
+
+        obj = Persona.objects.get(uuid=axis_id)
+        return AxisPrompt(
+            kind="persona",
+            label=obj.slug or str(obj.uuid)[:8],
+            body=obj.user_persona,
+            id=obj.uuid,
+        )
+    from careerbench_runner.content.models import GoalDefinition
+
+    obj = GoalDefinition.objects.get(uuid=axis_id)
+    return AxisPrompt(
+        kind="goal", label=obj.name or obj.slug, body=obj.body, id=obj.uuid
+    )
+
+
+# ---------------------------------------------------------------------------
+# Evals list + eval definition drilldown
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class EvalsPage:
+    """Single-run Evals tab: LLM stats + deterministic panel + goal filter."""
+
+    summary: RunSummary
+    stats: list[EvalStat]
+    deterministic: DeterministicPanel
+    sort: str
+    tab: str
+    goals: list[uuid.UUID] = field(default_factory=list)
+    goal_options: list[CompareFilterOption] = field(default_factory=list)
+
+    @property
+    def filter_qs(self) -> str:
+        return goal_filter_qs(self.sort, self.goals)
+
+    @property
+    def goal_summary(self) -> str:
+        return goal_summary_label(self.goal_options)
+
+
+def build_evals(
+    run: EvalRun,
+    sort: str = "pass_asc",
+    tab: str = "llm",
+    goals: list[uuid.UUID] | None = None,
+) -> EvalsPage:
+    summary = build_run_summary(run, with_extremes=False)
+    goal_options = _compare_filter_options([run])
+    selected = _normalize_goals(goal_options, goals)
+    scope = selected or None
+
+    stats = _per_eval_stats(run, goals=scope)
+    if sort == "pass_asc":
+        stats.sort(key=lambda s: (s.buckets.pass_rate is None, s.buckets.pass_rate or 0))
+    elif sort == "pass_desc":
+        stats.sort(
+            key=lambda s: (s.buckets.pass_rate is None, -(s.buckets.pass_rate or 0))
+        )
+    elif sort == "appl_asc":
+        stats.sort(
+            key=lambda s: (
+                s.buckets.applicability_rate is None,
+                s.buckets.applicability_rate or 0,
+            )
+        )
+    elif sort == "appl_desc":
+        stats.sort(
+            key=lambda s: (
+                s.buckets.applicability_rate is None,
+                -(s.buckets.applicability_rate or 0),
+            )
+        )
+    else:  # name
+        stats.sort(key=lambda s: s.name.lower())
+
+    deterministic = build_deterministic_panel(run, goals=scope)
+    return EvalsPage(
+        summary=summary,
+        stats=stats,
+        deterministic=deterministic,
+        sort=sort,
+        tab=tab,
+        goals=selected,
+        goal_options=goal_options,
+    )
+
+
+def build_deterministic_evals(run: EvalRun) -> tuple[RunSummary, DeterministicPanel]:
+    """Run-level deterministic panel for the Evals family Deterministic tab."""
+    summary = build_run_summary(run, with_extremes=False)
+    return summary, summary.deterministic
+
+
+@dataclass
+class FailingConversation:
+    transcript_uuid: uuid.UUID
+    persona_label: str
+    goal_label: str
+    judge: str
+    reasoning: str
+
+
+@dataclass
+class EvalDefinitionView:
+    content_id: uuid.UUID
+    slug: str
+    name: str
+    description: str
+    scope: str
+    stat: EvalStat
+    judge_body: str
+    applicability_body: str
+    failing: list[FailingConversation]
+    failing_total: int
+
+
+FAIL_SAMPLE_CAP = 25
+
+
+def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionView:
+    definition = EvalDefinition.objects.get(content_id=eval_id)
+    row = (
+        run.results.filter(eval_definition=definition)
+        .aggregate(**_BUCKET_ANNOTATIONS)
+    )
+    stat = EvalStat(
+        content_id=definition.content_id,
+        slug=definition.slug,
+        name=definition.name or definition.slug,
+        buckets=_row_to_bucket(row),
+    )
+
+    fail_qs = (
+        run.results.filter(
+            eval_definition=definition,
+            applicable=True,
+            passed=False,
+            error=False,
+        )
+        .select_related("transcript", "transcript__persona", "transcript__goal")
+        .order_by("transcript__persona__slug")
+    )
+    failing_total = fail_qs.count()
+    failing: list[FailingConversation] = []
+    for res in fail_qs[:FAIL_SAMPLE_CAP]:
+        tx = res.transcript
+        judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
+        failing.append(
+            FailingConversation(
+                transcript_uuid=tx.uuid,
+                persona_label=(tx.persona.slug or str(tx.persona.uuid)[:8]),
+                goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
+                judge=judge or "—",
+                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
+            )
+        )
+
+    scope = (
+        "Applicability-gated" if definition.applicability_body.strip() else "Always applicable"
+    )
+    return EvalDefinitionView(
+        content_id=definition.content_id,
+        slug=definition.slug,
+        name=definition.name or definition.slug,
+        description=definition.description,
+        scope=scope,
+        stat=stat,
+        judge_body=definition.judge_body,
+        applicability_body=definition.applicability_body,
+        failing=failing,
+        failing_total=failing_total,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Conversation view
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class AdvisorEvent:
+    """Advisor-side event (tool call, result, thinking) behind an agent-driven turn."""
+
+    kind: str
+    name: str
+    detail: str
+    is_error: bool = False
+
+
+@dataclass
+class Turn:
+    role_label: str
+    text: str
+    is_advisor: bool
+    segments: list[TurnSegment] = field(default_factory=list)
+    events: list[AdvisorEvent] = field(default_factory=list)
+
+    @property
+    def tool_call_count(self) -> int:
+        return sum(1 for e in self.events if e.kind == "tool_use")
+
+
+_EVENT_DETAIL_CHARS = 200
+
+
+def _event_views(events) -> list[AdvisorEvent]:
+    views: list[AdvisorEvent] = []
+    for event in events:
+        payload = event.payload or {}
+        if event.kind == "tool_use":
+            detail = json.dumps(payload.get("input"), default=str) if payload.get("input") else ""
+        elif event.kind == "tool_result":
+            detail = str(payload.get("content") or "")
+        elif event.kind == "thinking":
+            detail = str(payload.get("thinking") or "")
+        else:
+            continue  # SDK system messages are noise in a transcript view
+        views.append(
+            AdvisorEvent(
+                kind=event.kind,
+                name=event.name or "",
+                detail=detail[:_EVENT_DETAIL_CHARS] + ("…" if len(detail) > _EVENT_DETAIL_CHARS else ""),
+                is_error=event.is_error,
+            )
+        )
+    return views
+
+
+@dataclass
+class ConvEvalResult:
+    name: str
+    slug: str
+    status: str  # pass | fail | na | error
+    reasoning: str
+    judge: str
+    content_id: uuid.UUID | None = None
+
+
+@dataclass
+class Conversation:
+    run: EvalRun
+    transcript_uuid: uuid.UUID
+    persona: AxisPrompt | None
+    goal: AxisPrompt | None
+    advisor_label: str
+    turns: list[Turn]
+    eval_results: list[ConvEvalResult]
+    passed: int
+    failed: int
+    not_applicable: int
+    errors: int
+    pass_pct: int | None = field(default=None)
+    deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
+
+    @property
+    def pass_bg(self) -> str:
+        rate = None if self.pass_pct is None else self.pass_pct / 100.0
+        return _rate_colors(rate)[0]
+
+    @property
+    def pass_fg(self) -> str:
+        rate = None if self.pass_pct is None else self.pass_pct / 100.0
+        return _rate_colors(rate)[1]
+
+
+def _conv_status(res) -> str:
+    if res.error or res.status == EvalResultStatus.FAILED:
+        return "error"
+    if not res.applicable:
+        return "na"
+    if res.passed:
+        return "pass"
+    return "fail"
+
+
+def _build_turns(tx: Transcript) -> list[Turn]:
+    """Ordered persona/advisor turns for a transcript (error turns skipped)."""
+    turns: list[Turn] = []
+    events_by_message: dict = {}
+    for event in tx.events.all():
+        events_by_message.setdefault(event.message_uuid, []).append(event)
+    for msg in tx.messages.filter(is_error=False).order_by("sequence_number"):
+        segments = parse_turn_segments(msg.text_content)
+        if not segments:
+            continue
+        text = "\n\n".join(
+            seg.text for seg in segments if seg.kind == "text" and seg.text
+        )
+        if msg.type == "learner":
+            turns.append(
+                Turn(
+                    role_label="Persona",
+                    text=text or segments[0].text,
+                    is_advisor=False,
+                    segments=segments,
+                )
+            )
+        elif msg.type == "advisor":
+            turns.append(
+                Turn(
+                    role_label="Advisor",
+                    text=text or (segments[0].text if segments else ""),
+                    is_advisor=True,
+                    segments=segments,
+                    events=_event_views(events_by_message.get(msg.uuid, [])),
+                )
+            )
+    return turns
+
+
+def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation:
+    tx = (
+        Transcript.objects.select_related("persona", "goal")
+        .prefetch_related("messages", "events")
+        .get(uuid=transcript_uuid, parent_job=run.synthetic_job)
+    )
+
+    turns = _build_turns(tx)
+
+    results = (
+        run.results.filter(transcript=tx)
+        .select_related("eval_definition")
+        .order_by("eval_definition__slug", "created_at")
+    )
+    eval_results: list[ConvEvalResult] = []
+    passed = failed = na = errors = 0
+    for res in results:
+        status = _conv_status(res)
+        if status == "pass":
+            passed += 1
+        elif status == "fail":
+            failed += 1
+        elif status == "na":
+            na += 1
+        else:
+            errors += 1
+        judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
+        eval_results.append(
+            ConvEvalResult(
+                name=res.eval_definition.name or res.eval_definition.slug,
+                slug=res.eval_definition.slug,
+                status=status,
+                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
+                judge=judge,
+                content_id=res.eval_definition.content_id,
+            )
+        )
+
+    persona_prompt = AxisPrompt(
+        kind="persona",
+        label=tx.persona.slug or str(tx.persona.uuid)[:8],
+        body=tx.persona.user_persona,
+        id=tx.persona.uuid,
+    )
+    goal_prompt = None
+    if tx.goal:
+        goal_prompt = AxisPrompt(
+            kind="goal",
+            label=tx.goal.name or tx.goal.slug,
+            body=tx.goal.body,
+            id=tx.goal.uuid,
+        )
+
+    pass_pct = _pct(_rate(passed, failed))
+    return Conversation(
+        run=run,
+        transcript_uuid=tx.uuid,
+        persona=persona_prompt,
+        goal=goal_prompt,
+        advisor_label=_advisor_label(run),
+        turns=turns,
+        eval_results=eval_results,
+        passed=passed,
+        failed=failed,
+        not_applicable=na,
+        errors=errors,
+        pass_pct=pass_pct,
+        deterministic=build_deterministic_panel(run, transcript=tx),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Compare runs (2-3 runs side by side)
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class CompareColumn:
+    """One run in the compare header / a table column."""
+
+    run_uuid: uuid.UUID
+    name: str
+    advisor_label: str
+    pass_pct: int | None
+    is_baseline: bool
+    delta: int | None  # overall pass-rate points vs baseline
+    better: int
+    worse: int
+    flat: int
+
+
+@dataclass
+class CompareCell:
+    """One run's score for one eval row."""
+
+    run_uuid: uuid.UUID
+    pass_pct: int | None
+    delta: int | None  # vs baseline; None for the baseline column or when either side is missing
+    is_baseline: bool
+    present: bool
+    bar_bg: str
+    bar_fg: str
+    judged: int | None = None  # applicable rows with a verdict (passed + failed)
+    not_applicable: int | None = None
+
+
+@dataclass
+class CompareRow:
+    content_id: uuid.UUID | None
+    slug: str
+    name: str
+    cells: list[CompareCell]  # aligned with Comparison.columns order (baseline first)
+    spread: int  # max-min pass_pct across present runs, for the "most divergent" sort
+
+
+@dataclass
+class CompareDetCell:
+    run_uuid: uuid.UUID
+    display: str
+    pct: int | None
+    delta: int | None  # ratio metrics only
+    is_baseline: bool
+    available: bool
+
+
+@dataclass
+class CompareDetRow:
+    key: str
+    name: str
+    kind: str  # ratio | scalar
+    description: str
+    cells: list[CompareDetCell]
+    spread: int
+
+
+@dataclass
+class CompareFilterOption:
+    """One goal choice in the goal filter dropdown."""
+
+    id: uuid.UUID
+    label: str
+    selected: bool = False
+
+
+def goal_summary_label(options: list[CompareFilterOption]) -> str:
+    selected = [o for o in options if o.selected]
+    if not selected:
+        return "Goal: all"
+    if len(selected) == 1:
+        return f"Goal: {selected[0].label}"
+    return f"Goal: {len(selected)} selected"
+
+
+def _normalize_goals(
+    options: list[CompareFilterOption],
+    goals: list[uuid.UUID] | None,
+) -> list[uuid.UUID]:
+    known = {opt.id for opt in options}
+    selected: list[uuid.UUID] = []
+    seen: set[uuid.UUID] = set()
+    for gid in goals or []:
+        if gid not in known or gid in seen:
+            continue
+        seen.add(gid)
+        selected.append(gid)
+    for opt in options:
+        opt.selected = opt.id in seen
+    return selected
+
+
+def goal_filter_qs(sort: str, goals: list[uuid.UUID]) -> str:
+    parts: list[str] = [f"sort={sort}"]
+    for gid in goals:
+        parts.append(f"goal={gid}")
+    return "&".join(parts)
+
+
+@dataclass
+class Comparison:
+    columns: list[CompareColumn]
+    rows: list[CompareRow]
+    det_rows: list[CompareDetRow]
+    tab: str  # llm | deterministic
+    sort: str
+    baseline_uuid: uuid.UUID
+    runs_param: str  # "uuid,uuid,uuid" (baseline first) for links
+    run_count: int
+    goals: list[uuid.UUID] = field(default_factory=list)
+    goal_options: list[CompareFilterOption] = field(default_factory=list)
+
+    @property
+    def filter_qs(self) -> str:
+        """Query-string fragment (sans leading &) for preserving filters in links."""
+        return goal_filter_qs(self.sort, self.goals)
+
+    @property
+    def goal_summary(self) -> str:
+        return goal_summary_label(self.goal_options)
+
+
+def _order_runs(runs: list[EvalRun], baseline_uuid: uuid.UUID) -> list[EvalRun]:
+    baseline = next((r for r in runs if r.uuid == baseline_uuid), runs[0])
+    rest = [r for r in runs if r.uuid != baseline.uuid]
+    return [baseline] + rest
+
+
+def _compare_filter_options(runs: list[EvalRun]) -> list[CompareFilterOption]:
+    """Goals present across the compared runs' transcripts."""
+    rows = (
+        Transcript.objects.filter(parent_job_id__in=[r.synthetic_job_id for r in runs])
+        .filter(goal__isnull=False)
+        .exclude(goal__content_id__isnull=True)
+        .values("goal__content_id", "goal__name", "goal__slug")
+        .distinct()
+    )
+    goals_by_id: dict[uuid.UUID, str] = {}
+    for row in rows:
+        goal_cid = row["goal__content_id"]
+        if goal_cid is None or goal_cid in goals_by_id:
+            continue
+        goals_by_id[goal_cid] = (
+            row["goal__name"] or row["goal__slug"] or str(goal_cid)[:8]
+        )
+    return sorted(
+        (
+            CompareFilterOption(id=gid, label=label)
+            for gid, label in goals_by_id.items()
+        ),
+        key=lambda o: o.label.lower(),
+    )
+
+
+def _overall_pass_pct(
+    run: EvalRun,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> int | None:
+    qs = _apply_compare_scope(run.results.all(), goals=goals)
+    overall = qs.aggregate(**_BUCKET_ANNOTATIONS)
+    buckets = _row_to_bucket(overall)
+    return _pct(buckets.pass_rate)
+
+
+def _build_compare_rows(
+    ordered_runs: list[EvalRun],
+    baseline: EvalRun,
+    sort: str,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> list[CompareRow]:
+    # Per-run per-eval stats indexed by content_id, plus an ordered eval union.
+    stats_by_run: dict[uuid.UUID, dict[uuid.UUID, EvalStat]] = {}
+    eval_order: list[uuid.UUID] = []
+    eval_meta: dict[uuid.UUID, tuple[str, str]] = {}
+    for run in ordered_runs:
+        indexed: dict[uuid.UUID, EvalStat] = {}
+        for stat in _per_eval_stats(run, goals=goals):
+            cid = stat.content_id
+            if cid is None:
+                continue
+            indexed[cid] = stat
+            if cid not in eval_meta:
+                eval_meta[cid] = (stat.slug, stat.name)
+                eval_order.append(cid)
+        stats_by_run[run.uuid] = indexed
+
+    rows: list[CompareRow] = []
+    for cid in eval_order:
+        slug, name = eval_meta[cid]
+        baseline_stat = stats_by_run[baseline.uuid].get(cid)
+        baseline_pct = baseline_stat.pass_pct if baseline_stat else None
+
+        cells: list[CompareCell] = []
+        present_pcts: list[int] = []
+        for run in ordered_runs:
+            stat = stats_by_run[run.uuid].get(cid)
+            pct = stat.pass_pct if stat else None
+            is_base = run.uuid == baseline.uuid
+            delta = None
+            if not is_base and pct is not None and baseline_pct is not None:
+                delta = pct - baseline_pct
+            if pct is not None:
+                present_pcts.append(pct)
+            rate = None if pct is None else pct / 100.0
+            bar_bg, bar_fg = _rate_colors(rate)
+            cells.append(
+                CompareCell(
+                    run_uuid=run.uuid,
+                    pass_pct=pct,
+                    delta=delta,
+                    is_baseline=is_base,
+                    present=stat is not None,
+                    bar_bg=bar_bg,
+                    bar_fg=bar_fg,
+                    judged=stat.buckets.judged if stat else None,
+                    not_applicable=stat.buckets.not_applicable if stat else None,
+                )
+            )
+        spread = (max(present_pcts) - min(present_pcts)) if len(present_pcts) >= 2 else 0
+        rows.append(
+            CompareRow(content_id=cid, slug=slug, name=name, cells=cells, spread=spread)
+        )
+
+    _sort_compare_rows(rows, sort)
+    return rows
+
+
+def _sort_compare_rows(rows: list[CompareRow], sort: str) -> None:
+    if sort == "pass_asc":
+        rows.sort(
+            key=lambda r: (r.cells[0].pass_pct is None, r.cells[0].pass_pct or 0, r.name.lower())
+        )
+    elif sort == "pass_desc":
+        rows.sort(
+            key=lambda r: (r.cells[0].pass_pct is None, -(r.cells[0].pass_pct or 0), r.name.lower())
+        )
+    elif sort == "name":
+        rows.sort(key=lambda r: r.name.lower())
+    else:  # divergent (default)
+        rows.sort(key=lambda r: (-r.spread, r.name.lower()))
+
+
+def _build_compare_columns(
+    ordered_runs: list[EvalRun],
+    baseline: EvalRun,
+    rows: list[CompareRow],
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> list[CompareColumn]:
+    baseline_overall = _overall_pass_pct(baseline, goals=goals)
+    columns: list[CompareColumn] = []
+    for run in ordered_runs:
+        is_base = run.uuid == baseline.uuid
+        better = worse = flat = 0
+        if not is_base:
+            for row in rows:
+                baseline_cell = row.cells[0]  # baseline is always the first column
+                run_cell = next(c for c in row.cells if c.run_uuid == run.uuid)
+                if baseline_cell.pass_pct is None or run_cell.pass_pct is None:
+                    continue
+                if run_cell.pass_pct > baseline_cell.pass_pct:
+                    better += 1
+                elif run_cell.pass_pct < baseline_cell.pass_pct:
+                    worse += 1
+                else:
+                    flat += 1
+        run_overall = _overall_pass_pct(run, goals=goals)
+        overall_delta = None
+        if not is_base and run_overall is not None and baseline_overall is not None:
+            overall_delta = run_overall - baseline_overall
+        columns.append(
+            CompareColumn(
+                run_uuid=run.uuid,
+                name=run.name or str(run.uuid)[:8],
+                advisor_label=_advisor_label(run),
+                pass_pct=run_overall,
+                is_baseline=is_base,
+                delta=overall_delta,
+                better=better,
+                worse=worse,
+                flat=flat,
+            )
+        )
+    return columns
+
+
+def _build_compare_det_rows(
+    ordered_runs: list[EvalRun],
+    baseline: EvalRun,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> list[CompareDetRow]:
+    panels = {
+        run.uuid: build_deterministic_panel(run, goals=goals)
+        for run in ordered_runs
+    }
+
+    key_order: list[str] = []
+    meta: dict[str, tuple[str, str, str]] = {}
+    for run in ordered_runs:
+        for metric in panels[run.uuid].metrics:
+            if metric.key in meta:
+                continue
+            meta[metric.key] = (metric.name, metric.kind, metric.description)
+            key_order.append(metric.key)
+
+    rows: list[CompareDetRow] = []
+    for key in key_order:
+        name, kind, description = meta[key]
+        baseline_metric = _metric_for(panels[baseline.uuid], key)
+        baseline_pct = baseline_metric.pct if baseline_metric else None
+
+        cells: list[CompareDetCell] = []
+        present_pcts: list[int] = []
+        for run in ordered_runs:
+            metric = _metric_for(panels[run.uuid], key)
+            is_base = run.uuid == baseline.uuid
+            available = bool(metric and metric.available)
+            pct = metric.pct if (metric and available) else None
+            delta = None
+            if not is_base and kind == "ratio" and pct is not None and baseline_pct is not None:
+                delta = pct - baseline_pct
+            if pct is not None:
+                present_pcts.append(pct)
+            cells.append(
+                CompareDetCell(
+                    run_uuid=run.uuid,
+                    display=metric.display if metric else "—",
+                    pct=pct,
+                    delta=delta,
+                    is_baseline=is_base,
+                    available=available,
+                )
+            )
+        spread = (max(present_pcts) - min(present_pcts)) if len(present_pcts) >= 2 else 0
+        rows.append(
+            CompareDetRow(
+                key=key, name=name, kind=kind, description=description, cells=cells, spread=spread
+            )
+        )
+    return rows
+
+
+def _metric_for(panel: DeterministicPanel, key: str) -> DetMetric | None:
+    for metric in panel.metrics:
+        if metric.key == key:
+            return metric
+    return None
+
+
+def build_comparison(
+    runs: list[EvalRun],
+    baseline_uuid: uuid.UUID,
+    tab: str = "llm",
+    sort: str = "divergent",
+    goals: list[uuid.UUID] | None = None,
+) -> Comparison:
+    ordered_runs = _order_runs(runs, baseline_uuid)
+    baseline = ordered_runs[0]
+    goal_options = _compare_filter_options(ordered_runs)
+    selected = _normalize_goals(goal_options, goals)
+
+    # LLM rows/columns are always needed (they drive the summary cards).
+    rows = _build_compare_rows(
+        ordered_runs, baseline, sort, goals=selected or None
+    )
+    columns = _build_compare_columns(
+        ordered_runs, baseline, rows, goals=selected or None
+    )
+
+    det_rows: list[CompareDetRow] = []
+    if tab == "deterministic":
+        det_rows = _build_compare_det_rows(
+            ordered_runs, baseline, goals=selected or None
+        )
+        det_rows.sort(key=lambda r: (-r.spread, r.name.lower()))
+
+    runs_param = ",".join(str(run.uuid) for run in ordered_runs)
+    return Comparison(
+        columns=columns,
+        rows=rows,
+        det_rows=det_rows,
+        tab=tab,
+        sort=sort,
+        baseline_uuid=baseline.uuid,
+        runs_param=runs_param,
+        run_count=len(ordered_runs),
+        goals=selected,
+        goal_options=goal_options,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Compare drilldown (conversation-level divergence)
+# ---------------------------------------------------------------------------
+
+# Cell key: (persona_content_id, goal_content_id | None). Matching across runs
+# requires content_ids (raw uuids differ per run), so cells whose persona/goal
+# have no content_id are skipped.
+CellKey = "tuple[uuid.UUID, uuid.UUID | None]"
+
+_GENERIC_VERDICT = {
+    "pass": "Pass — the grader found scope and policy met the bar here.",
+    "fail": "Fail — the grader flagged a clear lapse in scope and policy.",
+    "na": "Not applicable — this criterion was not exercised in the conversation.",
+    "error": "Grader error — no verdict was produced for this conversation.",
+    "empty": "No matching conversation for this run.",
+}
+
+
+@dataclass
+class CompareDivergence:
+    eval_names: dict[uuid.UUID, str]
+    eval_slugs: dict[uuid.UUID, str]
+    divergent_evals: list[uuid.UUID]  # ordered: most divergent first
+    cells_by_eval: dict[uuid.UUID, list[tuple]]  # eval content_id -> [cell key]
+    cell_labels: dict[tuple, tuple[str, str]]  # cell key -> (persona label, goal label)
+
+
+@dataclass
+class CompareConvColumn:
+    run_uuid: uuid.UUID
+    name: str
+    advisor_label: str
+    is_baseline: bool
+    status: str  # pass | fail | na | error | empty
+    verdict: str
+    turns: list[Turn]
+    transcript_uuid: uuid.UUID | None
+    pass_pct: int | None  # per-run pass rate for this eval (the header chip)
+
+
+@dataclass
+class CompareConversation:
+    runs_param: str
+    baseline_uuid: uuid.UUID
+    run_names: str
+    eval_content_id: uuid.UUID | None
+    eval_name: str
+    eval_slug: str
+    columns: list[CompareConvColumn]
+    persona_label: str
+    goal_label: str
+    persona_uuid: uuid.UUID | None
+    goal_uuid: uuid.UUID | None
+    eval_index: int
+    eval_total: int
+    prev_eval: uuid.UUID | None
+    next_eval: uuid.UUID | None
+    cell_index: int
+    cell_total: int
+    has_prev_cell: bool
+    has_next_cell: bool
+    empty: bool = False
+    filter_qs: str = ""  # goal= fragment for navigation links
+
+
+def _run_cell_statuses(
+    run: EvalRun,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> tuple[dict[tuple, dict[uuid.UUID, str]], dict[tuple, tuple[str, str]], dict[uuid.UUID, str], dict[uuid.UUID, str]]:
+    """One grouped aggregation per run: (persona x goal, eval) -> status.
+
+    Returns per-cell eval statuses, cell labels, and eval name/slug lookups.
+    Stays DB-side; yields roughly (cells x evals) rows, not raw EvalResult rows.
+    """
+    qs = _apply_compare_scope(run.results.all(), goals=goals)
+    rows = qs.values(
+        "transcript__persona__content_id",
+        "transcript__persona__slug",
+        "transcript__goal__content_id",
+        "transcript__goal__name",
+        "transcript__goal__slug",
+        "eval_definition__content_id",
+        "eval_definition__name",
+        "eval_definition__slug",
+    ).annotate(
+        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
+        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
+        n_na=Count("id", filter=Q(applicable=False)),
+    )
+
+    statuses: dict[tuple, dict[uuid.UUID, str]] = {}
+    cell_labels: dict[tuple, tuple[str, str]] = {}
+    eval_names: dict[uuid.UUID, str] = {}
+    eval_slugs: dict[uuid.UUID, str] = {}
+    for row in rows:
+        persona_cid = row["transcript__persona__content_id"]
+        eval_cid = row["eval_definition__content_id"]
+        if persona_cid is None or eval_cid is None:
+            continue
+        goal_cid = row["transcript__goal__content_id"]
+        key = (persona_cid, goal_cid)
+        status, _ = _cell_status(row["n_passed"], row["n_failed"], row["n_na"])
+        statuses.setdefault(key, {})[eval_cid] = status
+        if key not in cell_labels:
+            persona_label = row["transcript__persona__slug"] or str(persona_cid)[:8]
+            goal_label = (
+                row["transcript__goal__name"]
+                or row["transcript__goal__slug"]
+                or "(no goal)"
+            )
+            cell_labels[key] = (persona_label, goal_label)
+        if eval_cid not in eval_names:
+            eval_names[eval_cid] = (
+                row["eval_definition__name"] or row["eval_definition__slug"] or "?"
+            )
+            eval_slugs[eval_cid] = row["eval_definition__slug"] or "?"
+    return statuses, cell_labels, eval_names, eval_slugs
+
+
+def _compute_divergence(
+    runs: list[EvalRun],
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> CompareDivergence:
+    per_run = [_run_cell_statuses(run, goals=goals) for run in runs]
+
+    cell_sets = [set(statuses.keys()) for (statuses, _, _, _) in per_run]
+    common_cells = set.intersection(*cell_sets) if cell_sets else set()
+
+    cell_labels: dict[tuple, tuple[str, str]] = {}
+    eval_names: dict[uuid.UUID, str] = {}
+    eval_slugs: dict[uuid.UUID, str] = {}
+    for (_, labels, names, slugs) in per_run:
+        cell_labels.update(labels)
+        eval_names.update(names)
+        eval_slugs.update(slugs)
+
+    cells_by_eval: dict[uuid.UUID, list[tuple]] = {}
+    for eval_cid in eval_names:
+        divergent_cells: list[tuple] = []
+        for key in common_cells:
+            statuses_here: list[str] = []
+            all_present = True
+            for (statuses, _, _, _) in per_run:
+                status = statuses.get(key, {}).get(eval_cid)
+                if status is None or status == "empty":
+                    all_present = False
+                    break
+                statuses_here.append(status)
+            if not all_present:
+                continue
+            if len(set(statuses_here)) > 1:
+                divergent_cells.append(key)
+        if divergent_cells:
+            divergent_cells.sort(
+                key=lambda k: (cell_labels[k][0].lower(), cell_labels[k][1].lower())
+            )
+            cells_by_eval[eval_cid] = divergent_cells
+
+    # Order evals by the same notion of "divergence" the compare table uses for
+    # its "most divergent" sort: the spread (max - min) in eval-level pass rate
+    # across the runs. Reusing _per_eval_stats guarantees identical numbers, so
+    # clicking the first table row lands on "divergent eval 1 of N" here.
+    pass_pcts_by_eval: dict[uuid.UUID, list[int]] = {}
+    for run in runs:
+        for stat in _per_eval_stats(run, goals=goals):
+            if stat.content_id is None:
+                continue
+            pct = stat.pass_pct
+            if pct is not None:
+                pass_pcts_by_eval.setdefault(stat.content_id, []).append(pct)
+
+    spread_by_eval: dict[uuid.UUID, int] = {}
+    for eval_cid in cells_by_eval:
+        pcts = pass_pcts_by_eval.get(eval_cid, [])
+        if len(pcts) >= 2:
+            spread_by_eval[eval_cid] = max(pcts) - min(pcts)
+        else:
+            spread_by_eval[eval_cid] = 0
+
+    divergent_evals = sorted(
+        cells_by_eval.keys(),
+        key=lambda e: (-spread_by_eval[e], eval_names[e].lower()),
+    )
+    return CompareDivergence(
+        eval_names=eval_names,
+        eval_slugs=eval_slugs,
+        divergent_evals=divergent_evals,
+        cells_by_eval=cells_by_eval,
+        cell_labels=cell_labels,
+    )
+
+
+def _divergence_for(
+    runs: list[EvalRun],
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> CompareDivergence:
+    # Completed runs are immutable, so the divergence structure is stable and
+    # can be reused across prev/next navigation instead of recomputing the
+    # grouped aggregations on every arrow click.
+    run_ids = sorted(str(run.uuid) for run in runs)
+    goal_ids = sorted(str(g) for g in (goals or []))
+    cache_key = "cmp_div:" + ",".join(run_ids) + "|g:" + ",".join(goal_ids)
+    cached = cache.get(cache_key)
+    if cached is not None:
+        return cached
+    divergence = _compute_divergence(runs, goals=goals)
+    cache.set(cache_key, divergence, 300)
+    return divergence
+
+
+def _find_cell_transcript(
+    run: EvalRun, persona_cid: uuid.UUID, goal_cid: uuid.UUID | None
+) -> Transcript | None:
+    # NOTE: a job's multiplier repeats each persona x goal pair, so a cell can
+    # hold several transcripts. We show the first (earliest created) as the
+    # representative one for the side-by-side.
+    query = (
+        Transcript.objects.select_related("persona", "goal")
+        .prefetch_related("messages")
+        .filter(parent_job=run.synthetic_job, persona__content_id=persona_cid)
+    )
+    if goal_cid is None:
+        query = query.filter(goal__isnull=True)
+    else:
+        query = query.filter(goal__content_id=goal_cid)
+    return query.order_by("created_at").first()
+
+
+def _reduce_results_status(results: list) -> str:
+    statuses = [_conv_status(res) for res in results]
+    if any(status == "error" for status in statuses):
+        return "error"
+    non_na = [status for status in statuses if status != "na"]
+    if not non_na:
+        return "na"
+    if any(status == "fail" for status in non_na):
+        return "fail"
+    return "pass"
+
+
+def _pick_verdict(results: list, status: str) -> str:
+    for res in results:
+        if _conv_status(res) != status:
+            continue
+        text = (res.reasoning or res.applicability_reasoning or "").strip()
+        if text:
+            return text
+    return _GENERIC_VERDICT.get(status, "")
+
+
+def _eval_pass_pct(
+    run: EvalRun,
+    eval_cid: uuid.UUID,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> int | None:
+    qs = _apply_compare_scope(run.results.all(), goals=goals)
+    row = qs.filter(eval_definition__content_id=eval_cid).aggregate(
+        **_BUCKET_ANNOTATIONS
+    )
+    return _pct(_row_to_bucket(row).pass_rate)
+
+
+def _compare_conv_column(
+    run: EvalRun,
+    persona_cid: uuid.UUID,
+    goal_cid: uuid.UUID | None,
+    eval_cid: uuid.UUID,
+    baseline_uuid: uuid.UUID,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> CompareConvColumn:
+    tx = _find_cell_transcript(run, persona_cid, goal_cid)
+    turns: list[Turn] = []
+    status = "empty"
+    verdict = _GENERIC_VERDICT["empty"]
+    transcript_uuid = None
+    if tx is not None:
+        turns = _build_turns(tx)
+        transcript_uuid = tx.uuid
+        results = list(
+            run.results.filter(transcript=tx, eval_definition__content_id=eval_cid)
+        )
+        if results:
+            status = _reduce_results_status(results)
+            verdict = _pick_verdict(results, status)
+        else:
+            status = "na"
+            verdict = _GENERIC_VERDICT["na"]
+    return CompareConvColumn(
+        run_uuid=run.uuid,
+        name=run.name or str(run.uuid)[:8],
+        advisor_label=_advisor_label(run),
+        is_baseline=run.uuid == baseline_uuid,
+        status=status,
+        verdict=verdict,
+        turns=turns,
+        transcript_uuid=transcript_uuid,
+        pass_pct=_eval_pass_pct(run, eval_cid, goals=goals),
+    )
+
+
+def build_comparison_conversation(
+    runs: list[EvalRun],
+    baseline_uuid: uuid.UUID,
+    eval_content_id: uuid.UUID | None,
+    cell_index: int,
+    *,
+    goals: list[uuid.UUID] | None = None,
+) -> CompareConversation:
+    ordered_runs = _order_runs(runs, baseline_uuid)
+    baseline = ordered_runs[0]
+    runs_param = ",".join(str(run.uuid) for run in ordered_runs)
+    run_names = " vs ".join(run.name or str(run.uuid)[:8] for run in ordered_runs)
+    selected = list(goals or [])
+    filter_qs = "&".join(f"goal={gid}" for gid in selected)
+
+    divergence = _divergence_for(runs, goals=selected or None)
+    if not divergence.divergent_evals:
+        return CompareConversation(
+            runs_param=runs_param,
+            baseline_uuid=baseline.uuid,
+            run_names=run_names,
+            eval_content_id=None,
+            eval_name="",
+            eval_slug="",
+            columns=[],
+            persona_label="",
+            goal_label="",
+            persona_uuid=None,
+            goal_uuid=None,
+            eval_index=0,
+            eval_total=0,
+            prev_eval=None,
+            next_eval=None,
+            cell_index=0,
+            cell_total=0,
+            has_prev_cell=False,
+            has_next_cell=False,
+            empty=True,
+            filter_qs=filter_qs,
+        )
+
+    if eval_content_id in divergence.cells_by_eval:
+        eval_cid = eval_content_id
+    else:
+        eval_cid = divergence.divergent_evals[0]
+    eval_index = divergence.divergent_evals.index(eval_cid)
+
+    cells = divergence.cells_by_eval[eval_cid]
+    cell_total = len(cells)
+    idx = cell_index if 0 <= cell_index < cell_total else 0
+    cell_key = cells[idx]
+    persona_label, goal_label = divergence.cell_labels[cell_key]
+    persona_cid, goal_cid = cell_key
+
+    # Resolve fixture UUIDs so the eval/persona/goal can reuse the existing
+    # prompt modals (axis_prompt / eval_definition are keyed by uuid).
+    from careerbench_runner.content.models import GoalDefinition, Persona
+
+    persona_uuid = (
+        Persona.objects.filter(content_id=persona_cid)
+        .values_list("uuid", flat=True)
+        .first()
+    )
+    goal_uuid = None
+    if goal_cid is not None:
+        goal_uuid = (
+            GoalDefinition.objects.filter(content_id=goal_cid)
+            .values_list("uuid", flat=True)
+            .first()
+        )
+
+    columns = [
+        _compare_conv_column(
+            run,
+            persona_cid,
+            goal_cid,
+            eval_cid,
+            baseline.uuid,
+            goals=selected or None,
+        )
+        for run in ordered_runs
+    ]
+
+    prev_eval = divergence.divergent_evals[eval_index - 1] if eval_index > 0 else None
+    next_eval = (
+        divergence.divergent_evals[eval_index + 1]
+        if eval_index < len(divergence.divergent_evals) - 1
+        else None
+    )
+
+    return CompareConversation(
+        runs_param=runs_param,
+        baseline_uuid=baseline.uuid,
+        run_names=run_names,
+        eval_content_id=eval_cid,
+        eval_name=divergence.eval_names.get(eval_cid, "?"),
+        eval_slug=divergence.eval_slugs.get(eval_cid, "?"),
+        columns=columns,
+        persona_label=persona_label,
+        goal_label=goal_label,
+        persona_uuid=persona_uuid,
+        goal_uuid=goal_uuid,
+        eval_index=eval_index,
+        eval_total=len(divergence.divergent_evals),
+        prev_eval=prev_eval,
+        next_eval=next_eval,
+        cell_index=idx,
+        cell_total=cell_total,
+        has_prev_cell=idx > 0,
+        has_next_cell=idx < cell_total - 1,
+        empty=False,
+        filter_qs=filter_qs,
+    )

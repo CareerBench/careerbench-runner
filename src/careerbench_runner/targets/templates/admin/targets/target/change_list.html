@@ -1,0 +1,11 @@
+{% extends "admin/change_list.html" %}
+{% block content %}
+<details class="module" style="margin-bottom: 1rem; padding: .5rem 1rem;">
+  <summary style="cursor: pointer; font-weight: 600;">What a target is, and which interfaces this deployment runs</summary>
+  <div class="help" style="font-size: 13px; line-height: 1.5;">
+    {{ target_help }}
+    {{ interface_help }}
+  </div>
+</details>
+{{ block.super }}
+{% endblock %}

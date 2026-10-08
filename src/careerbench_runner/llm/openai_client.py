@@ -1,0 +1,157 @@
+"""OpenAI API client for persona LLM completions (Instructor for structured)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, TypeVar
+
+import instructor
+from django.conf import settings
+from openai import AsyncOpenAI
+from pydantic import BaseModel
+
+from careerbench_runner.llm.errors import OpenAIError
+from careerbench_runner.llm.base import BaseLLMClient
+from careerbench_runner.llm.ratelimit import RateLimitGuard
+from careerbench_runner.llm.retry import log_persona_retry, persona_backoff_seconds
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+
+def _openai_sdk_base_url(base_url: str) -> str:
+    """Normalize host-style OPENAI_BASE_URL to the SDK's /v1 root."""
+    root = base_url.rstrip("/")
+    if root.endswith("/v1"):
+        return root
+    return f"{root}/v1"
+
+
+class OpenAIClient(BaseLLMClient):
+    """Client for OpenAI chat completions."""
+
+    provider = "openai"
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        timeout: float = 60.0,
+        max_retries: int | None = None,
+        rate_limits: RateLimitGuard | None = None,
+    ) -> None:
+        super().__init__(rate_limits)
+        self.api_key = api_key or settings.OPENAI_API_KEY
+        self.base_url = (base_url or settings.OPENAI_BASE_URL).rstrip("/")
+        self.timeout = timeout
+        self.max_retries = (
+            max_retries if max_retries is not None else settings.PERSONA_MAX_RETRIES
+        )
+        if not self.api_key:
+            raise ValueError("OPENAI_API_KEY is required")
+
+        self._client = AsyncOpenAI(
+            api_key=self.api_key,
+            base_url=_openai_sdk_base_url(self.base_url),
+            timeout=self.timeout,
+            max_retries=0,
+        )
+        self._instructor = instructor.from_openai(self._client)
+
+    async def aclose(self) -> None:
+        await self._client.close()
+
+    def _completion_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
+        """Sampling arguments of a free-text completion."""
+        return {"temperature": temperature, "max_tokens": max_tokens}
+
+    async def generate_completion(
+        self,
+        prompt: str,
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 500,
+    ) -> str:
+        """
+        Generate a completion from the persona LLM via OpenAI.
+
+        Args:
+            prompt: Full prompt text.
+            model: OpenAI model identifier (e.g. gpt-4o, gpt-4o-mini).
+            temperature: Sampling temperature.
+            max_tokens: Max response tokens.
+
+        Returns:
+            Stripped response content.
+
+        Raises:
+            OpenAIError: On failure after retries, including a reply that is
+                still empty or cut off at ``max_tokens`` on the last attempt.
+        """
+        last_error: Exception | None = None
+        current_temp = temperature
+        max_attempts = max(1, self.max_retries)
+
+        for attempt in range(1, max_attempts + 1):
+            await self._before_attempt(model)
+            try:
+                response = await self._client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    **self._completion_kwargs(current_temp, max_tokens),
+                )
+                choices = response.choices or []
+                if not choices:
+                    raise OpenAIError("No choices in response")
+                content = (choices[0].message.content or "").strip()
+                if choices[0].finish_reason == "length":
+                    problem = "reply cut off at max_tokens"
+                elif not content:
+                    problem = "empty response"
+                else:
+                    return content
+                if attempt < max_attempts:
+                    current_temp = min(1.0, current_temp + 0.1)
+                    delay = persona_backoff_seconds(attempt)
+                    log_persona_retry("generate_completion", attempt, max_attempts, delay, OpenAIError(problem))
+                    await asyncio.sleep(delay)
+                    continue
+                raise OpenAIError(f"{problem} after retries")
+            except OpenAIError:
+                raise
+            except Exception as e:
+                last_error = OpenAIError(str(e))
+                if attempt >= max_attempts:
+                    break
+                await self._backoff("generate_completion", model, attempt, max_attempts, e)
+
+        raise last_error or OpenAIError("Failed after retries")
+
+    async def generate_structured(
+        self,
+        prompt: str,
+        model: str,
+        response_model: type[T],
+        temperature: float = 0.1,
+        max_tokens: int = 2000,
+    ) -> T:
+        """Generate structured JSON via Instructor + OpenAI."""
+        last_error: Exception | None = None
+        max_attempts = max(1, self.max_retries)
+        for attempt in range(1, max_attempts + 1):
+            await self._before_attempt(model)
+            try:
+                return await self._instructor.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_model=response_model,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                )
+            except Exception as e:
+                last_error = OpenAIError(str(e))
+                if attempt >= max_attempts:
+                    break
+                await self._backoff("generate_structured", model, attempt, max_attempts, e)
+        raise last_error or OpenAIError("Structured generation failed after retries")

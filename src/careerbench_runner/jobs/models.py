@@ -1,0 +1,326 @@
+"""Job and transcript ORM models."""
+from __future__ import annotations
+
+from django.db import models
+
+from careerbench_runner.jobs.enums import JudgeBatchStage, JudgeBatchStatus, JudgeMode, EvalResultStatus, JobStatus, MessageRole, TranscriptStatus
+from careerbench_runner.core.models import AbstractJob, AbstractMetricsModel, AbstractSubJob, TimestampedModel, UUIDModel
+
+
+class JobQuerySet(models.QuerySet):
+    """Custom queries for SyntheticJob."""
+
+    def active(self) -> JobQuerySet:
+        return self.filter(status__in=[JobStatus.PENDING, JobStatus.IN_PROGRESS])
+
+
+class JobManager(models.Manager.from_queryset(JobQuerySet)):
+    """Manager exposing JobQuerySet methods."""
+
+
+class SyntheticJob(AbstractJob):
+    """Top-level batch job containing one or more transcripts."""
+
+    target_options = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Per-job knobs for the target, validated by its interface "
+            "(an interface documents the options it accepts; most accept none)."
+        ),
+    )
+    persona_llm = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Persona roleplay LLM snapshot: "
+            "{provider, model_identifier, temperature}."
+        ),
+    )
+    auto_evaluate = models.BooleanField(
+        default=True,
+        help_text=(
+            "Run evals automatically once generation finishes (an eval run with "
+            "the job's eval_spec, or the deployment defaults when that is empty, "
+            "plus whatever the installed checks apps hook onto job completion). "
+            "False = manual: trigger evals yourself via POST /api/evaluate-job."
+        ),
+    )
+    eval_spec = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            "Optional eval-run knobs captured at job creation: judges, eval_ids, "
+            "applicability_model, applicability_provider, judge_mode. Auto-eval "
+            "and a later evaluate-job that omits those fields use this."
+        ),
+    )
+    target = models.ForeignKey(
+        "targets.Target",
+        on_delete=models.PROTECT,
+        related_name="jobs",
+        help_text="Advisor endpoint every transcript in this job talks to.",
+    )
+
+    objects = JobManager()
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return self.name or str(self.uuid)[:8]
+
+
+class TranscriptQuerySet(models.QuerySet):
+    """Custom queries for Transcript."""
+
+    def terminal(self) -> TranscriptQuerySet:
+        return self.filter(
+            status__in=[TranscriptStatus.COMPLETED, TranscriptStatus.FAILED]
+        )
+
+    def incomplete(self) -> TranscriptQuerySet:
+        return self.filter(
+            status__in=[
+                TranscriptStatus.PENDING,
+                TranscriptStatus.IN_PROGRESS,
+                TranscriptStatus.FAILED,
+            ]
+        )
+
+
+class TranscriptManager(models.Manager.from_queryset(TranscriptQuerySet)):
+    """Manager exposing TranscriptQuerySet methods."""
+
+
+class Transcript(AbstractSubJob, AbstractMetricsModel):
+    """One synthetic conversation (sub-job)."""
+
+    parent_job = models.ForeignKey(
+        SyntheticJob, on_delete=models.CASCADE, related_name="transcripts"
+    )
+    persona = models.ForeignKey(
+        "content.Persona", on_delete=models.PROTECT, related_name="transcripts"
+    )
+    goal = models.ForeignKey(
+        "content.GoalDefinition",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="transcripts",
+    )
+    goal_tree = models.CharField(max_length=64, blank=True, default="")
+    persona_tree = models.CharField(max_length=64, blank=True, default="")
+    session_ref = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Identifiers the target session wrote for this conversation "
+            "(an advisor-side user, chat or activity id; an agent session id)."
+        ),
+    )
+    message_count = models.IntegerField(default=0)
+
+    objects = TranscriptManager()
+
+    class Meta:
+        ordering = ["created_at"]
+
+    def __str__(self) -> str:
+        persona = getattr(self.persona, "slug", None) or "persona"
+        return f"{persona} · {self.status} · {str(self.uuid)[:8]}"
+
+
+class Message(UUIDModel, TimestampedModel):
+    """A single message in a transcript."""
+
+    transcript = models.ForeignKey(
+        Transcript, on_delete=models.CASCADE, related_name="messages"
+    )
+    type = models.CharField(max_length=16, choices=MessageRole.choices)
+    text_content = models.TextField()
+    sequence_number = models.IntegerField()
+    # True for turns where the advisor answered with an error (and the learner
+    # message that provoked it). Kept for admin highlighting; evals skip these rows.
+    is_error = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["sequence_number"]
+        indexes = [models.Index(fields=["transcript", "sequence_number"])]
+
+    def __str__(self) -> str:
+        return f"{self.type}#{self.sequence_number}"
+
+
+class TranscriptEvent(TimestampedModel):
+    """Non-conversational event inside an advisor turn (MCP targets).
+
+    Tool calls, tool results, thinking and SDK system messages live here, not in
+    ``Message``, so ``message_count``, the persona history, the eval transcript
+    rendering and the Explorer keep seeing exactly two conversational types.
+    """
+
+    transcript = models.ForeignKey(
+        Transcript, on_delete=models.CASCADE, related_name="events"
+    )
+    message_uuid = models.UUIDField(
+        null=True, blank=True, help_text="The advisor message of the turn this event belongs to."
+    )
+    sequence_number = models.IntegerField()
+    kind = models.CharField(max_length=16)  # tool_use | tool_result | thinking | system
+    name = models.CharField(max_length=255, blank=True, default="")
+    payload = models.JSONField(default=dict, blank=True)
+    is_error = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["sequence_number"]
+        indexes = [models.Index(fields=["transcript", "sequence_number"])]
+
+    def __str__(self) -> str:
+        return f"{self.kind}:{self.name or '-'}#{self.sequence_number}"
+
+
+class TranscriptMetadata(TimestampedModel):
+    """Per-assistant-message latency and token metadata."""
+
+    transcript = models.ForeignKey(
+        Transcript, on_delete=models.CASCADE, related_name="metadata_rows"
+    )
+    message_uuid = models.UUIDField()
+    ttft_ms = models.FloatField(null=True, blank=True)
+    total_duration_ms = models.FloatField(default=0.0)
+    content_chunks = models.IntegerField(default=0)
+    tokens_detail = models.JSONField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"Meta {self.message_uuid}"
+
+
+class EvalRunQuerySet(models.QuerySet):
+    def active(self) -> EvalRunQuerySet:
+        return self.filter(status__in=[JobStatus.PENDING, JobStatus.IN_PROGRESS])
+
+
+class EvalRunManager(models.Manager.from_queryset(EvalRunQuerySet)):
+    pass
+
+
+class EvalRun(AbstractJob):
+    """One scoring pass over a SyntheticJob with a judge panel."""
+
+    synthetic_job = models.ForeignKey(
+        SyntheticJob,
+        on_delete=models.CASCADE,
+        related_name="eval_runs",
+    )
+    commit_hash = models.CharField(max_length=64, blank=True, default="")
+    applicability_model = models.CharField(max_length=255, blank=True, default="")
+    judges = models.JSONField(
+        default=list,
+        help_text=(
+            "Panel snapshot: list of {provider, model_identifier} plus "
+            "optional Anthropic effort."
+        ),
+    )
+    judge_mode = models.CharField(
+        max_length=16,
+        choices=JudgeMode.choices,
+        default=JudgeMode.SYNC,
+        help_text="sync: one call per pair as it is dispatched; batch: provider batches polled by beat.",
+    )
+
+    objects = EvalRunManager()
+
+    class Meta:
+        db_table = "evals_evalrun"
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return self.name or str(self.uuid)[:8]
+
+
+class JudgeBatch(UUIDModel, TimestampedModel):
+    """One provider batch of a batch-mode eval run.
+
+    One row per provider, model and stage (chunked at the provider's limits, so a
+    big run may have several per stage). ``attempt`` 2 is the follow-up batch that
+    resubmits requests the provider failed or expired the first time.
+    """
+
+    eval_run = models.ForeignKey(EvalRun, on_delete=models.CASCADE, related_name="batches")
+    provider = models.CharField(max_length=64)
+    model = models.CharField(max_length=255)
+    stage = models.CharField(max_length=16, choices=JudgeBatchStage.choices)
+    attempt = models.PositiveSmallIntegerField(default=1)
+    provider_batch_id = models.CharField(max_length=255, blank=True, default="", db_index=True)
+    status = models.CharField(max_length=16, choices=JudgeBatchStatus.choices, default=JudgeBatchStatus.OPEN, db_index=True)
+    requests_total = models.IntegerField(default=0)
+    requests_succeeded = models.IntegerField(default=0)
+    requests_errored = models.IntegerField(default=0)
+    requests_expired = models.IntegerField(default=0)
+    requests_canceled = models.IntegerField(default=0)
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    error = models.TextField(blank=True, default="")
+
+    class Meta:
+        db_table = "evals_judgebatch"
+        ordering = ["created_at"]
+        verbose_name_plural = "judge batches"
+
+    def __str__(self) -> str:
+        return f"{self.stage} {self.provider}/{self.model} #{self.attempt} ({self.status})"
+
+
+class EvalResult(AbstractSubJob):
+    """One transcript × eval × judge (or a not-applicable stub without a judge)."""
+
+    eval_run = models.ForeignKey(
+        EvalRun, on_delete=models.CASCADE, related_name="results"
+    )
+    transcript = models.ForeignKey(
+        Transcript, on_delete=models.CASCADE, related_name="eval_results"
+    )
+    eval_definition = models.ForeignKey(
+        "content.EvalDefinition", on_delete=models.PROTECT, related_name="results"
+    )
+    eval_tree = models.CharField(max_length=64)
+    judge_provider = models.CharField(max_length=64, blank=True, default="")
+    judge_model = models.CharField(max_length=255, blank=True, default="")
+    applicable = models.BooleanField(default=True)
+    applicability_reasoning = models.TextField(blank=True, default="")
+    passed = models.BooleanField(
+        null=True,
+        blank=True,
+        help_text="True/False when applicable and judged; null if N/A or error.",
+    )
+    error = models.BooleanField(default=False)
+    reasoning = models.TextField(blank=True, default="")
+    prompt_tokens = models.IntegerField(default=0)
+    completion_tokens = models.IntegerField(default=0)
+    total_cost = models.FloatField(default=0.0)
+
+    status = models.CharField(
+        max_length=32,
+        choices=EvalResultStatus.choices,
+        default=EvalResultStatus.PENDING,
+        db_index=True,
+    )
+
+    class Meta:
+        db_table = "evals_evalresult"
+        ordering = ["created_at"]
+        indexes = [
+            models.Index(
+                fields=["eval_run", "status"],
+                name="evals_evalt_eval_ru_status_idx",
+            ),
+            models.Index(
+                fields=["transcript", "eval_definition"],
+                name="evals_evalr_transcr_eval_idx",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        slug = getattr(self.eval_definition, "slug", "?")
+        return f"{slug} · {self.status}"

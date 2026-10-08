@@ -1,0 +1,463 @@
+"""Batch-mode judging: the eval run as provider batches instead of one call per pair.
+
+Two stages. Stage 1 submits the applicability checks for every pair whose eval has
+a gate (pairs without one are applicable by definition). When stage 1 has ended,
+stage 2 materialises the judge rows for every pair that passed and submits one
+judge request per row. Each stage is one batch per provider and model; a
+provider without a batch client (``llm.batch.batch_client_for`` returns None)
+is served synchronously, as one Celery task per row, inside the same run.
+
+Beat calls :meth:`JudgeBatchService.poll` every ``JUDGE_BATCH_POLL_S``: ended
+batches are ingested, requests the provider failed or expired are resubmitted
+once, and the run finishes through the same reconciler and ``eval_run_terminal``
+signal as the synchronous path.
+"""
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Iterable
+
+from django.conf import settings
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+from pydantic import ValidationError
+
+from careerbench_runner.evals.executor import judge_effort, run_applicability
+from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
+from careerbench_runner.evals.transcript import format_transcript, inject_transcript
+from careerbench_runner.jobs.enums import EvalResultStatus, JudgeBatchStage, JudgeBatchStatus
+from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
+from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
+from careerbench_runner.llm.batch import (
+    BATCH_PRICE_FACTOR,
+    MAX_BYTES_PER_BATCH,
+    MAX_REQUESTS_PER_BATCH,
+    BaseBatchClient,
+    BatchOutcome,
+    BatchRequest,
+    batch_client_for,
+    chunk_requests,
+)
+from careerbench_runner.llm.cost import CostCalculator
+
+logger = logging.getLogger(__name__)
+
+APPLICABILITY_MAX_TOKENS = 1000
+JUDGE_MAX_TOKENS = 2000
+
+
+def _judge_batch_request(run: EvalRun, row: EvalResult, prompt: str, model: str) -> BatchRequest:
+    effort = judge_effort(run, row.judge_provider)
+    return BatchRequest(
+        custom_id=custom_id(JudgeBatchStage.JUDGE, row),
+        prompt=prompt,
+        model=model,
+        schema=JudgeVerdict,
+        max_tokens=THINKING_MAX_TOKENS if effort else JUDGE_MAX_TOKENS,
+        effort=effort,
+    )
+
+
+def submit_deadline() -> float:
+    """When a submitting task stops and leaves the rest to its continuation.
+
+    Half the soft time limit: a chunk takes minutes to build and upload, so the
+    slice ends well before the limit and before the broker's visibility timeout
+    redelivers an acks_late task that is still running.
+    """
+    return time.monotonic() + settings.CELERY_TASK_SOFT_TIME_LIMIT / 2
+
+
+def _past(deadline: float | None) -> bool:
+    return deadline is not None and time.monotonic() >= deadline
+
+
+def custom_id(stage: str, row: EvalResult) -> str:
+    return f"{'app' if stage == JudgeBatchStage.APPLICABILITY else 'judge'}-{row.uuid}"
+
+
+def row_uuid(custom: str) -> uuid.UUID:
+    return uuid.UUID(custom.split("-", 1)[1])
+
+
+class JudgeBatchService:
+    """Start, poll, ingest and cancel the batches of batch-mode eval runs."""
+
+    def __init__(self, client_factory: Callable[[str], BaseBatchClient | None] | None = None) -> None:
+        # Resolved at call time so a test can swap the module's factory for a fake.
+        self.client_for = client_factory or (lambda provider: batch_client_for(provider))
+        self.costs = CostCalculator()
+
+    # ── stage 1 ──────────────────────────────────────────────────────────────
+
+    def start(self, run: EvalRun, stubs: Iterable[EvalResult] | None = None, deadline: float | None = None) -> bool:
+        """Take a run's fresh stubs through the applicability gate, batched where possible.
+
+        Returns False when ``deadline`` passed with stubs still pending: the caller
+        runs ``start`` again to continue from them.
+        """
+        from careerbench_runner.evals.services import split_applicability_model
+
+        provider, model = split_applicability_model(run)
+        client = self.client_for(provider)
+        texts: dict[int, str] = {}
+        requests: list[BatchRequest] = []
+        request_pks: list[int] = []
+        # Running total: summing r.size on every append re-encodes every prompt (quadratic).
+        request_bytes = 0
+
+        def flush() -> None:
+            nonlocal requests, request_pks, request_bytes
+            if not requests:
+                return
+            self._submit(run, client, JudgeBatchStage.APPLICABILITY, provider, model, requests)
+            # Pending only: a failed submission has already closed its rows as errors.
+            EvalResult.objects.filter(pk__in=request_pks, status=EvalResultStatus.PENDING).update(status=EvalResultStatus.IN_PROGRESS)
+            requests = []
+            request_pks = []
+            request_bytes = 0
+
+        for page in self._stub_pages(run, stubs):
+            ungated_ids: list[int] = []
+            for stub in page:
+                if not (stub.eval_definition.applicability_body or "").strip():
+                    ungated_ids.append(stub.pk)
+                    continue
+                if client is None:
+                    EvalResult.objects.filter(pk=stub.pk).update(status=EvalResultStatus.IN_PROGRESS)
+                    self._gate_synchronously(stub, provider, model)
+                    continue
+                text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
+                requests.append(
+                    BatchRequest(
+                        custom_id=custom_id(JudgeBatchStage.APPLICABILITY, stub),
+                        prompt=inject_transcript(stub.eval_definition.applicability_body, text),
+                        model=model,
+                        schema=ApplicabilityVerdict,
+                        max_tokens=APPLICABILITY_MAX_TOKENS,
+                    )
+                )
+                request_pks.append(stub.pk)
+                request_bytes += requests[-1].size
+                if len(requests) >= MAX_REQUESTS_PER_BATCH or request_bytes >= MAX_BYTES_PER_BATCH:
+                    flush()
+            if ungated_ids:
+                EvalResult.objects.filter(pk__in=ungated_ids).update(
+                    status=EvalResultStatus.IN_PROGRESS,
+                    applicable=True,
+                    applicability_reasoning="No applicability gate; always applies.",
+                )
+            if _past(deadline):
+                flush()
+                if EvalResult.objects.filter(eval_run=run, status=EvalResultStatus.PENDING).exists():
+                    return False
+        flush()
+        self._advance(run, deadline)
+        return True
+
+    def _stub_pages(
+        self, run: EvalRun, stubs: Iterable[EvalResult] | None, page_size: int = 256
+    ) -> Iterable[list[EvalResult]]:
+        """Yield pending stubs in pages so a 159k run never materialises the whole set.
+
+        Pending, not in-progress: a worker that dies mid-submit leaves the unsent
+        rows pending, and a redelivery continues from there instead of resubmitting
+        the chunks already handed to the provider.
+        """
+        if stubs is not None:
+            rows = list(stubs)
+            for i in range(0, len(rows), page_size):
+                yield rows[i : i + page_size]
+            return
+        last_pk = 0
+        qs = (
+            EvalResult.objects.filter(eval_run=run, status=EvalResultStatus.PENDING)
+            .select_related("transcript", "eval_definition")
+            .prefetch_related("transcript__messages")
+            .order_by("pk")
+        )
+        while True:
+            page = list(qs.filter(pk__gt=last_pk)[:page_size])
+            if not page:
+                break
+            yield page
+            last_pk = page[-1].pk
+
+    def _gate_synchronously(self, stub: EvalResult, provider: str, model: str) -> None:
+        from asgiref.sync import async_to_sync
+
+        try:
+            verdict = async_to_sync(run_applicability)(
+                stub.eval_definition.applicability_body, format_transcript(stub.transcript), provider, model
+            )
+        except Exception as exc:  # noqa: BLE001 - recorded on the row
+            self._applicability_failed(stub, f"Applicability error: {exc}")
+            return
+        self._record_applicability(stub, verdict)
+
+    # ── stage 2 ──────────────────────────────────────────────────────────────
+
+    def start_judge_stage(self, run: EvalRun, deadline: float | None = None) -> None:
+        """Materialise judge rows for every pair that passed the gate and submit them.
+
+        Past ``deadline``, stops once a batch of the run is open: the rows not yet
+        materialised stay awaiting judges, and the ``_advance`` after that batch is
+        ingested continues from them.
+        """
+        from careerbench_runner.evals.services import EvalRunReconciler, materialize_judge_rows
+
+        judges = list(run.judges or [])
+        last_pk = 0
+        qs = (
+            EvalResult.objects.filter(
+                eval_run=run, status=EvalResultStatus.IN_PROGRESS, applicable=True, error=False, judge_provider=""
+            )
+            .select_related("transcript", "eval_definition")
+            .prefetch_related("transcript__messages")
+            .order_by("pk")
+        )
+        texts: dict[int, str] = {}
+        pending: dict[tuple[str, str], list[BatchRequest]] = defaultdict(list)
+        pending_bytes: dict[tuple[str, str], int] = defaultdict(int)  # running totals, as in start()
+        submitted = False
+
+        def flush() -> None:
+            nonlocal submitted
+            for (provider, model), chunk in pending.items():
+                if not chunk:
+                    continue
+                self._submit(run, self.client_for(provider), JudgeBatchStage.JUDGE, provider, model, chunk)
+                submitted = True
+            pending.clear()
+            pending_bytes.clear()
+
+        while True:
+            page = list(qs.filter(pk__gt=last_pk)[:256])
+            if not page:
+                break
+            last_pk = page[-1].pk
+            for stub in page:
+                text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
+                for row in materialize_judge_rows(stub, judges, stub.applicability_reasoning):
+                    client = self.client_for(row.judge_provider)
+                    if client is None:
+                        from careerbench_runner.evals.tasks import run_judge_row
+
+                        run_judge_row.delay(str(row.uuid))
+                        submitted = True
+                        continue
+                    key = (row.judge_provider, row.judge_model)
+                    pending[key].append(
+                        _judge_batch_request(run, row, inject_transcript(stub.eval_definition.judge_body, text), row.judge_model)
+                    )
+                    chunk = pending[key]
+                    pending_bytes[key] += chunk[-1].size
+                    if len(chunk) >= MAX_REQUESTS_PER_BATCH or pending_bytes[key] >= MAX_BYTES_PER_BATCH:
+                        self._submit(run, client, JudgeBatchStage.JUDGE, row.judge_provider, row.judge_model, chunk)
+                        pending[key] = []
+                        pending_bytes[key] = 0
+                        submitted = True
+                        if _past(deadline):
+                            flush()
+                            if JudgeBatch.objects.filter(eval_run=run, status=JudgeBatchStatus.OPEN).exists():
+                                return
+        flush()
+        if not submitted:
+            EvalRunReconciler().reconcile_run(run)
+
+    # ── submission ───────────────────────────────────────────────────────────
+
+    def _submit(self, run: EvalRun, client: BaseBatchClient, stage: str, provider: str, model: str, requests: list[BatchRequest], attempt: int = 1) -> list[JudgeBatch]:
+        batches = []
+        for chunk in chunk_requests(requests):
+            try:
+                batch_id = client.submit(chunk)
+            except Exception as exc:  # noqa: BLE001 - the rows are marked, the run goes on
+                logger.exception("Batch submission failed for run %s (%s %s/%s)", run.uuid, stage, provider, model)
+                batch = JudgeBatch.objects.create(
+                    eval_run=run, provider=provider, model=model, stage=stage, attempt=attempt,
+                    status=JudgeBatchStatus.FAILED, requests_total=len(chunk), error=str(exc)[:2000], ended_at=timezone.now(),
+                )
+                for request in chunk:
+                    self._write_failure(batch, request.custom_id, BatchOutcome(request.custom_id, "errored", error=f"submission failed: {exc}"))
+                batches.append(batch)
+                continue
+            batches.append(
+                JudgeBatch.objects.create(
+                    eval_run=run, provider=provider, model=model, stage=stage, attempt=attempt,
+                    provider_batch_id=batch_id, status=JudgeBatchStatus.OPEN, requests_total=len(chunk), submitted_at=timezone.now(),
+                )
+            )
+        return batches
+
+    # ── polling ──────────────────────────────────────────────────────────────
+
+    def poll(self) -> int:
+        """Ingest every open batch the provider reports ended. Returns how many were ingested."""
+        ingested = 0
+        for batch in JudgeBatch.objects.filter(status=JudgeBatchStatus.OPEN).select_related("eval_run"):
+            client = self.client_for(batch.provider)
+            if client is None:
+                continue
+            try:
+                status = client.status(batch.provider_batch_id)
+            except Exception:  # noqa: BLE001 - try again next tick
+                logger.exception("Could not poll batch %s", batch.provider_batch_id)
+                continue
+            if not status.ended:
+                continue
+            if self.ingest(batch, client):
+                ingested += 1
+        return ingested
+
+    def ingest(self, batch: JudgeBatch, client: BaseBatchClient) -> bool:
+        """Write an ended batch's results; False when another poll has it or already ingested it.
+
+        Polls overlap once one of them runs a long judge-stage slice, and the
+        batch list a poll iterates goes stale meanwhile: the row lock keeps two
+        of them from writing (and paying for, and resubmitting) the same batch.
+        """
+        run = batch.eval_run
+        counts = defaultdict(int)
+        retry: list[str] = []
+        with transaction.atomic():
+            claimed = JudgeBatch.objects.select_for_update(skip_locked=True).filter(pk=batch.pk, status=JudgeBatchStatus.OPEN).first()
+            if claimed is None:
+                return False
+            for outcome in client.results(batch.provider_batch_id):
+                counts[outcome.kind] += 1
+                if outcome.kind == "succeeded":
+                    self._write_success(batch, outcome)
+                elif outcome.retryable and batch.attempt == 1:
+                    retry.append(outcome.custom_id)
+                else:
+                    self._write_failure(batch, outcome.custom_id, outcome)
+            JudgeBatch.objects.filter(pk=batch.pk).update(
+                status=JudgeBatchStatus.ENDED, ended_at=timezone.now(),
+                requests_succeeded=counts["succeeded"], requests_errored=counts["errored"],
+                requests_expired=counts["expired"], requests_canceled=counts["canceled"],
+            )
+        if retry:
+            self._resubmit(batch, client, retry)
+        self._advance(run, submit_deadline())
+        return True
+
+    def _resubmit(self, batch: JudgeBatch, client: BaseBatchClient, custom_ids: list[str]) -> None:
+        rows = EvalResult.objects.filter(uuid__in=[row_uuid(c) for c in custom_ids]).select_related("transcript", "eval_definition")
+        requests = []
+        for row in rows:
+            text = format_transcript(row.transcript)
+            if batch.stage == JudgeBatchStage.APPLICABILITY:
+                requests.append(BatchRequest(custom_id(batch.stage, row), inject_transcript(row.eval_definition.applicability_body, text), batch.model, ApplicabilityVerdict, APPLICABILITY_MAX_TOKENS))
+            else:
+                requests.append(_judge_batch_request(batch.eval_run, row, inject_transcript(row.eval_definition.judge_body, text), batch.model))
+        logger.info("Resubmitting %d %s requests of run %s", len(requests), batch.stage, batch.eval_run_id)
+        self._submit(batch.eval_run, client, batch.stage, batch.provider, batch.model, requests, attempt=batch.attempt + 1)
+
+    def _advance(self, run: EvalRun, deadline: float | None = None) -> None:
+        """When no batch of the run is open: applicability done → judge stage; judging done → settle."""
+        from careerbench_runner.evals.services import EvalRunReconciler
+
+        if JudgeBatch.objects.filter(eval_run=run, status=JudgeBatchStatus.OPEN).exists():
+            return
+        # Stubs still pending belong to a start_eval_run that has not finished
+        # submitting; its last slice advances the run. Judging now would pick up
+        # rows whose applicability batch is still out.
+        if EvalResult.objects.filter(eval_run=run, status=EvalResultStatus.PENDING).exists():
+            return
+        awaiting_judges = EvalResult.objects.filter(
+            eval_run=run, status=EvalResultStatus.IN_PROGRESS, applicable=True, error=False, judge_provider=""
+        ).exists()
+        if awaiting_judges:
+            self.start_judge_stage(run, deadline)
+        else:
+            EvalRunReconciler().reconcile_run(run)
+
+    # ── writing rows ─────────────────────────────────────────────────────────
+
+    def _usage_fields(self, outcome: BatchOutcome, model: str) -> dict:
+        prompt = outcome.usage.get("input_tokens", 0) + outcome.usage.get("cache_read_input_tokens", 0)
+        completion = outcome.usage.get("output_tokens", 0)
+        cost = self.costs.cost_for(
+            prompt_tokens=outcome.usage.get("input_tokens", 0), completion_tokens=completion,
+            cached_tokens=outcome.usage.get("cache_read_input_tokens", 0), model_identifier=model,
+        ) * BATCH_PRICE_FACTOR
+        return {"prompt_tokens": F("prompt_tokens") + prompt, "completion_tokens": F("completion_tokens") + completion, "total_cost": F("total_cost") + cost}
+
+    def _write_success(self, batch: JudgeBatch, outcome: BatchOutcome) -> None:
+        row = EvalResult.objects.select_related("eval_run").filter(uuid=row_uuid(outcome.custom_id)).first()
+        if row is None:
+            logger.warning("Batch %s returned an unknown custom_id %s", batch.provider_batch_id, outcome.custom_id)
+            return
+        usage = self._usage_fields(outcome, batch.model)
+        if batch.stage == JudgeBatchStage.APPLICABILITY:
+            try:
+                verdict = ApplicabilityVerdict.model_validate(outcome.data)
+            except ValidationError as exc:
+                self._applicability_failed(row, f"Applicability output failed validation: {exc.errors()[0]['msg']}", usage)
+                return
+            self._record_applicability(row, verdict, usage)
+            return
+        try:
+            verdict = JudgeVerdict.model_validate(outcome.data)
+        except ValidationError as exc:
+            EvalResult.objects.filter(pk=row.pk).update(
+                status=EvalResultStatus.COMPLETED, passed=None, error=True,
+                reasoning=f"Judge output failed validation: {exc.errors()[0]['msg']}", completed_at=timezone.now(), **usage,
+            )
+            return
+        EvalResult.objects.filter(pk=row.pk).update(
+            status=EvalResultStatus.COMPLETED, passed=verdict.passed, error=False,
+            reasoning=verdict.reasoning.strip(), completed_at=timezone.now(), **usage,
+        )
+
+    def _record_applicability(self, row: EvalResult, verdict: ApplicabilityVerdict, usage: dict | None = None) -> None:
+        usage = usage or {}
+        if verdict.applicable:
+            EvalResult.objects.filter(pk=row.pk).update(applicable=True, applicability_reasoning=verdict.reasoning.strip(), **usage)
+        else:
+            EvalResult.objects.filter(pk=row.pk).update(
+                applicable=False, applicability_reasoning=verdict.reasoning.strip(), judge_provider="", judge_model="",
+                status=EvalResultStatus.COMPLETED, passed=None, error=False, completed_at=timezone.now(), **usage,
+            )
+
+    def _applicability_failed(self, row: EvalResult, reason: str, usage: dict | None = None) -> None:
+        judges = list(row.eval_run.judges or [{}])
+        EvalResult.objects.filter(pk=row.pk).update(
+            applicable=True, applicability_reasoning=reason,
+            judge_provider=judges[0].get("provider", ""), judge_model=judges[0].get("model_identifier", ""),
+            status=EvalResultStatus.COMPLETED, passed=None, error=True, reasoning="Applicability gate failed",
+            completed_at=timezone.now(), **(usage or {}),
+        )
+
+    def _write_failure(self, batch: JudgeBatch, custom: str, outcome: BatchOutcome) -> None:
+        row = EvalResult.objects.select_related("eval_run").filter(uuid=row_uuid(custom)).first()
+        if row is None:
+            return
+        if batch.stage == JudgeBatchStage.APPLICABILITY:
+            self._applicability_failed(row, f"Applicability batch {outcome.kind}: {outcome.error}")
+            return
+        EvalResult.objects.filter(pk=row.pk).update(
+            status=EvalResultStatus.COMPLETED, passed=None, error=True,
+            reasoning=f"Judge batch {outcome.kind}: {outcome.error}", completed_at=timezone.now(),
+        )
+
+    # ── cancel ───────────────────────────────────────────────────────────────
+
+    def cancel(self, run: EvalRun) -> int:
+        """Cancel the run's open batches at the provider; returns how many were canceled."""
+        canceled = 0
+        for batch in JudgeBatch.objects.filter(eval_run=run, status=JudgeBatchStatus.OPEN):
+            client = self.client_for(batch.provider)
+            try:
+                if client is not None:
+                    client.cancel(batch.provider_batch_id)
+            except Exception:  # noqa: BLE001 - the rows are canceled regardless
+                logger.exception("Could not cancel batch %s", batch.provider_batch_id)
+            JudgeBatch.objects.filter(pk=batch.pk).update(status=JudgeBatchStatus.CANCELED, ended_at=timezone.now())
+            canceled += 1
+        return canceled

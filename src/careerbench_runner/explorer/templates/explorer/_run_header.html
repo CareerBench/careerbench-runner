@@ -1,0 +1,153 @@
+{% comment %}
+Shared sticky run nav-header. Rendered once per full page load and kept in
+place while htmx swaps only #run-body. Expects:
+  summary      a RunSummary
+  active_view  "grid" | "evals"
+{% endcomment %}
+<div class="flex-none px-[26px] pt-5">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+    <a class="text-peri hover:opacity-80" href="{% url 'explorer:runs_list' %}">Runs</a>
+    <span class="text-line">/</span>
+    <span class="text-aubergine">{{ summary.name }}</span>
+    {% if summary.judge_mode == "batch" %}<span class="inline-flex h-5 items-center rounded-full border border-line bg-white/70 px-2 text-[10px] font-semibold uppercase tracking-[.05em] text-mid" title="Judged through the providers' Batch API">batch</span>{% endif %}
+  </div>
+
+  <div class="flex flex-wrap items-start justify-between gap-x-8 gap-y-4">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <div class="relative" data-run-menu>
+          <button type="button" data-run-menu-toggle
+                  class="group inline-flex items-baseline gap-1.5 text-left"
+                  hx-get="{% url 'explorer:compare_picker' summary.uuid %}"
+                  hx-target="#compare-picker-panel" hx-swap="innerHTML" hx-trigger="click once">
+            <span class="font-display text-[28px] font-semibold leading-none text-aubergine sm:text-[32px]">{{ summary.name }}</span>
+            <span class="text-[16px] leading-none text-muted group-hover:text-aubergine" aria-hidden="true">&#9662;</span>
+          </button>
+          <div id="compare-picker-panel" data-run-menu-panel
+               class="absolute left-0 top-full z-[80] mt-2 hidden w-[360px]"></div>
+        </div>
+        {% if summary.date %}
+        <span class="text-[12.5px] text-muted">{{ summary.date|date:"M j, Y · H:i" }}</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="flex flex-wrap items-start gap-8">
+      <div class="flex flex-col gap-1.5">
+        <div class="text-[9px] font-semibold uppercase tracking-[.06em] text-muted">LLM as a Judge</div>
+        <div class="flex items-start gap-[22px]">
+          <div class="text-right">
+            <div class="font-display text-[22px] font-semibold leading-none text-aubergine">{% if summary.pass_pct is not None %}{{ summary.pass_pct }}%{% else %}&mdash;{% endif %}</div>
+            <div class="mt-0.5 text-[10px] uppercase tracking-[.05em] text-muted">pass</div>
+          </div>
+          <div class="text-right">
+            <div class="font-display text-[22px] font-semibold leading-none text-aubergine">{% if summary.app_pct is not None %}{{ summary.app_pct }}%{% else %}&mdash;{% endif %}</div>
+            <div class="mt-0.5 text-[10px] uppercase tracking-[.05em] text-muted">applicable</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hidden w-px self-stretch bg-line sm:block" aria-hidden="true"></div>
+
+      <div class="flex flex-col gap-1.5">
+        <div class="text-[9px] font-semibold uppercase tracking-[.06em] text-muted">Deterministic</div>
+        <div class="flex flex-wrap items-start gap-[22px]">
+          {% for chip in summary.deterministic.chips %}
+          <div class="w-[76px] text-right" title="{{ chip.description }}">
+            <div class="font-display text-[22px] font-semibold leading-none text-aubergine">{{ chip.display }}</div>
+            <div class="mt-0.5 text-[10px] uppercase leading-tight tracking-[.05em] text-muted">{{ chip.name }}</div>
+          </div>
+          {% empty %}
+          <div class="text-xs italic text-muted">—</div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="hidden w-px self-stretch bg-line sm:block" aria-hidden="true"></div>
+
+      <div class="text-right">
+        <div class="font-display text-[22px] font-semibold leading-none text-aubergine">{{ summary.conv_count }}</div>
+        <div class="mt-0.5 text-[10px] uppercase tracking-[.05em] text-muted">conversations</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-center gap-3.5 border-b border-line">
+    <nav class="inline-flex items-center gap-[18px]" aria-label="Run views">
+      <a data-view-tab="grid"
+         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'grid' %}border-aubergine font-semibold text-aubergine{% else %}border-transparent font-normal text-muted hover:text-aubergine{% endif %}"
+         href="{% url 'explorer:grid' summary.uuid %}"
+         hx-get="{% url 'explorer:grid' summary.uuid %}"
+         hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Persona &times; Goal</a>
+      <a data-view-tab="evals"
+         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'evals' %}border-aubergine font-semibold text-aubergine{% else %}border-transparent font-normal text-muted hover:text-aubergine{% endif %}"
+         href="{% url 'explorer:evals' summary.uuid %}"
+         hx-get="{% url 'explorer:evals' summary.uuid %}"
+         hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Evals</a>
+    </nav>
+    <div class="flex-1"></div>
+    <button type="button"
+            class="mb-1.5 inline-flex items-center rounded-[9px] border border-line bg-white px-3.5 py-2 text-[12.5px] font-semibold text-aubergine hover:bg-offwhite"
+            hx-get="{% url 'explorer:run_detail' summary.uuid %}"
+            hx-target="#modal-root" hx-swap="innerHTML">Run details</button>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var wrap = document.querySelector('[data-run-menu]');
+    if (!wrap || wrap.dataset.bound) return;
+    wrap.dataset.bound = '1';
+    var toggle = wrap.querySelector('[data-run-menu-toggle]');
+    var panel = wrap.querySelector('[data-run-menu-panel]');
+    var MAX_OTHERS = 2;  // current run is always included as the baseline
+
+    function close() { panel.classList.add('hidden'); }
+
+    toggle.addEventListener('click', function () {
+      panel.classList.toggle('hidden');
+    });
+    document.addEventListener('click', function (e) {
+      if (!wrap.contains(e.target)) close();
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') close();
+    });
+
+    // Delegated handlers: the picker markup is loaded lazily into the panel.
+    panel.addEventListener('input', function (e) {
+      if (!e.target.matches('[data-picker-search]')) return;
+      var query = e.target.value.trim().toLowerCase();
+      panel.querySelectorAll('[data-picker-row]').forEach(function (row) {
+        var name = row.getAttribute('data-name') || '';
+        row.classList.toggle('hidden', !!query && name.indexOf(query) === -1);
+      });
+    });
+
+    panel.addEventListener('change', function (e) {
+      if (!e.target.matches('[data-picker-check]')) return;
+      var checks = Array.prototype.slice.call(panel.querySelectorAll('[data-picker-check]'));
+      var chosen = checks.filter(function (c) { return c.checked; });
+      if (chosen.length > MAX_OTHERS) {
+        e.target.checked = false;
+        return;
+      }
+      var go = panel.querySelector('[data-picker-go]');
+      if (go) go.disabled = chosen.length < 1;
+    });
+
+    panel.addEventListener('click', function (e) {
+      var go = e.target.closest('[data-picker-go]');
+      if (!go) return;
+      var root = panel.querySelector('[data-picker]');
+      var base = root.getAttribute('data-base-uuid');
+      var url = root.getAttribute('data-compare-url');
+      var others = Array.prototype.slice
+        .call(panel.querySelectorAll('[data-picker-check]:checked'))
+        .map(function (c) { return c.value; });
+      if (!others.length) return;
+      var runs = [base].concat(others).join(',');
+      window.location = url + '?runs=' + runs + '&baseline=' + base;
+    });
+  })();
+</script>

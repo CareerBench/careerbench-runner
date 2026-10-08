@@ -1,0 +1,295 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    .browser-layout {
+      display: grid;
+      grid-template-columns: minmax(220px, 280px) 1fr;
+      gap: 10px;
+      align-items: start;
+      margin-top: 8px;
+    }
+    .browser-filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: end;
+      margin-bottom: 8px;
+    }
+    .browser-filters input[type="text"],
+    .browser-filters select { min-width: 200px; }
+    .chat-list {
+      border: 1px solid var(--border-color, #ccc);
+      border-radius: 6px;
+      max-height: 80vh;
+      overflow: auto;
+      background: var(--body-bg, #fff);
+    }
+    .chat-list a {
+      display: block;
+      padding: 7px 9px;
+      border-bottom: 1px solid var(--hairline-color, #eee);
+      text-decoration: none;
+      color: inherit;
+      font-size: 13px;
+      line-height: 1.3;
+    }
+    .chat-list a:hover { background: var(--darkened-bg, #f5f5f5); }
+    .chat-list a.active {
+      background: var(--selected-bg, #e8f0fe);
+      font-weight: 600;
+    }
+    .chat-list .meta {
+      display: block;
+      color: var(--body-quiet-color, #666);
+      font-size: 11px;
+      margin-top: 2px;
+    }
+    .transcript-pane {
+      border: 1px solid var(--border-color, #ccc);
+      border-radius: 6px;
+      padding: 10px;
+      background: var(--body-bg, #fff);
+      min-height: 60vh;
+      max-height: 80vh;
+      overflow: auto;
+    }
+    .transcript-header {
+      margin-bottom: 8px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--hairline-color, #eee);
+      font-size: 13px;
+      line-height: 1.35;
+    }
+    .transcript-header code { font-size: 11px; }
+    .transcript-header .actions-row {
+      margin: 6px 0 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .persona-panel {
+      margin: 0 0 8px;
+      border: 1px solid var(--border-color, #ccc);
+      border-radius: 6px;
+      background: var(--body-bg, #fff);
+      color: var(--body-fg, #333);
+    }
+    .persona-panel > summary {
+      cursor: pointer;
+      padding: 6px 10px;
+      font-weight: 600;
+      font-size: 13px;
+      list-style: none;
+    }
+    .persona-panel > summary::-webkit-details-marker { display: none; }
+    .persona-panel > summary::before {
+      content: "▸ ";
+      color: var(--body-quiet-color, #666);
+    }
+    .persona-panel[open] > summary::before { content: "▾ "; }
+    .persona-panel .persona-body {
+      padding: 0 10px 10px;
+      border-top: 1px solid var(--hairline-color, #eee);
+    }
+    .persona-panel .persona-meta {
+      color: var(--body-quiet-color, #666);
+      font-size: 12px;
+      margin: 8px 0 6px;
+    }
+    .persona-panel pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-family-primary, inherit);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--body-fg, #333);
+      max-height: 180px;
+      overflow: auto;
+      padding: 8px;
+      border-radius: 4px;
+      background: var(--darkened-bg, #f3f4f6);
+      border: 1px solid var(--border-color, #ccc);
+    }
+
+    .chat-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px;
+      border: 1px solid var(--border-color, #444);
+      border-radius: 8px;
+      background: var(--darkened-bg, #222);
+    }
+    .msg {
+      display: flex;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .msg.learner { justify-content: flex-end; }
+    .msg.advisor { justify-content: flex-start; }
+    .msg-inner {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+      min-width: 0;
+    }
+    .msg.learner .msg-inner { align-items: flex-end; }
+    .msg.advisor .msg-inner { align-items: flex-start; }
+    .msg .role {
+      font-size: 10px;
+      line-height: 1.1;
+      margin: 0 4px 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--body-quiet-color, #888);
+      opacity: 0.85;
+    }
+    .msg .bubble {
+      width: max-content;
+      max-width: 100%;
+      margin: 0;
+      padding: 4px 8px;
+      border-radius: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.35;
+      font-size: 13px;
+      text-align: left;
+      color: var(--body-fg, #eee);
+      background: var(--body-bg, #333);
+      border: 1px solid var(--border-color, #555);
+      box-sizing: border-box;
+    }
+    .msg.learner .bubble {
+      background: var(--selected-bg, #1a3a5c);
+      border-bottom-right-radius: 3px;
+    }
+    .msg.advisor .bubble {
+      border-bottom-left-radius: 3px;
+    }
+    .msg.is_error .bubble {
+      background: #5c2a2a;
+      border-color: #c45c5c;
+      color: #f5d0d0;
+    }
+    .msg.is_error .role {
+      color: #e08080;
+      opacity: 1;
+    }
+
+    @media (max-width: 900px) {
+      .browser-layout { grid-template-columns: 1fr; }
+      .chat-list { max-height: 200px; }
+      .transcript-pane { max-height: none; }
+    }
+  </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% trans 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{{ changelist_url }}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Browse
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <form method="get" class="browser-filters">
+    <div>
+      <label for="id_q">Search</label><br>
+      <input id="id_q" type="text" name="q" value="{{ q }}"
+             placeholder="uuid, email, job name, persona/message text…">
+    </div>
+    <div>
+      <label for="id_status">Status</label><br>
+      <select id="id_status" name="status">
+        <option value="">(any)</option>
+        {% for value, label in status_choices %}
+          <option value="{{ value }}" {% if status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div>
+      <button type="submit" class="default">Filter</button>
+      <a href="{% url 'admin:jobs_transcript_browse' %}" class="button">Clear</a>
+      <a href="{{ changelist_url }}" class="button">Changelist</a>
+    </div>
+  </form>
+
+  <div class="browser-layout">
+    <div class="chat-list">
+      {% if transcripts %}
+        {% for chat in transcripts %}
+          <a href="?q={{ q|urlencode }}&status={{ status|urlencode }}&chat={{ chat.pk }}"
+             class="{% if selected and selected.pk == chat.pk %}active{% endif %}">
+            {{ chat.status }} · {{ chat.persona.slug|default:chat.persona_id }}
+            <span class="meta">
+              {{ chat.parent_job.name }} · msgs={{ chat.message_count }} · {{ chat.uuid }}
+            </span>
+          </a>
+        {% endfor %}
+      {% else %}
+        <p style="padding:8px;">No transcripts matched.</p>
+      {% endif %}
+    </div>
+
+    <div class="transcript-pane">
+      {% if selected %}
+        <div class="transcript-header">
+          <strong>{{ selected.persona.slug|default:selected.persona_id }}</strong>
+          · {{ selected.status }}
+          · {{ selected.message_count }} messages
+          <div>
+            Transcript <code>{{ selected.uuid }}</code><br>
+            Job <code>{{ selected.parent_job.uuid }}</code> — {{ selected.parent_job.name }}<br>
+            {% for key, value in selected.session_ref.items %}{{ key }} <code>{{ value }}</code>{% if not forloop.last %} · {% endif %}{% endfor %}
+            {% if selected.completion_reason %} · {{ selected.completion_reason }}{% endif %}
+          </div>
+          <div class="actions-row">
+            <a class="button" href="{% url 'admin:jobs_transcript_transcript' selected.pk %}">Open transcript page</a>
+            <a class="button" href="{% url 'admin:jobs_transcript_change' selected.pk %}">Edit chat</a>
+            <a class="button" href="{% url 'admin:content_persona_change' selected.persona_id %}">Edit persona</a>
+          </div>
+        </div>
+
+        <details class="persona-panel">
+          <summary>Persona — {{ selected.persona.slug|default:selected.persona_id }}</summary>
+          <div class="persona-body">
+            <div class="persona-meta">
+              <code>{{ selected.persona.uuid }}</code>
+              {% if selected.persona.geography %} · {{ selected.persona.geography }}{% endif %}
+              
+            </div>
+            <pre>{{ selected.persona.user_persona }}</pre>
+          </div>
+        </details>
+
+        {% if messages %}
+          <div class="chat-thread">
+            {% for msg in messages %}
+              <div class="msg {{ msg.type }}{% if msg.is_error %} is_error{% endif %}">
+                <div class="msg-inner">
+                  <span class="role">{% if msg.type == "learner" %}learner{% else %}advisor{% endif %} · {{ msg.sequence_number }}{% if msg.is_error %} · error · retried{% endif %}</span>
+                  <div class="bubble">{{ msg.text_content }}</div>
+                </div>
+              </div>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p>No messages stored for this chat.</p>
+        {% endif %}
+      {% else %}
+        <p>Select a chat to view its transcript.</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

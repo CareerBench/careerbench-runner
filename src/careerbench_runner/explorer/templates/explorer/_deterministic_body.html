@@ -1,0 +1,46 @@
+{# Expects: deterministic. Optional: compact=1 for modal row layout. #}
+{% if not compact %}
+<p class="m-0 text-[15px] font-light leading-snug text-mid">
+  Rule-based, non-LLM checks measured across the synthetic job behind this run.
+  Citation-format and PII checks are omitted until implemented.
+</p>
+{% endif %}
+
+{% if deterministic.availability_note %}
+<p class="{% if compact %}mt-0{% else %}mt-2{% endif %} text-xs leading-snug text-muted">{{ deterministic.availability_note }}</p>
+{% endif %}
+
+{% if deterministic.metrics %}
+<div class="{% if compact %}mt-0{% else %}mt-3{% endif %} overflow-hidden rounded-[11px] border border-line"
+     role="list" aria-label="Deterministic evals">
+  {% for m in deterministic.metrics %}
+  <div class="flex items-center gap-3.5 border-b border-[rgba(216,216,216,.5)] px-[15px] py-[11px] last:border-b-0"
+       role="listitem">
+    <div class="min-w-0 flex-1">
+      <div class="text-[13px] font-medium text-aubergine">{{ m.name }}</div>
+      <div class="mt-0.5 text-[11px] font-light leading-snug text-mid">{{ m.description }}</div>
+      {% if m.detail and not compact %}
+      <div class="mt-1 font-mono text-[11px] text-muted">{{ m.detail }}</div>
+      {% endif %}
+    </div>
+    {% if m.kind == "ratio" and m.available %}
+    <div class="h-[11px] w-24 flex-none overflow-hidden rounded-[5px] bg-track" aria-hidden="true">
+      <div class="h-full rounded-[5px] bg-pass-dot" style="width:{{ m.bar_width }}%;"></div>
+    </div>
+    {% elif m.kind == "ratio" %}
+    <div class="h-[11px] w-24 flex-none overflow-hidden rounded-[5px] bg-track" aria-hidden="true"></div>
+    {% endif %}
+    <div class="w-24 flex-none text-right">
+      <div class="font-display text-[17px] font-semibold leading-none text-aubergine">{{ m.display }}</div>
+      {% if m.kind == "ratio" and m.available and m.numerator is not None and m.denominator is not None %}
+      <div class="mt-0.5 font-mono text-[10.5px] text-muted">{{ m.numerator }} / {{ m.denominator }}</div>
+      {% elif m.detail and compact %}
+      <div class="mt-0.5 font-mono text-[10.5px] text-muted">{{ m.detail }}</div>
+      {% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="py-8 text-center text-sm text-muted">No deterministic metrics available.</div>
+{% endif %}

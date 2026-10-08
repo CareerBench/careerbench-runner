@@ -1,0 +1,71 @@
+{% comment %}
+Evals toolbar + body. Swapped into #evals-panel for tab / sort / goal changes.
+Expects: summary, stats, sort, run, tab, deterministic, goal_options,
+goal_summary, filter_qs, goals.
+{% endcomment %}
+<div id="evals-toolbar" class="mt-3.5 flex flex-wrap items-center gap-2">
+  <span id="evals-sort" class="inline-flex items-center gap-2 {% if tab == 'deterministic' %}hidden{% endif %}">
+    <label class="text-xs text-muted">Sort</label>
+    <select name="sort"
+            class="rounded-full border border-line bg-white px-3 py-1.5 text-[12.5px] text-aubergine"
+            hx-get="{% url 'explorer:evals' run.uuid %}?tab=llm"
+            hx-target="#evals-panel" hx-swap="innerHTML" hx-trigger="change"
+            hx-include="#evals-toolbar"
+            hx-push-url="true">
+      <option value="pass_asc" {% if sort == "pass_asc" %}selected{% endif %}>pass rate &uarr; (worst first)</option>
+      <option value="pass_desc" {% if sort == "pass_desc" %}selected{% endif %}>pass rate &darr; (best first)</option>
+      <option value="appl_asc" {% if sort == "appl_asc" %}selected{% endif %}>applicability &uarr;</option>
+      <option value="appl_desc" {% if sort == "appl_desc" %}selected{% endif %}>applicability &darr;</option>
+      <option value="name" {% if sort == "name" %}selected{% endif %}>name</option>
+    </select>
+  </span>
+
+  {% if goal_options %}
+  <details class="relative">
+    <summary class="cursor-pointer list-none rounded-full border border-line bg-white px-3 py-1.5 text-[12.5px] text-aubergine marker:content-none [&::-webkit-details-marker]:hidden">
+      {{ goal_summary }}
+      <span class="ml-1 text-muted" aria-hidden="true">▾</span>
+    </summary>
+    <div class="absolute left-0 z-20 mt-1.5 w-[280px] rounded-card border border-line bg-white p-2 shadow-lift"
+         data-goal-panel>
+      <div class="px-1.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[.06em] text-muted">
+        Goals &mdash; pick any
+      </div>
+      <div class="max-h-[260px] overflow-auto">
+        {% for opt in goal_options %}
+        <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-warm">
+          <input type="checkbox" name="goal" value="{{ opt.id }}"
+                 {% if opt.selected %}checked{% endif %}
+                 class="size-4 shrink-0 accent-peri"
+                 data-goal-check>
+          <span class="min-w-0 truncate text-[12.5px] text-aubergine">{{ opt.label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="mt-1.5 flex items-center justify-between gap-2 border-t border-line pt-1.5">
+        <button type="button"
+                class="rounded-lg px-2 py-1.5 text-[12px] text-peri hover:bg-warm"
+                onclick="this.closest('[data-goal-panel]').querySelectorAll('[data-goal-check]').forEach(function (el) { el.checked = false; })">
+          Clear
+        </button>
+        <button type="button"
+                class="rounded-full bg-aubergine px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
+                hx-get="{% url 'explorer:evals' run.uuid %}?tab={{ tab }}"
+                hx-target="#evals-panel" hx-swap="innerHTML"
+                hx-include="#evals-toolbar"
+                hx-push-url="true">
+          Done
+        </button>
+      </div>
+    </div>
+  </details>
+  {% endif %}
+</div>
+
+<div id="evals-body">
+  {% if tab == "deterministic" %}
+    {% include "explorer/_deterministic_body.html" %}
+  {% else %}
+    {% include "explorer/_evals_body.html" %}
+  {% endif %}
+</div>

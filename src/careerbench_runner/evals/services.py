@@ -1,0 +1,677 @@
+"""Eval run business logic."""
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from typing import Any
+
+from asgiref.sync import async_to_sync
+from django.conf import settings
+from django.db import transaction
+from django.db.models import Count, Q
+from django.utils import timezone
+
+from careerbench_runner.conf import check_panel_has_anthropic
+from careerbench_runner.jobs import queues
+from careerbench_runner.jobs.admission import AdmissionGate
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
+from careerbench_runner.evals.executor import (
+    default_applicability_model,
+    default_applicability_provider,
+    judge_effort,
+    run_applicability,
+    run_judge,
+)
+from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
+from careerbench_runner.evals.signals import eval_run_terminal
+from careerbench_runner.evals.schemas import (
+    EvalResultItemSchema,
+    EvalRunAcceptedSchema,
+    EvalRunCancelSchema,
+    EvalRunRetrievalSchema,
+    EvalRunSubmissionSchema,
+    EvalRunListItemSchema,
+    EvalRunTotalsSchema,
+    JudgeBatchSchema,
+    JudgeSpecSchema,
+    PaginatedEvalResultsSchema,
+    PaginatedEvalRunsSchema,
+)
+from careerbench_runner.evals.transcript import format_transcript
+from careerbench_runner.jobs.models import SyntheticJob, Transcript
+
+logger = logging.getLogger(__name__)
+
+
+def normalize_judges(judges: list[JudgeSpecSchema] | None) -> list[dict[str, Any]]:
+    """Resolve panel from payload or JUDGE_PANEL; enforce one model per provider."""
+    if judges:
+        raw = []
+        for j in judges:
+            item: dict[str, Any] = {
+                "provider": j.provider,
+                "model_identifier": j.model_identifier,
+            }
+            if j.effort:
+                item["effort"] = j.effort
+            raw.append(item)
+    else:
+        raw = list(settings.JUDGE_PANEL or [])
+    if not raw:
+        raise ValueError("Judge panel is empty")
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for item in raw:
+        provider = str(item["provider"]).strip().lower()
+        model = str(item["model_identifier"]).strip()
+        if not provider or not model:
+            raise ValueError("Each judge needs provider and model_identifier")
+        if provider in seen:
+            raise ValueError(f"Duplicate judge provider: {provider}")
+        seen.add(provider)
+        stored: dict[str, Any] = {"provider": provider, "model_identifier": model}
+        effort = item.get("effort")
+        if effort:
+            stored["effort"] = str(effort).strip().lower()
+        out.append(stored)
+    check_panel_has_anthropic(list(seen))
+    return out
+
+
+def eval_spec_from_submission(submission) -> dict[str, Any] | None:
+    """The subset of eval knobs a job submission actually set (None = not stored)."""
+    spec: dict[str, Any] = {}
+    if getattr(submission, "judges", None):
+        spec["judges"] = normalize_judges(submission.judges)
+    eval_ids = getattr(submission, "eval_ids", None)
+    if eval_ids:
+        spec["eval_ids"] = [str(u) for u in eval_ids]
+    if getattr(submission, "applicability_model", None):
+        spec["applicability_model"] = submission.applicability_model
+    if getattr(submission, "applicability_provider", None):
+        spec["applicability_provider"] = submission.applicability_provider
+    if getattr(submission, "judge_mode", None):
+        spec["judge_mode"] = submission.judge_mode
+    return spec or None
+
+
+def apply_job_eval_defaults(payload: EvalRunSubmissionSchema, job: SyntheticJob) -> EvalRunSubmissionSchema:
+    """Fill omitted eval-run fields from the job's stored spec."""
+    spec = job.eval_spec or {}
+    data = payload.model_dump()
+    if data.get("judges") is None and spec.get("judges"):
+        data["judges"] = spec["judges"]
+    if data.get("eval_ids") is None and spec.get("eval_ids"):
+        data["eval_ids"] = spec["eval_ids"]
+    if not data.get("applicability_model") and spec.get("applicability_model"):
+        data["applicability_model"] = spec["applicability_model"]
+    if not data.get("applicability_provider") and spec.get("applicability_provider"):
+        data["applicability_provider"] = spec["applicability_provider"]
+    if data.get("judge_mode") is None and spec.get("judge_mode"):
+        data["judge_mode"] = spec["judge_mode"]
+    return EvalRunSubmissionSchema(**data)
+
+
+def split_applicability_model(run: EvalRun) -> tuple[str, str]:
+    """Parse ``provider/model`` snapshot stored on the run."""
+    raw = (run.applicability_model or "").strip()
+    if "/" in raw:
+        provider, model = raw.split("/", 1)
+        provider, model = provider.strip().lower(), model.strip()
+        if provider and model:
+            return provider, model
+    return default_applicability_provider(), default_applicability_model()
+
+
+class EvalRunSubmissionService:
+    """Validate and accept an eval run (heavy work continues in Celery)."""
+
+    def submit(
+        self, payload: EvalRunSubmissionSchema, *, skip_gate: bool = False
+    ) -> EvalRunAcceptedSchema:
+        if not skip_gate:
+            AdmissionGate().check(queues.EVAL)
+        try:
+            job = SyntheticJob.objects.get(uuid=payload.synthetic_job_id)
+        except SyntheticJob.DoesNotExist as exc:
+            raise ValueError(f"Unknown synthetic_job_id: {payload.synthetic_job_id}") from exc
+
+        payload = apply_job_eval_defaults(payload, job)
+
+        transcripts_qs = job.transcripts.filter(status=TranscriptStatus.COMPLETED)
+        if payload.transcript_uuids:
+            transcripts_qs = transcripts_qs.filter(uuid__in=payload.transcript_uuids)
+        transcripts = list(transcripts_qs)
+        if not transcripts:
+            raise ValueError("No completed transcripts selected for evaluation")
+
+        evals_qs = EvalDefinition.objects.filter(status="published")
+        # None or empty list → all published evals
+        if payload.eval_ids:
+            evals = list(evals_qs.filter(content_id__in=payload.eval_ids))
+            found = {e.content_id for e in evals}
+            missing = [u for u in payload.eval_ids if u not in found]
+            if missing:
+                raise ValueError(
+                    "Unknown or unpublished eval_ids: "
+                    + ", ".join(sorted(str(u) for u in missing))
+                )
+        else:
+            evals = list(evals_qs)
+        if not evals:
+            raise ValueError("No published evals selected")
+
+        judges = normalize_judges(payload.judges)
+        app_model = payload.applicability_model or default_applicability_model()
+        app_provider = (
+            (payload.applicability_provider or default_applicability_provider())
+            .strip()
+            .lower()
+        )
+
+        # One pair per transcript×eval: a Celery task each in sync mode, a batch request each in batch mode
+        tasks_total = len(transcripts) * len(evals)
+        judge_mode = (payload.judge_mode or settings.JUDGE_MODE or JudgeMode.SYNC).strip().lower()
+        if judge_mode not in JudgeMode.values:
+            raise ValueError(f"judge_mode must be one of {', '.join(JudgeMode.values)}")
+
+        with transaction.atomic():
+            run = EvalRun.objects.create(
+                name=payload.eval_run_name,
+                synthetic_job=job,
+                applicability_model=f"{app_provider}/{app_model}",
+                judges=judges,
+                judge_mode=judge_mode,
+                commit_hash=self._latest_commit(evals),
+            )
+
+        from careerbench_runner.evals.tasks import start_eval_run
+
+        start_eval_run.delay(
+            str(run.uuid),
+            [str(t.uuid) for t in transcripts],
+            [str(e.content_id) for e in evals],
+        )
+
+        return EvalRunAcceptedSchema(
+            eval_run_id=run.uuid,
+            status=run.status,
+            judge_mode=run.judge_mode,
+            created_at=run.created_at,
+            transcripts_total=len(transcripts),
+            evals_total=len(evals),
+            judges_total=len(judges),
+            tasks_total=tasks_total,
+        )
+
+    @staticmethod
+    def _latest_commit(evals: list[EvalDefinition]) -> str:
+        for ev in evals:
+            if ev.source_commit:
+                return ev.source_commit
+        return ""
+
+
+class EvalRunBuilder:
+    """Create pending EvalResult stubs (one per transcript×eval); no LLM work."""
+
+    def create_stubs(
+        self,
+        run: EvalRun,
+        transcript_uuids: list[str],
+        eval_content_ids: list[str],
+    ) -> bool:
+        if EvalResult.objects.filter(eval_run=run).exists():
+            return True
+        transcripts = list(
+            Transcript.objects.filter(
+                parent_job=run.synthetic_job,
+                uuid__in=transcript_uuids,
+                status=TranscriptStatus.COMPLETED,
+            )
+        )
+        evals = list(
+            EvalDefinition.objects.filter(content_id__in=eval_content_ids)
+        )
+        created = False
+        buf: list[EvalResult] = []
+        for row in transcripts:
+            for ev in evals:
+                buf.append(
+                    EvalResult(
+                        eval_run=run,
+                        transcript=row,
+                        eval_definition=ev,
+                        eval_tree=ev.content_hash,
+                        applicable=True,
+                        status=EvalResultStatus.PENDING,
+                    )
+                )
+                if len(buf) >= 2_000:
+                    EvalResult.objects.bulk_create(buf)
+                    created = True
+                    buf = []
+        if buf:
+            EvalResult.objects.bulk_create(buf)
+            created = True
+        return created
+
+
+def materialize_judge_rows(
+    stub: EvalResult,
+    judges: list[dict[str, str]],
+    app_reasoning: str,
+) -> list[EvalResult]:
+    """Turn a gated-in stub into one in-progress row per panel member (the stub is the first)."""
+    first = judges[0]
+    EvalResult.objects.filter(pk=stub.pk).update(
+        applicable=True,
+        applicability_reasoning=app_reasoning,
+        judge_provider=first["provider"],
+        judge_model=first["model_identifier"],
+        status=EvalResultStatus.IN_PROGRESS,
+        updated_at=timezone.now(),  # QuerySet.update skips auto_now; the sweeper ages rows by it
+    )
+    stub.refresh_from_db()
+    rows = [stub]
+    for judge in judges[1:]:
+        # A redelivery of a pair that already materialised must reuse the row.
+        # Creating again would charge a second judge call and double-count the panel.
+        row, _created = EvalResult.objects.get_or_create(
+            eval_run=stub.eval_run,
+            transcript=stub.transcript,
+            eval_definition=stub.eval_definition,
+            judge_provider=judge["provider"],
+            judge_model=judge["model_identifier"],
+            defaults={
+                "eval_tree": stub.eval_tree,
+                "applicable": True,
+                "applicability_reasoning": app_reasoning,
+                "status": EvalResultStatus.IN_PROGRESS,
+            },
+        )
+        rows.append(row)
+    return rows
+
+
+def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
+    """Record one judge call's verdict, or its failure, on its row."""
+    now = timezone.now()
+    if isinstance(outcome, BaseException):
+        logger.error(
+            "Judge failed result=%s provider=%s model=%s",
+            result.uuid,
+            result.judge_provider,
+            result.judge_model,
+            exc_info=outcome,
+        )
+        EvalResult.objects.filter(pk=result.pk).update(
+            status=EvalResultStatus.COMPLETED,
+            passed=None,
+            error=True,
+            reasoning="Judge call or parse failed",
+            completed_at=now,
+        )
+    else:
+        EvalResult.objects.filter(pk=result.pk).update(
+            status=EvalResultStatus.COMPLETED,
+            passed=outcome.passed,
+            error=False,
+            reasoning=outcome.reasoning.strip(),
+            completed_at=now,
+        )
+
+
+class EvalPairExecutor:
+    """Applicability then parallel panel judges for one transcript×eval stub."""
+
+    def execute(self, stub: EvalResult) -> EvalResult:
+        run = stub.eval_run
+        judges = list(run.judges or [])
+        if not judges:
+            raise ValueError("EvalRun has empty judge panel")
+        app_provider, app_model = split_applicability_model(run)
+
+        EvalResult.objects.filter(pk=stub.pk).update(
+            status=EvalResultStatus.IN_PROGRESS, updated_at=timezone.now()  # the sweeper ages rows by it
+        )
+        stub.refresh_from_db()
+
+        transcript_text = format_transcript(stub.transcript)
+        try:
+            app = async_to_sync(run_applicability)(
+                stub.eval_definition.applicability_body,
+                transcript_text,
+                app_provider,
+                app_model,
+            )
+        except Exception as exc:
+            logger.exception(
+                "Applicability failed transcript=%s eval=%s",
+                stub.transcript.uuid,
+                stub.eval_definition.slug,
+            )
+            EvalResult.objects.filter(pk=stub.pk).update(
+                applicable=True,
+                applicability_reasoning=f"Applicability error: {exc}",
+                judge_provider=judges[0]["provider"],
+                judge_model=judges[0]["model_identifier"],
+                status=EvalResultStatus.COMPLETED,
+                passed=None,
+                error=True,
+                reasoning="Applicability gate failed",
+                completed_at=timezone.now(),
+            )
+            stub.refresh_from_db()
+            return stub
+
+        if not app.applicable:
+            EvalResult.objects.filter(pk=stub.pk).update(
+                applicable=False,
+                applicability_reasoning=app.reasoning.strip(),
+                judge_provider="",
+                judge_model="",
+                status=EvalResultStatus.COMPLETED,
+                passed=None,
+                error=False,
+                completed_at=timezone.now(),
+            )
+            stub.refresh_from_db()
+            return stub
+
+        app_reasoning = app.reasoning.strip()
+        results = materialize_judge_rows(stub, judges, app_reasoning)
+        self._run_judges_parallel(results, transcript_text)
+        stub.refresh_from_db()
+        return stub
+
+    @staticmethod
+    def _run_judges_parallel(
+        results: list[EvalResult],
+        transcript_text: str,
+    ) -> None:
+        judge_body = results[0].eval_definition.judge_body
+
+        async def _gather() -> list[Any]:
+            return await asyncio.gather(
+                *[
+                    run_judge(
+                        judge_body,
+                        transcript_text,
+                        r.judge_provider,
+                        r.judge_model,
+                        judge_effort(results[0].eval_run, r.judge_provider),
+                    )
+                    for r in results
+                ],
+                return_exceptions=True,
+            )
+
+        outcomes = async_to_sync(_gather)()
+        for result, outcome in zip(results, outcomes, strict=True):
+            write_judge_outcome(result, outcome)
+
+
+class EvalDispatcher:
+    def dispatch(self, results: list[EvalResult]) -> None:
+        from careerbench_runner.evals.tasks import run_eval_pair
+
+        for result in results:
+            if result.status != EvalResultStatus.PENDING:
+                continue
+            run_eval_pair.delay(str(result.uuid))
+
+
+class EvalRunReconciler:
+    def reconcile(self, result: EvalResult) -> None:
+        self.reconcile_run(result.eval_run_id)
+
+    def reconcile_run(self, run: EvalRun | uuid.UUID | int) -> None:
+        """Derive the run's status from its rows; emit the terminal signal once it settles."""
+        pk = run.pk if isinstance(run, EvalRun) else run
+        with transaction.atomic():
+            locked = EvalRun.objects.select_for_update().get(pk=pk)
+            terminal = self._settle(locked)
+        if terminal:
+            _emit_eval_run_terminal(locked)
+
+    @staticmethod
+    def _settle(run: EvalRun) -> bool:
+        """Derive the run status from its results; True once this call made the run terminal.
+
+        A run that is already terminal stays put, so a second finalizer does not
+        emit ``eval_run_terminal`` again.
+        """
+        if run.status in (JobStatus.COMPLETED, JobStatus.FAILED, JobStatus.PARTIAL):
+            return False
+        statuses = list(run.results.values_list("status", flat=True))
+        if not statuses:
+            return False
+        if (
+            EvalResultStatus.PENDING in statuses
+            or EvalResultStatus.IN_PROGRESS in statuses
+        ):
+            if run.status == JobStatus.PENDING:
+                run.mark_in_progress()
+            return False
+
+        rows = list(run.results.values_list("applicable", "passed", "error", "status"))
+        if all(not a for a, _, _, _ in rows):
+            run.mark_completed()
+            return True
+
+        applicable = [(a, p, e, s) for a, p, e, s in rows if a]
+        errors = [
+            r
+            for r in applicable
+            if r[2] or r[3] == EvalResultStatus.FAILED
+        ]
+        failed_status = [
+            s for s in statuses if s == EvalResultStatus.FAILED
+        ]
+        if failed_status and len(failed_status) == len(statuses):
+            run.mark_failed()
+        elif errors and len(errors) == len(applicable):
+            run.mark_failed()
+        elif errors or failed_status:
+            run.mark_partial()
+        else:
+            run.mark_completed()
+        return True
+
+
+class EvalRunCancelService:
+    """Stop a run: cancel its open provider batches, fail what is still pending, settle."""
+
+    def cancel(self, run_uuid: uuid.UUID) -> EvalRunCancelSchema:
+        try:
+            run = EvalRun.objects.get(uuid=run_uuid)
+        except EvalRun.DoesNotExist as exc:
+            raise ValueError(f"Unknown eval_run_id: {run_uuid}") from exc
+        if run.status not in (JobStatus.PENDING, JobStatus.IN_PROGRESS):
+            raise EvalRunNotCancelable(f"Eval run is already {run.status}")
+        from careerbench_runner.evals.batching import JudgeBatchService
+
+        batches = JudgeBatchService().cancel(run) if run.judge_mode == JudgeMode.BATCH else 0
+        # Synchronous pairs already picked up by a worker finish on their own and
+        # overwrite the row; everything still waiting is closed here.
+        canceled = EvalResult.objects.filter(
+            eval_run=run, status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS]
+        ).update(status=EvalResultStatus.FAILED, error=True, passed=None, reasoning="Canceled", completed_at=timezone.now())
+        EvalRunReconciler().reconcile_run(run)
+        run.refresh_from_db()
+        return EvalRunCancelSchema(eval_run_id=run.uuid, status=run.status, results_canceled=canceled, batches_canceled=batches)
+
+
+class EvalRunNotCancelable(ValueError):
+    """The run is already terminal."""
+
+
+def _emit_eval_run_terminal(run: EvalRun) -> None:
+    """Tell whoever listens (an extension's loop, for one) without ever breaking the reconciler."""
+    for receiver, result in eval_run_terminal.send_robust(sender=EvalRun, run=run):
+        if isinstance(result, Exception):
+            logger.error("eval_run_terminal receiver %r failed for run %s", receiver, run.uuid, exc_info=result)
+
+
+def _totals_aggregates(prefix: str = "") -> dict:
+    """Count expressions for EvalRunTotalsSchema.
+
+    ``prefix=""`` aggregates an EvalResult queryset; ``prefix="results__"``
+    annotates EvalRun rows. Alias names must not collide with model field names
+    (e.g. passed/error), or Django treats filter lookups as nested aggregates.
+    """
+
+    def q(**kw) -> Q:
+        return Q(**{f"{prefix}{k}": v for k, v in kw.items()})
+
+    ref = f"{prefix}id"
+    return dict(
+        tasks_total=Count(ref),
+        tasks_pending=Count(
+            ref,
+            filter=q(status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS]),
+        ),
+        tasks_completed=Count(ref, filter=q(status=EvalResultStatus.COMPLETED)),
+        n_passed=Count(ref, filter=q(applicable=True, passed=True, error=False)),
+        n_failed=Count(ref, filter=q(applicable=True, passed=False, error=False)),
+        n_not_applicable=Count(ref, filter=q(applicable=False)),
+        n_errors=Count(ref, filter=q(error=True) | q(status=EvalResultStatus.FAILED)),
+    )
+
+
+def _totals_schema(agg) -> EvalRunTotalsSchema:
+    get = agg.get if isinstance(agg, dict) else lambda k, d=0: getattr(agg, k, d)
+    return EvalRunTotalsSchema(
+        tasks_total=get("tasks_total") or 0,
+        tasks_pending=get("tasks_pending") or 0,
+        tasks_completed=get("tasks_completed") or 0,
+        passed=get("n_passed") or 0,
+        failed=get("n_failed") or 0,
+        not_applicable=get("n_not_applicable") or 0,
+        errors=get("n_errors") or 0,
+    )
+
+
+class EvalRunRetrievalService:
+    def list_runs(
+        self,
+        synthetic_job_id: uuid.UUID | None = None,
+        status: str | None = None,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> PaginatedEvalRunsSchema:
+        qs = EvalRun.objects.select_related("synthetic_job").order_by("-created_at")
+        if synthetic_job_id is not None:
+            qs = qs.filter(synthetic_job__uuid=synthetic_job_id)
+        if status:
+            qs = qs.filter(status=status)
+        qs = qs.annotate(**_totals_aggregates("results__"))
+        total = qs.count()
+        page = max(1, page)
+        page_size = max(1, min(page_size, 200))
+        start = (page - 1) * page_size
+        items = [
+            EvalRunListItemSchema(
+                eval_run_id=run.uuid,
+                eval_run_name=run.name,
+                status=run.status,
+                synthetic_job_id=run.synthetic_job.uuid,
+                commit_hash=run.commit_hash or None,
+                judges=[JudgeSpecSchema(**j) for j in (run.judges or [])],
+                judge_mode=run.judge_mode,
+                applicability_model=run.applicability_model,
+                created_at=run.created_at,
+                completed_at=run.completed_at,
+                totals=_totals_schema(run),
+            )
+            for run in qs[start : start + page_size]
+        ]
+        return PaginatedEvalRunsSchema(page=page, page_size=page_size, total=total, items=items)
+
+    def retrieve(
+        self,
+        run_uuid: uuid.UUID,
+        page: int = 1,
+        page_size: int = 50,
+    ) -> EvalRunRetrievalSchema:
+        try:
+            run = EvalRun.objects.select_related("synthetic_job").get(uuid=run_uuid)
+        except EvalRun.DoesNotExist as exc:
+            raise ValueError(f"Unknown eval_run_id: {run_uuid}") from exc
+
+        qs = run.results.select_related("transcript", "eval_definition").order_by(
+            "created_at"
+        )
+        total = qs.count()
+        page = max(1, page)
+        page_size = max(1, min(page_size, 200))
+        start = (page - 1) * page_size
+        items = list(qs[start : start + page_size])
+
+        agg = run.results.aggregate(**_totals_aggregates())
+
+        return EvalRunRetrievalSchema(
+            eval_run_id=run.uuid,
+            status=run.status,
+            eval_run_name=run.name,
+            synthetic_job_id=run.synthetic_job.uuid,
+            commit_hash=run.commit_hash or None,
+            judges=[JudgeSpecSchema(**j) for j in (run.judges or [])],
+            judge_mode=run.judge_mode,
+            applicability_model=run.applicability_model,
+            created_at=run.created_at,
+            completed_at=run.completed_at,
+            totals=_totals_schema(agg),
+            batches=[batch_to_schema(b) for b in run.batches.all()],
+            results=PaginatedEvalResultsSchema(
+                page=page,
+                page_size=page_size,
+                total=total,
+                items=[self._result_to_schema(r) for r in items],
+            ),
+        )
+
+    @staticmethod
+    def _result_to_schema(result: EvalResult) -> EvalResultItemSchema:
+        return EvalResultItemSchema(
+            uuid=result.uuid,
+            transcript_uuid=result.transcript.uuid,
+            eval_id=result.eval_definition.content_id,
+            eval_slug=result.eval_definition.slug,
+            eval_tree=result.eval_tree,
+            judge_provider=result.judge_provider or None,
+            judge_model=result.judge_model or None,
+            status=result.status,
+            applicable=result.applicable,
+            applicability_reasoning=result.applicability_reasoning or None,
+            passed=result.passed,
+            error=result.error,
+            reasoning=result.reasoning or None,
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            created_at=result.created_at,
+            completed_at=result.completed_at,
+        )
+
+
+def batch_to_schema(batch: JudgeBatch) -> JudgeBatchSchema:
+    return JudgeBatchSchema(
+        batch_id=batch.uuid,
+        provider=batch.provider,
+        model=batch.model,
+        stage=batch.stage,
+        attempt=batch.attempt,
+        provider_batch_id=batch.provider_batch_id or None,
+        status=batch.status,
+        requests_total=batch.requests_total,
+        requests_succeeded=batch.requests_succeeded,
+        requests_errored=batch.requests_errored,
+        requests_expired=batch.requests_expired,
+        requests_canceled=batch.requests_canceled,
+        submitted_at=batch.submitted_at,
+        ended_at=batch.ended_at,
+        error=batch.error or None,
+    )

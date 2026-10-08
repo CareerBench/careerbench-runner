@@ -1,0 +1,13 @@
+{# Expects: chips (list of DetMetric) #}
+{% if chips %}
+<ul class="m-0 flex list-none flex-wrap gap-2 p-0 {% if class_extra %}{{ class_extra }}{% endif %}">
+  {% for chip in chips %}
+  <li class="inline-flex items-center gap-2 rounded-[9px] border border-line bg-white px-2.5 py-2"
+      title="{{ chip.description }}">
+    <span class="h-[7px] w-[7px] shrink-0 rounded-full bg-muted" aria-hidden="true"></span>
+    <span class="max-w-[9rem] truncate text-[10.5px] font-normal text-muted">{{ chip.name }}</span>
+    <span class="font-display text-base font-semibold text-aubergine">{{ chip.display }}</span>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}

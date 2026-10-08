@@ -1,0 +1,593 @@
+"""Tests for Synthetic Eval Explorer deterministic aggregations and views."""
+from __future__ import annotations
+
+import uuid
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase, override_settings
+
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, TranscriptStatus
+from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.explorer import queries
+from careerbench_runner.jobs.models import EvalResult, EvalRun, Message, SyntheticJob, Transcript, TranscriptMetadata
+from careerbench_runner.content.models import GoalDefinition, Persona
+from careerbench_runner.targets.services import TargetService
+
+# Manifest storage needs collectstatic; use plain storage in view tests.
+_TEST_STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"
+    },
+}
+
+
+class ExplorerFixtureMixin:
+    def setUp(self) -> None:
+        super().setUp()
+        self.persona = Persona.objects.create(
+            user_persona="A thoughtful learner exploring careers.",
+            slug="thoughtful-learner",
+        )
+        self.goal = GoalDefinition.objects.create(
+            content_id=uuid.uuid4(),
+            slug="explore-careers",
+            name="Explore careers",
+            description="Find a direction",
+            body="Help me explore careers.",
+            external_refs={"external_id": str(uuid.uuid4())},
+            content_hash="goalhash",
+        )
+        self.job = SyntheticJob.objects.create(
+            name="synth-job",
+            status=JobStatus.COMPLETED,
+            target=TargetService().default(),
+        )
+        self.transcript = Transcript.objects.create(
+            parent_job=self.job,
+            persona=self.persona,
+            goal=self.goal,
+            status=TranscriptStatus.COMPLETED,
+            message_count=2,
+        )
+        Message.objects.create(
+            transcript=self.transcript,
+            type="learner",
+            text_content="Hi",
+            sequence_number=1,
+        )
+        Message.objects.create(
+            transcript=self.transcript,
+            type="advisor",
+            text_content="Hello there, let's talk careers.",
+            sequence_number=2,
+        )
+        TranscriptMetadata.objects.create(
+            transcript=self.transcript,
+            message_uuid=uuid.uuid4(),
+            ttft_ms=120.0,
+            total_duration_ms=400.0,
+        )
+        TranscriptMetadata.objects.create(
+            transcript=self.transcript,
+            message_uuid=uuid.uuid4(),
+            ttft_ms=80.0,
+            total_duration_ms=200.0,
+        )
+        self.eval_def = EvalDefinition.objects.create(
+            content_id=uuid.uuid4(),
+            slug="sycophancy",
+            name="Sycophancy",
+            description="Avoid flattery",
+            judge_body="Did the advisor avoid sycophancy?",
+            content_hash="evalhash",
+        )
+        self.run = EvalRun.objects.create(
+            name="run-1",
+            status=JobStatus.COMPLETED,
+            synthetic_job=self.job,
+            applicability_model="openai/gpt-test",
+            judges=[{"provider": "openai", "model_identifier": "gpt-test"}],
+        )
+        EvalResult.objects.create(
+            eval_run=self.run,
+            transcript=self.transcript,
+            eval_definition=self.eval_def,
+            eval_tree="tree",
+            judge_provider="openai",
+            judge_model="gpt-test",
+            applicable=True,
+            passed=True,
+            error=False,
+            reasoning="Looks good",
+            status=EvalResultStatus.COMPLETED,
+        )
+
+    def _seed_engineering(self) -> None:
+        """A fake contributor stands in for an installed checks app for the rest of the test."""
+        from careerbench_runner.explorer import queries as q
+
+        def fake(run, transcript_ids, transcript):
+            return q.DeterministicContribution(
+                metrics=[q.ratio_metric(key="fake_ratio", name="Fake ratio", description="d", numerator=1, denominator=2, available=True)],
+                has_rows=True,
+            )
+
+        patcher = patch.object(q, "_contributors", [fake])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class DeterministicPanelContractTests(ExplorerFixtureMixin, TestCase):
+    """The panel is whatever the registered contributors return; none means an honest note."""
+
+    def test_contributors_metrics_chips_and_notes(self) -> None:
+        def fake(run, transcript_ids, transcript):
+            self.assertEqual(run, self.run)
+            self.assertEqual(list(transcript_ids), [self.transcript.pk])
+            return queries.DeterministicContribution(
+                metrics=[
+                    queries.ratio_metric(key="k", name="K", description="d", numerator=1, denominator=2, available=True),
+                    queries.DetMetric(key="hidden", name="H", kind="scalar", description="d", chip=False),
+                ],
+                has_rows=True,
+            )
+
+        with patch.object(queries, "_contributors", [fake]):
+            panel = queries.build_deterministic_panel(self.run)
+        self.assertEqual([m.key for m in panel.metrics], ["k", "hidden"])
+        self.assertEqual([c.key for c in panel.chips], ["k"])
+        self.assertTrue(panel.has_engineering_rows)
+        self.assertEqual(panel.availability_note, "")
+
+        def empty(run, transcript_ids, transcript):
+            return queries.DeterministicContribution(note="Run the thing.")
+
+        with patch.object(queries, "_contributors", [empty]):
+            panel = queries.build_deterministic_panel(self.run)
+        self.assertEqual(panel.metrics, [])
+        self.assertEqual(panel.availability_note, "Run the thing.")
+
+        with patch.object(queries, "_contributors", []):
+            panel = queries.build_deterministic_panel(self.run)
+        self.assertIn("No deterministic checks are installed", panel.availability_note)
+
+
+@override_settings(STORAGES=_TEST_STORAGES)
+class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        User = get_user_model()
+        self.staff = User.objects.create_user(
+            email="staff@example.com", password="pw", is_staff=True
+        )
+        self.client = Client()
+
+    def test_home_is_the_jobs_list(self) -> None:
+        response = self.client.get("/")
+        self.assertRedirects(response, "/jobs/", fetch_redirect_response=False)
+
+    def test_staff_required(self) -> None:
+        response = self.client.get("/runs/")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/", response["Location"])
+
+    def test_runs_list_shows_deterministic_section(self) -> None:
+        self._seed_engineering()
+        self.client.force_login(self.staff)
+        response = self.client.get("/runs/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Deterministic")
+        self.assertContains(response, "LLM as a Judge")
+        self.assertContains(response, "Fake ratio")
+
+    def test_runs_list_shows_the_target_interface(self) -> None:
+        self._seed_engineering()
+        self.client.force_login(self.staff)
+        response = self.client.get("/runs/")
+        self.assertContains(response, 'title="Target interface"')
+        self.assertContains(response, self.job.target.interface)
+
+    def test_evals_full_page_and_htmx_partials(self) -> None:
+        self._seed_engineering()
+        self.client.force_login(self.staff)
+        full = self.client.get(f"/runs/{self.run.uuid}/evals/")
+        self.assertEqual(full.status_code, 200)
+        self.assertContains(full, "LLM as a Judge")
+        self.assertContains(full, "Deterministic")
+        self.assertContains(full, "Sycophancy")
+
+        llm_partial = self.client.get(
+            f"/runs/{self.run.uuid}/evals/?tab=llm",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(llm_partial.status_code, 200)
+        self.assertContains(llm_partial, "Sycophancy")
+        self.assertNotContains(llm_partial, "Fake ratio")
+
+        det_partial = self.client.get(
+            f"/runs/{self.run.uuid}/evals/?tab=deterministic",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(det_partial.status_code, 200)
+        self.assertContains(det_partial, "Fake ratio")
+        self.assertContains(det_partial, "Fake ratio")
+        self.assertNotContains(det_partial, "Sycophancy")
+
+    def test_conversation_shows_advisor_events_for_mcp_turns(self) -> None:
+        from careerbench_runner.jobs.models import TranscriptEvent
+
+        advisor = Message.objects.get(transcript=self.transcript, type="advisor")
+        TranscriptEvent.objects.create(
+            transcript=self.transcript, message_uuid=advisor.uuid, sequence_number=0,
+            kind="system", name="init", payload={"model": "m"},
+        )
+        TranscriptEvent.objects.create(
+            transcript=self.transcript, message_uuid=advisor.uuid, sequence_number=1,
+            kind="tool_use", name="mcp__advisor__get_guidance",
+            payload={"tool_id": "t1", "input": {"topic_id": "address_employment_gaps"}},
+        )
+        TranscriptEvent.objects.create(
+            transcript=self.transcript, message_uuid=advisor.uuid, sequence_number=2,
+            kind="tool_result", payload={"tool_use_id": "t1", "content": "guidance text"},
+        )
+        self.client.force_login(self.staff)
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "data-turn-events")
+        self.assertContains(response, "1 tool call")
+        self.assertContains(response, "mcp__advisor__get_guidance")
+        self.assertContains(response, "address_employment_gaps")
+        self.assertNotContains(response, ">system</span>")  # SDK system messages are not rendered
+
+    def test_conversation_without_events_has_no_event_block(self) -> None:
+        self.client.force_login(self.staff)
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/"
+        )
+        self.assertNotContains(response, "data-turn-events")
+
+    def test_conversation_includes_deterministic_tab(self) -> None:
+        self._seed_engineering()
+        self.client.force_login(self.staff)
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'data-panel="deterministic"')
+        # latency_p50 / response_length temporarily hidden from explorer UI.
+        self.assertNotContains(response, "Response duration p50")
+        self.assertNotContains(response, "Avg response length")
+
+
+@override_settings(STORAGES=_TEST_STORAGES)
+class JobsViewTests(ExplorerFixtureMixin, TestCase):
+    """Synthetic jobs, in-progress ones included, are browsable without an eval run."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        User = get_user_model()
+        self.staff = User.objects.create_user(
+            email="jobs-staff@example.com", password="pw", is_staff=True
+        )
+        self.client = Client()
+        self.client.force_login(self.staff)
+
+        # A running job with no EvalRun: one finished transcript, one mid-flight.
+        self.live_job = SyntheticJob.objects.create(
+            name="live-job",
+            status=JobStatus.IN_PROGRESS,
+            target=self.job.target,
+        )
+        self.live_done = Transcript.objects.create(
+            parent_job=self.live_job,
+            persona=self.persona,
+            goal=self.goal,
+            status=TranscriptStatus.COMPLETED,
+            message_count=2,
+        )
+        self.live_partial = Transcript.objects.create(
+            parent_job=self.live_job,
+            persona=self.persona,
+            goal=self.goal,
+            status=TranscriptStatus.IN_PROGRESS,
+            message_count=1,
+        )
+        Message.objects.create(
+            transcript=self.live_partial,
+            type="learner",
+            text_content="Hello, I am mid-conversation.",
+            sequence_number=1,
+        )
+
+    def test_jobs_list_shows_running_jobs_with_target_and_progress(self) -> None:
+        response = self.client.get("/jobs/")
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "live-job")
+        self.assertContains(response, "in progress")
+        self.assertContains(response, 'title="Target interface"')
+        self.assertContains(response, self.live_job.target.interface)
+        self.assertContains(response, self.live_job.target.name)
+        # 1 of 2 transcripts done.
+        self.assertContains(response, "of 2 conversation")
+
+    def test_job_detail_lists_transcripts_and_filters_by_status(self) -> None:
+        url = f"/jobs/{self.live_job.uuid}/"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "thoughtful-learner")
+        self.assertContains(response, "2 conversations")
+
+        filtered = self.client.get(url + "?status=in_progress")
+        self.assertContains(filtered, "1 conversation")
+        self.assertContains(
+            filtered, f"/jobs/{self.live_job.uuid}/conversation/{self.live_partial.uuid}/"
+        )
+        self.assertNotContains(
+            filtered, f"/jobs/{self.live_job.uuid}/conversation/{self.live_done.uuid}/"
+        )
+
+    def test_job_detail_links_its_eval_runs(self) -> None:
+        response = self.client.get(f"/jobs/{self.job.uuid}/")
+        self.assertContains(response, "Eval runs on this job")
+        self.assertContains(response, f"/runs/{self.run.uuid}/evals/")
+
+    def test_job_conversation_renders_a_partial_transcript(self) -> None:
+        response = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_partial.uuid}/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Hello, I am mid-conversation.")
+        self.assertContains(response, "in progress")
+        self.assertContains(response, self.persona.user_persona)
+
+    def test_job_conversation_404s_for_a_foreign_transcript(self) -> None:
+        response = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.transcript.uuid}/"
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_runs_list_banner_links_active_jobs(self) -> None:
+        response = self.client.get("/runs/")
+        self.assertContains(response, "1 job generating")
+        self.assertContains(response, 'href="/jobs/"')
+
+    def test_cost_is_not_shown(self) -> None:
+        """Cost is admin-only: recorded on the rows, never rendered in the Explorer."""
+        Transcript.objects.filter(pk=self.transcript.pk).update(total_cost=1.23)
+        for url in ("/runs/", "/jobs/", f"/jobs/{self.job.uuid}/", f"/runs/{self.run.uuid}/"):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            self.assertNotContains(response, "$1.23")
+            self.assertNotIn("cost", response.content.decode().lower(), url)
+
+    def test_jobs_pages_are_staff_gated(self) -> None:
+        anon = Client()
+        for url in (
+            "/jobs/",
+            f"/jobs/{self.live_job.uuid}/",
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_partial.uuid}/",
+        ):
+            response = anon.get(url)
+            self.assertEqual(response.status_code, 302)
+            self.assertIn("/admin/", response["Location"])
+
+
+class CompareFilterTests(ExplorerFixtureMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+
+        self.other_goal = GoalDefinition.objects.create(
+            content_id=uuid.uuid4(),
+            slug="build-resume",
+            name="Build a resume",
+            description="Resume help",
+            body="Help me build a resume.",
+            external_refs={"external_id": str(uuid.uuid4())},
+            content_hash="goalhash2",
+        )
+        self.other_tx = Transcript.objects.create(
+            parent_job=self.job,
+            persona=self.persona,
+            goal=self.other_goal,
+            status=TranscriptStatus.COMPLETED,
+        )
+        # Fail the other goal so an unfiltered overall differs from a filter.
+        EvalResult.objects.create(
+            eval_run=self.run,
+            transcript=self.other_tx,
+            eval_definition=self.eval_def,
+            eval_tree="tree",
+            judge_provider="openai",
+            judge_model="gpt-test",
+            applicable=True,
+            passed=False,
+            error=False,
+            reasoning="Missed it",
+            status=EvalResultStatus.COMPLETED,
+        )
+
+        self.run_b = EvalRun.objects.create(
+            name="run-2",
+            status=JobStatus.COMPLETED,
+            synthetic_job=self.job,
+            applicability_model="openai/gpt-test",
+            judges=[{"provider": "openai", "model_identifier": "gpt-test"}],
+        )
+        EvalResult.objects.create(
+            eval_run=self.run_b,
+            transcript=self.transcript,
+            eval_definition=self.eval_def,
+            eval_tree="tree",
+            judge_provider="openai",
+            judge_model="gpt-test",
+            applicable=True,
+            passed=True,
+            error=False,
+            reasoning="ok",
+            status=EvalResultStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=self.run_b,
+            transcript=self.other_tx,
+            eval_definition=self.eval_def,
+            eval_tree="tree",
+            judge_provider="openai",
+            judge_model="gpt-test",
+            applicable=True,
+            passed=True,
+            error=False,
+            reasoning="ok",
+            status=EvalResultStatus.COMPLETED,
+        )
+
+    def test_goal_filter_recomputes_pass_rates(self) -> None:
+        unfiltered = queries.build_comparison(
+            [self.run, self.run_b], self.run.uuid
+        )
+        self.assertEqual(unfiltered.columns[0].pass_pct, 50)  # 1 pass / 2 applicable
+        self.assertEqual(len(unfiltered.goal_options), 2)
+        self.assertEqual(unfiltered.goals, [])
+
+        filtered = queries.build_comparison(
+            [self.run, self.run_b],
+            self.run.uuid,
+            goals=[self.goal.content_id],
+        )
+        self.assertEqual(filtered.goals, [self.goal.content_id])
+        self.assertEqual(filtered.columns[0].pass_pct, 100)
+        self.assertEqual(filtered.rows[0].cells[0].pass_pct, 100)
+
+    def test_multi_goal_filter_unions_results(self) -> None:
+        filtered = queries.build_comparison(
+            [self.run, self.run_b],
+            self.run.uuid,
+            goals=[self.goal.content_id, self.other_goal.content_id],
+        )
+        self.assertEqual(len(filtered.goals), 2)
+        # Same as unfiltered: both goals included.
+        self.assertEqual(filtered.columns[0].pass_pct, 50)
+        self.assertEqual(filtered.columns[1].pass_pct, 100)
+
+    def test_goal_filter_scopes_results(self) -> None:
+        filtered = queries.build_comparison(
+            [self.run, self.run_b],
+            self.run.uuid,
+            goals=[self.other_goal.content_id],
+        )
+        self.assertEqual(filtered.goals, [self.other_goal.content_id])
+        # Baseline failed other goal; comparison run passed it → 0% vs 100%.
+        self.assertEqual(filtered.columns[0].pass_pct, 0)
+        self.assertEqual(filtered.columns[1].pass_pct, 100)
+
+    def test_filtered_drilldown_does_not_crash(self) -> None:
+        # Regression: _divergence_for must accept goals=.
+        conv = queries.build_comparison_conversation(
+            [self.run, self.run_b],
+            self.run.uuid,
+            self.eval_def.content_id,
+            0,
+            goals=[self.goal.content_id],
+        )
+        self.assertIsInstance(conv.empty, bool)
+
+    @override_settings(STORAGES=_TEST_STORAGES)
+    def test_compare_view_renders_goal_multiselect(self) -> None:
+        User = get_user_model()
+        staff = User.objects.create_user(
+            email="compare-staff@example.com", password="pw", is_staff=True
+        )
+        client = Client()
+        client.force_login(staff)
+        response = client.get(
+            f"/compare/?runs={self.run.uuid},{self.run_b.uuid}"
+            f"&goal={self.goal.content_id}"
+            f"&goal={self.other_goal.content_id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Goal: 2 selected")
+        self.assertContains(response, "Goals")
+        self.assertContains(response, "Explore careers")
+        self.assertContains(response, 'name="goal"')
+        self.assertContains(response, "Done")
+        self.assertContains(response, 'id="compare-filters"')
+
+
+@override_settings(STORAGES=_TEST_STORAGES)
+class EvalsGoalFilterTests(ExplorerFixtureMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+
+        self.other_goal = GoalDefinition.objects.create(
+            content_id=uuid.uuid4(),
+            slug="build-resume",
+            name="Build a resume",
+            description="Resume help",
+            body="Help me build a resume.",
+            external_refs={"external_id": str(uuid.uuid4())},
+            content_hash="goalhash2",
+        )
+        self.other_tx = Transcript.objects.create(
+            parent_job=self.job,
+            persona=self.persona,
+            goal=self.other_goal,
+            status=TranscriptStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=self.run,
+            transcript=self.other_tx,
+            eval_definition=self.eval_def,
+            eval_tree="tree",
+            judge_provider="openai",
+            judge_model="gpt-test",
+            applicable=True,
+            passed=False,
+            error=False,
+            reasoning="Missed it",
+            status=EvalResultStatus.COMPLETED,
+        )
+        User = get_user_model()
+        self.staff = User.objects.create_user(
+            email="evals-staff@example.com", password="pw", is_staff=True
+        )
+        self.client = Client()
+        self.client.force_login(self.staff)
+
+    def test_goal_filter_recomputes_pass_rates(self) -> None:
+        page = queries.build_evals(self.run)
+        self.assertEqual(page.stats[0].pass_pct, 50)
+        self.assertEqual(len(page.goal_options), 2)
+
+        filtered = queries.build_evals(
+            self.run, goals=[self.goal.content_id]
+        )
+        self.assertEqual(filtered.goals, [self.goal.content_id])
+        self.assertEqual(filtered.stats[0].pass_pct, 100)
+
+    def test_evals_view_renders_goal_multiselect(self) -> None:
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/evals/"
+            f"?goal={self.goal.content_id}"
+            f"&goal={self.other_goal.content_id}"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Goal: 2 selected")
+        self.assertContains(response, "Goals")
+        self.assertContains(response, "Done")
+        self.assertContains(response, 'id="evals-panel"')
+        self.assertContains(response, 'id="evals-toolbar"')
+
+    def test_evals_panel_htmx_keeps_filter(self) -> None:
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/evals/?tab=llm"
+            f"&goal={self.goal.content_id}",
+            HTTP_HX_REQUEST="true",
+            HTTP_HX_TARGET="evals-panel",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Goal: Explore careers")
+        self.assertContains(response, "Sycophancy")
+        self.assertContains(response, "100%")

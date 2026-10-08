@@ -1,0 +1,60 @@
+# Data model
+
+Everything lives in one Postgres database. The domain models (content, targets,
+jobs, transcripts, eval results) carry a public UUID plus `created_at` and
+`updated_at`, and the models are the schema's description. `User` and the
+API-key tables follow Django's own shapes, and an interface may use its target
+row as the primary key (`OpenRouterAdvisor`). Apps gain later migrations as the
+schema changes.
+
+## Entities
+
+```
+User (core)                        Target ──< SyntheticJob ──< Transcript ──< Message
+                                        ▲             │              │      ├──< TranscriptEvent
+Persona ─────────────────────────────── │ ──────────── │ ──────────> │      └──< TranscriptMetadata
+GoalDefinition ───────────────────────  │ ──────────── │ ──────────> │
+EvalDefinition ──< EvalResult >── EvalRun ──────────────┘              │
+                        │                                              │
+                        └──────────────────────────────────────────────┘
+JudgeBatch ──> EvalRun (batch-mode runs)
+```
+
+| Model | App | Holds |
+|---|---|---|
+| `User` | `core` | The project's own user model (Django `AbstractUser`); staff users see the Explorer, the docs and the admin |
+| `Persona`, `GoalDefinition`, `EvalDefinition` | `content` | The bench content, upserted from the content repository by `content_id`; each row keeps `content_hash` (git tree hash) and `source_commit`. Goals also carry `external_refs`, advisor-side ids from the goal refs map, keyed the way the interface that reads them documents |
+| `Target` | `targets` | An advisor: `interface` (a registered `TargetInterface` key), `status`, `url`. A static target is only this row; an interface that provisions keeps its runtime in a model of its own, one-to-one with this row, and returns it as the target's `details` |
+| `SyntheticJob` | `jobs` | One generation request: name, status, the target, `target_options` (per-job knobs the interface validated), the persona LLM snapshot, aggregated metrics |
+| `Transcript` | `jobs` | One conversation: persona, goal, status and completion reason, `session_ref` (what the session recorded: advisor-side user, chat or agent session ids), token and cost totals, and the `persona_tree` / `goal_tree` hashes it ran with |
+| `Message` | `jobs` | Learner (`learner`) and advisor (`advisor`) turns in sequence |
+| `TranscriptEvent` | `jobs` | What the advisor did between turns, when the interface reports it: tool use, tool results, thinking; never mixed into `Message` |
+| `TranscriptMetadata` | `jobs` | Per advisor message timing: `ttft_ms`, `total_duration_ms`, `content_chunks`, token detail |
+| `EvalRun` | `jobs` | One judging pass over a job: the judge panel snapshot, the applicability model, `judge_mode` (`sync` or `batch`), status |
+| `JudgeBatch` | `jobs` | One provider batch of a batch-mode run: provider, model, stage (`applicability` or `judge`), attempt, the provider's batch id, request counts |
+| `EvalResult` | `jobs` | One transcript × eval × judge: applicability verdict, `passed`, reasoning, error flag, and the `eval_tree` hash judged with |
+
+## Statuses
+
+**Job and eval run:** `pending`, `in_progress`, `completed`, `failed`, `partial`.
+`partial` means at least one sub-item completed and at least one failed.
+
+**Transcript and eval result:** `pending`, `in_progress`, `completed`, `failed`.
+A transcript also records a `completion_reason` (`persona_satisfied`, `max_messages`,
+`worker_lost`, an advisor error reason, ...).
+
+**Target:** `provisioning`, `ready`, `failed`, `torn_down`.
+**Judge batch:** `open`, `ended`, `canceled`, `failed`.
+
+## Metrics semantics
+
+Aggregated job metrics sum **completed** transcripts only: `message_count`,
+`prompt_tokens`, `completion_tokens`, and `avg_ttft_ms` as the mean of
+per-transcript means. They reflect the **advisor's** usage as reported by the
+target, never the persona LLM's. `total_cost` is recorded on transcripts and eval
+results but shown only in the Django admin, not in the Explorer or the API.
+
+## Retention
+
+Nothing is pruned automatically. Provisioned targets expire by TTL and are torn
+down; their rows remain as provenance. Use the admin or SQL to delete.

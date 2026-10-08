@@ -1,0 +1,130 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}{{ detail.summary.name }} &middot; {{ project_name }} Explorer{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-[1180px] px-[30px] pb-[60px] pt-[34px]">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+    <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
+    <span class="text-line">/</span>
+    <span class="text-aubergine">{{ detail.summary.name }}</span>
+  </div>
+
+  <div class="flex flex-wrap items-start justify-between gap-5">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-center gap-2.5">
+        <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">{{ detail.summary.name }}</h1>
+        <span class="inline-flex h-6 items-center rounded-full px-2.5 text-[10px] font-bold uppercase tracking-[.05em] {{ detail.summary.status_bg }} {{ detail.summary.status_fg }}">{{ detail.summary.status_label }}</span>
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-muted">
+        <span class="inline-flex h-6 items-center rounded-full bg-purple-100 px-2.5 text-xs font-semibold text-plum">{{ detail.summary.advisor_label }}</span>
+        {% if detail.summary.target_interface %}<span class="inline-flex h-6 items-center rounded-full border border-line bg-white/70 px-2 text-[10px] font-semibold uppercase tracking-[.05em] text-mid" title="Target interface">{{ detail.summary.target_interface }}</span>{% endif %}
+        <span class="font-mono text-[11.5px]">{{ detail.summary.system }}</span>
+        <span>&middot; {{ detail.summary.date|date:"M j, Y, H:i" }}</span>
+        {% if detail.summary.duration %}<span>&middot; {{ detail.summary.duration }}</span>{% endif %}
+      </div>
+    </div>
+
+    <div class="min-w-[260px] flex-1 sm:max-w-[380px]">
+      <div class="flex items-baseline justify-between text-[12.5px] text-mid">
+        <div>
+          <strong class="font-semibold text-aubergine">{{ detail.summary.transcripts_done }}</strong>
+          of {{ detail.summary.transcripts_total }} conversation{{ detail.summary.transcripts_total|pluralize }} done
+        </div>
+        <div class="font-semibold text-aubergine">{{ detail.summary.progress_pct }}%</div>
+      </div>
+      <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
+        <div class="h-full rounded-full {% if detail.summary.is_active %}bg-peri{% else %}bg-pass-dot{% endif %}" style="width:{{ detail.summary.progress_pct }}%;"></div>
+      </div>
+      <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-muted">
+        {% if detail.summary.transcripts_in_progress %}<span>{{ detail.summary.transcripts_in_progress }} generating</span>{% endif %}
+        {% if detail.summary.transcripts_pending %}<span>{{ detail.summary.transcripts_pending }} pending</span>{% endif %}
+        {% if detail.summary.transcripts_failed %}<span class="text-fail-fg">{{ detail.summary.transcripts_failed }} failed</span>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  {% if detail.eval_runs %}
+  <div class="mt-6 rounded-card bg-white p-[16px_22px] shadow-card">
+    <div class="text-[11px] font-semibold uppercase tracking-[.06em] text-muted">Eval runs on this job</div>
+    <div class="mt-2 flex flex-wrap gap-2">
+      {% for run in detail.eval_runs %}
+      <a href="{% url 'explorer:evals' run.uuid %}"
+         class="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-aubergine hover:bg-offwhite">
+        {{ run.name }}
+        <span class="text-[10px] font-bold uppercase tracking-[.04em] text-muted">{{ run.status_label }}</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
+    <div class="text-[13px] text-muted">
+      {{ detail.total }} conversation{{ detail.total|pluralize }}{% if detail.status_filter %} &middot; {{ detail.status_filter }}{% endif %}
+    </div>
+    <div class="inline-flex gap-1 rounded-[9px] bg-track p-[3px]" role="group" aria-label="Filter by status">
+      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}"
+         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if not detail.status_filter %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}">All</a>
+      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=completed"
+         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "completed" %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}">completed</a>
+      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=in_progress"
+         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "in_progress" %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}">in progress</a>
+      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=pending"
+         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "pending" %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}">pending</a>
+      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=failed"
+         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "failed" %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}">failed</a>
+    </div>
+  </div>
+
+  {% if detail.transcripts %}
+  <div class="mt-4 overflow-hidden rounded-card bg-white shadow-card">
+    <table class="w-full text-left text-[13px]">
+      <thead>
+        <tr class="border-b border-line text-[10.5px] font-semibold uppercase tracking-[.05em] text-muted">
+          <th class="px-[22px] py-3">Persona</th>
+          <th class="px-3 py-3">Goal</th>
+          <th class="px-3 py-3">Status</th>
+          <th class="px-3 py-3 text-right">Msgs</th>
+          <th class="px-3 py-3">Ended</th>
+          <th class="px-[22px] py-3"></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for tx in detail.transcripts %}
+        <tr class="border-b border-[rgba(216,216,216,.5)] last:border-0 hover:bg-warm">
+          <td class="px-[22px] py-2.5 font-mono text-[12.5px] text-aubergine">{{ tx.persona_label }}</td>
+          <td class="px-3 py-2.5 text-mid">{{ tx.goal_label }}</td>
+          <td class="px-3 py-2.5">
+            <span class="inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em] {{ tx.status_bg }} {{ tx.status_fg }}">{{ tx.status_label }}</span>
+          </td>
+          <td class="px-3 py-2.5 text-right text-mid">{{ tx.message_count }}</td>
+          <td class="px-3 py-2.5 text-[12px] text-muted">{{ tx.completion_reason|default:"—" }}</td>
+          <td class="px-[22px] py-2.5 text-right">
+            <a class="inline-flex items-center rounded-full border border-line bg-white px-3 py-1 text-[12px] font-semibold text-aubergine hover:bg-offwhite"
+               href="{% url 'explorer:job_conversation' detail.summary.uuid tx.uuid %}">View</a>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if detail.pages > 1 %}
+  <div class="mt-4 flex items-center justify-center gap-3 text-[12.5px] text-mid">
+    {% if detail.has_prev %}
+    <a class="rounded-full border border-line bg-white px-3.5 py-1.5 font-semibold text-aubergine hover:bg-offwhite"
+       href="{% url 'explorer:job_detail' detail.summary.uuid %}?page={{ detail.prev_page }}{% if detail.status_filter %}&status={{ detail.status_filter }}{% endif %}">&larr; Prev</a>
+    {% endif %}
+    <span>Page {{ detail.page }} of {{ detail.pages }}</span>
+    {% if detail.has_next %}
+    <a class="rounded-full border border-line bg-white px-3.5 py-1.5 font-semibold text-aubergine hover:bg-offwhite"
+       href="{% url 'explorer:job_detail' detail.summary.uuid %}?page={{ detail.next_page }}{% if detail.status_filter %}&status={{ detail.status_filter }}{% endif %}">Next &rarr;</a>
+    {% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="py-10 text-center text-sm text-muted">No conversations match this filter.</div>
+  {% endif %}
+</div>
+{% endblock %}

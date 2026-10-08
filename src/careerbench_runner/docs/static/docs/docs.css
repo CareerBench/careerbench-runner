@@ -1,0 +1,49 @@
+:root { --cream:#FFFAEE; --aubergine:#413A53; --plum:#632E62; --muted:#7D758A; --line:#D8D8D8; --purple:#C285F7; --purple-100:#EFE0FD; --warm:#faf6ef; }
+* { box-sizing: border-box; }
+body { margin:0; font-family: Inter, "Helvetica Neue", Arial, sans-serif; font-weight:300; color:var(--aubergine); background:var(--cream); line-height:1.6; }
+a { color: var(--plum); }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; }
+.topbar { display:flex; align-items:center; justify-content:space-between; padding:.75rem 1.5rem; border-bottom:1px solid var(--line); background:#fff; position:sticky; top:0; z-index:5; }
+.brand { font-family: Lora, Georgia, serif; font-weight:600; font-size:1.15rem; color:var(--aubergine); text-decoration:none; }
+.brand span { color: var(--muted); font-weight:500; margin-left:.35rem; }
+.links a { margin-left:1.25rem; text-decoration:none; color:var(--muted); font-size:.95rem; }
+.links a:hover { color: var(--plum); }
+.layout { display:grid; grid-template-columns: 260px minmax(0,1fr) 220px; gap:2rem; max-width:1400px; margin:0 auto; padding:2rem 1.5rem; }
+.sidebar .section { margin-bottom:1.5rem; }
+.section-title { font-size:.75rem; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:.4rem; }
+.sidebar ul, .toc ul { list-style:none; margin:0; padding:0; }
+.sidebar li a { display:block; padding:.25rem .5rem; border-radius:6px; text-decoration:none; color:var(--aubergine); font-size:.95rem; }
+.sidebar li a:hover { background: var(--purple-100); }
+.sidebar li a.active { background: var(--purple-100); color: var(--plum); font-weight:500; }
+.toc { position:sticky; top:4.5rem; align-self:start; font-size:.85rem; }
+.toc li { margin:.15rem 0; } .toc li li { margin-left:.75rem; }
+.toc a { text-decoration:none; color:var(--muted); } .toc a:hover { color: var(--plum); }
+.content { min-width:0; }
+.page { background:#fff; border:1px solid var(--line); border-radius:12px; padding:2rem 2.5rem; box-shadow:0 2px 10px rgba(65,58,83,.08); }
+.page-wide { padding:1.5rem; }
+.crumbs { font-size:.8rem; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.page h1 { font-family: Lora, Georgia, serif; font-weight:600; font-size:2rem; margin:.25rem 0 1rem; }
+.page h2 { font-family: Lora, Georgia, serif; font-weight:600; font-size:1.4rem; margin-top:2.25rem; border-top:1px solid var(--line); padding-top:1.25rem; }
+.page h3 { font-weight:600; font-size:1.1rem; margin-top:1.5rem; }
+.page p, .page li { font-size:1rem; }
+.page table { border-collapse:collapse; width:100%; margin:1rem 0; font-size:.93rem; }
+.page th, .page td { border:1px solid var(--line); padding:.45rem .6rem; text-align:left; vertical-align:top; }
+.page th { background: var(--warm); font-weight:600; }
+.page pre { background:#f7f4fb; border:1px solid var(--line); border-radius:8px; padding:.9rem 1rem; overflow:auto; }
+.page :not(pre) > code { background: var(--purple-100); padding:.1rem .35rem; border-radius:4px; }
+.page blockquote { border-left:3px solid var(--purple); margin:1rem 0; padding:.25rem 1rem; color:var(--muted); background: var(--warm); }
+.headerlink { opacity:0; margin-left:.35rem; text-decoration:none; font-size:.8em; }
+h1:hover .headerlink, h2:hover .headerlink, h3:hover .headerlink { opacity:.6; }
+.admonition { border:1px solid var(--line); border-left:4px solid var(--purple); border-radius:8px; padding:.75rem 1rem; margin:1rem 0; background:var(--warm); }
+.admonition-title { font-weight:600; margin:0 0 .25rem; }
+figure.diagram { margin:1.5rem 0; }
+figure.diagram .excalidraw { height:560px; border:1px solid var(--line); border-radius:12px; overflow:hidden; background:#fff; }
+figure.diagram-full .excalidraw { height: calc(100vh - 210px); }
+/* Diagram pages drop the sidebar and the width cap so the canvas gets the window. */
+.layout.wide { grid-template-columns: minmax(0,1fr); max-width:none; padding:1rem 1.5rem; }
+.layout.wide .sidebar { display:none; }
+.internal-divider { margin:1.75rem 0 .75rem; padding-top:1rem; border-top:1px solid var(--line); font-size:.7rem; letter-spacing:.1em; text-transform:uppercase; color:var(--plum); font-weight:600; }
+figure.diagram figcaption { font-size:.85rem; color:var(--muted); margin-top:.4rem; text-align:right; }
+.hint { color: var(--muted); font-size:.95rem; }
+@media (max-width: 1100px) { .layout { grid-template-columns: 220px minmax(0,1fr); } .toc { display:none; } }
+@media (max-width: 760px) { .layout { grid-template-columns: 1fr; } .sidebar { order: 2; } }

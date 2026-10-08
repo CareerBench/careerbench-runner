@@ -1,0 +1,52 @@
+/* Keep filter sidebar beside results; let wide cells scroll instead of wrapping layout. */
+#changelist {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+}
+
+#changelist .changelist-form-container {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+}
+
+#changelist-filter {
+    flex: 0 0 240px;
+    max-width: 240px;
+    position: sticky;
+    top: 0;
+    align-self: flex-start;
+}
+
+#changelist .results {
+    overflow-x: auto;
+    max-width: 100%;
+}
+
+#changelist table {
+    table-layout: auto;
+}
+
+#changelist td,
+#changelist th {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+/* Django marks FK/date columns nowrap; allow wrapping for long job/uuid labels. */
+#changelist td.nowrap {
+    white-space: normal;
+}
+
+@media (max-width: 767px) {
+    #changelist {
+        flex-wrap: wrap;
+    }
+
+    #changelist-filter {
+        flex: 1 1 100%;
+        max-width: none;
+        position: static;
+        margin-left: 0;
+    }
+}

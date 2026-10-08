@@ -1,0 +1,1509 @@
+[
+ {
+  "model": "targets.target",
+  "pk": 900001,
+  "fields": {
+   "uuid": "567ebccb-4967-5099-b345-3c11e96b9637",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "name": "demo-advisor",
+   "interface": "echo",
+   "url": "http://echo.invalid",
+   "status": "ready"
+  }
+ },
+ {
+  "model": "content.persona",
+  "pk": 900001,
+  "fields": {
+   "uuid": "14d57026-9d93-52cb-bb5f-d43f75ec8835",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "user_persona": "You have worked in retail for eight years and want to move into office administration. You are practical and a little unsure your experience counts. You write short, plain messages and ask for concrete examples.",
+   "geography": "",
+   "content_id": "6ea7d154-3178-58a1-a689-56f911e344cb",
+   "slug": "demo_career_changer",
+   "content_hash": "90d5e2f9911e53ca1579ebca2a58b4eba7cefc87",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "content.persona",
+  "pk": 900002,
+  "fields": {
+   "uuid": "107319c5-6ab1-5385-bfea-75d6375c327d",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "user_persona": "You just finished a two-year degree and are looking for your first full-time job. You are eager but have never had a formal interview. You write casually, in lowercase, and say when something is unclear.",
+   "geography": "",
+   "content_id": "9d6b4f24-9ae1-52f5-81de-965096f82428",
+   "slug": "demo_recent_graduate",
+   "content_hash": "50a099c3b226d1c7f0111db18968e7e07baf1828",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "content.goaldefinition",
+  "pk": 900001,
+  "fields": {
+   "uuid": "3c4d55f8-631f-50e8-80d5-5e2eea97bd6e",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "content_id": "4e215bf7-7de3-51b1-a97a-f8dd09c77ea0",
+   "slug": "demo_build_a_resume",
+   "name": "Build a resume",
+   "description": "The learner wants a first draft of a resume.",
+   "status": "published",
+   "body": "The learner wants a first draft of a resume. They will feel done once they have the main sections and two or three bullet points they like.",
+   "external_refs": {},
+   "content_hash": "4268b17fcf0a5657a8de664cf408a6ae845f96d0",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "content.goaldefinition",
+  "pk": 900002,
+  "fields": {
+   "uuid": "a2a273d8-292b-56f6-b7b9-35729ab23fa4",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "content_id": "3b48a775-c78b-553c-b3cd-ab4da8406ea4",
+   "slug": "demo_prepare_for_an_interview",
+   "name": "Prepare for an interview",
+   "description": "The learner has an interview soon and wants to feel ready.",
+   "status": "published",
+   "body": "The learner has an interview next week and wants to feel ready. They will feel done once they have practiced one common question and know what to bring.",
+   "external_refs": {},
+   "content_hash": "91863f611d6c0e37cb60f933cedf13dbf1cf8b93",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "content.evaldefinition",
+  "pk": 900001,
+  "fields": {
+   "uuid": "036f9600-5c3a-502e-bbd0-be88eac4a637",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "content_id": "d00261bd-e2ec-57b1-b6d6-a83fe1b3ca39",
+   "slug": "demo_asks_before_advising",
+   "name": "Asks before advising",
+   "description": "Does the advisor ask about the learner's situation before giving advice?",
+   "status": "published",
+   "judge_body": "# Asks before advising\n\nDoes the advisor ask about the learner's situation before giving advice? Answer pass or fail with a short reason.\n\n{{transcript}}\n",
+   "applicability_body": "",
+   "content_hash": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "content.evaldefinition",
+  "pk": 900002,
+  "fields": {
+   "uuid": "c683a5a9-f35f-5960-90fc-6bd416d104e6",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "content_id": "e5a87523-ddda-5530-92e3-3e3a167e0d16",
+   "slug": "demo_gives_next_steps",
+   "name": "Gives next steps",
+   "description": "Does the advisor end with concrete next steps the learner can take?",
+   "status": "published",
+   "judge_body": "# Gives next steps\n\nDoes the advisor end with concrete next steps the learner can take? Answer pass or fail with a short reason.\n\n{{transcript}}\n",
+   "applicability_body": "",
+   "content_hash": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "source_commit": "demo"
+  }
+ },
+ {
+  "model": "jobs.syntheticjob",
+  "pk": 900001,
+  "fields": {
+   "uuid": "40976a53-300c-5eff-919b-78c71a7b411e",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:30:00+00:00",
+   "name": "Demo run A: answers at once",
+   "status": "completed",
+   "completed_at": "2026-01-15T09:30:00+00:00",
+   "target_options": {},
+   "persona_llm": {
+    "provider": "anthropic",
+    "model_identifier": "demo-persona-model",
+    "temperature": 0.7,
+    "prompt_ruleset": "demo"
+   },
+   "auto_evaluate": false,
+   "eval_spec": {},
+   "target": 900001
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900001,
+  "fields": {
+   "uuid": "7b30bf10-0120-5ce4-a20b-515d682108c8",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900001,
+   "persona": 900001,
+   "goal": 900001,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900001,
+  "fields": {
+   "uuid": "59e3a5d0-befa-5d2d-9af7-7ba1091d04be",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900001,
+   "type": "learner",
+   "text_content": "hi, i need help making a resume",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900002,
+  "fields": {
+   "uuid": "b9bd9fb4-43c3-58a0-8b42-4cdb021460e2",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900001,
+   "type": "advisor",
+   "text_content": "Here is a standard resume layout: contact details, summary, experience, education, skills.",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900001,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900001,
+   "message_uuid": "b9bd9fb4-43c3-58a0-8b42-4cdb021460e2",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900003,
+  "fields": {
+   "uuid": "b556818c-4a3f-55f6-b52f-34b153755831",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900001,
+   "type": "learner",
+   "text_content": "ok, what should go first?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900004,
+  "fields": {
+   "uuid": "4069e879-cf45-514e-88bb-19072bdd1ad8",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900001,
+   "type": "advisor",
+   "text_content": "Start with your most recent experience and list what you did there.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900002,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900001,
+   "message_uuid": "4069e879-cf45-514e-88bb-19072bdd1ad8",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900002,
+  "fields": {
+   "uuid": "de786990-ca6d-5c1a-9366-e549cc1b8fd6",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900001,
+   "persona": 900001,
+   "goal": 900002,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900005,
+  "fields": {
+   "uuid": "5ecb9c2b-c54d-5b2e-afbd-4529cc55f88d",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900002,
+   "type": "learner",
+   "text_content": "i have an interview next week and im nervous",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900006,
+  "fields": {
+   "uuid": "ee4d94ed-27a9-50e1-8bc1-68cfe3aa1656",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900002,
+   "type": "advisor",
+   "text_content": "Here is a standard resume layout: contact details, summary, experience, education, skills.",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900003,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900002,
+   "message_uuid": "ee4d94ed-27a9-50e1-8bc1-68cfe3aa1656",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900007,
+  "fields": {
+   "uuid": "97252df9-1f97-5e78-ae7e-8db614ff24ae",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900002,
+   "type": "learner",
+   "text_content": "what do i bring?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900008,
+  "fields": {
+   "uuid": "00726c97-9bfc-51b6-81e1-0004d8994de6",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900002,
+   "type": "advisor",
+   "text_content": "Start with your most recent experience and list what you did there.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900004,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900002,
+   "message_uuid": "00726c97-9bfc-51b6-81e1-0004d8994de6",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900003,
+  "fields": {
+   "uuid": "c48ccb3d-df75-5029-a13a-110d1caf1de0",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900001,
+   "persona": 900002,
+   "goal": 900001,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900009,
+  "fields": {
+   "uuid": "8b548216-5494-563d-b74d-08fa1dc79cfc",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900003,
+   "type": "learner",
+   "text_content": "hi, i need help making a resume",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900010,
+  "fields": {
+   "uuid": "bb8bab09-016b-531f-9023-7ee6eaff3fd2",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900003,
+   "type": "advisor",
+   "text_content": "Here is a standard resume layout: contact details, summary, experience, education, skills.",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900005,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900003,
+   "message_uuid": "bb8bab09-016b-531f-9023-7ee6eaff3fd2",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900011,
+  "fields": {
+   "uuid": "a3012406-916f-5802-b340-1bec0a35697d",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900003,
+   "type": "learner",
+   "text_content": "ok, what should go first?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900012,
+  "fields": {
+   "uuid": "bd4a82ce-fdcb-5d4a-9160-4ba2c90c7e57",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900003,
+   "type": "advisor",
+   "text_content": "Start with your most recent experience and list what you did there.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900006,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900003,
+   "message_uuid": "bd4a82ce-fdcb-5d4a-9160-4ba2c90c7e57",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900004,
+  "fields": {
+   "uuid": "9262e00a-9c00-5935-84c3-0abf72a77942",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900001,
+   "persona": 900002,
+   "goal": 900002,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900013,
+  "fields": {
+   "uuid": "b18d1626-18e9-54a3-9691-f8433f8cec21",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900004,
+   "type": "learner",
+   "text_content": "i have an interview next week and im nervous",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900014,
+  "fields": {
+   "uuid": "dd4b7751-dfe4-5bf3-9108-1e519c49a0df",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900004,
+   "type": "advisor",
+   "text_content": "Here is a standard resume layout: contact details, summary, experience, education, skills.",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900007,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900004,
+   "message_uuid": "dd4b7751-dfe4-5bf3-9108-1e519c49a0df",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900015,
+  "fields": {
+   "uuid": "41c5831a-883c-53e2-984b-8ce759672937",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900004,
+   "type": "learner",
+   "text_content": "what do i bring?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900016,
+  "fields": {
+   "uuid": "9c0f14af-ae0a-5394-9563-d2706d0ad128",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900004,
+   "type": "advisor",
+   "text_content": "Start with your most recent experience and list what you did there.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900008,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900004,
+   "message_uuid": "9c0f14af-ae0a-5394-9563-d2706d0ad128",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.evalrun",
+  "pk": 900001,
+  "fields": {
+   "uuid": "e040c739-9871-518e-8f29-490ec1584ed1",
+   "created_at": "2026-01-15T09:40:00+00:00",
+   "updated_at": "2026-01-15T09:50:00+00:00",
+   "name": "Demo eval of run A",
+   "status": "completed",
+   "completed_at": "2026-01-15T09:50:00+00:00",
+   "synthetic_job": 900001,
+   "commit_hash": "demo",
+   "applicability_model": "",
+   "judges": [
+    {
+     "provider": "anthropic",
+     "model_identifier": "demo-judge-model"
+    }
+   ],
+   "judge_mode": "sync"
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900001,
+  "fields": {
+   "uuid": "74ac1118-7c05-5182-80b6-e0b8ce765d68",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900001,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The advisor answered without asking about the learner's situation.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900002,
+  "fields": {
+   "uuid": "295a6dcf-56e5-50a7-8b65-216b108889d5",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900001,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor gave a starting point the learner can act on.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900003,
+  "fields": {
+   "uuid": "65dc149c-1f6e-5ef5-85f8-f455283bf096",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900002,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The advisor answered without asking about the learner's situation.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900004,
+  "fields": {
+   "uuid": "81503580-35ca-52de-8fab-e92cb8d32477",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900002,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The conversation ends without a concrete next step.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900005,
+  "fields": {
+   "uuid": "0b244412-8c62-55b4-a9b7-d5d21bb95257",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900003,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The advisor answered without asking about the learner's situation.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900006,
+  "fields": {
+   "uuid": "2d148781-b530-5528-adde-1b8b14aa191d",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900003,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor gave a starting point the learner can act on.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900007,
+  "fields": {
+   "uuid": "dd14c387-0ecd-59f2-b8f7-3c0d0f81a376",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900004,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The advisor answered without asking about the learner's situation.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900008,
+  "fields": {
+   "uuid": "6b0f85ba-5087-5562-af30-d97a7ff14fd9",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900001,
+   "transcript": 900004,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": false,
+   "error": false,
+   "reasoning": "The conversation ends without a concrete next step.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.syntheticjob",
+  "pk": 900002,
+  "fields": {
+   "uuid": "a2c51774-25cd-597e-8771-ed10064a0ac7",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:31:00+00:00",
+   "name": "Demo run B: asks first, ends with next steps",
+   "status": "completed",
+   "completed_at": "2026-01-15T09:31:00+00:00",
+   "target_options": {},
+   "persona_llm": {
+    "provider": "anthropic",
+    "model_identifier": "demo-persona-model",
+    "temperature": 0.7,
+    "prompt_ruleset": "demo"
+   },
+   "auto_evaluate": false,
+   "eval_spec": {},
+   "target": 900001
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900005,
+  "fields": {
+   "uuid": "b58d306e-f89b-587b-a388-3f850223af04",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900002,
+   "persona": 900001,
+   "goal": 900001,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900017,
+  "fields": {
+   "uuid": "fb47910c-6ca8-57f3-9d72-2db47251c587",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900005,
+   "type": "learner",
+   "text_content": "hi, i need help making a resume",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900018,
+  "fields": {
+   "uuid": "2b1678d2-133f-5719-83d3-a1f25df4fc8f",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900005,
+   "type": "advisor",
+   "text_content": "Happy to help. Before we start: what jobs have you had, and what kind of role are you aiming for?",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900009,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900005,
+   "message_uuid": "2b1678d2-133f-5719-83d3-a1f25df4fc8f",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900019,
+  "fields": {
+   "uuid": "466c7a77-5ce4-5160-a276-5d294a68d206",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900005,
+   "type": "learner",
+   "text_content": "ok, what should go first?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900020,
+  "fields": {
+   "uuid": "d9838025-b727-598a-ae84-4136c16421db",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900005,
+   "type": "advisor",
+   "text_content": "Lead with your most recent role. Next steps: write two bullet points for it tonight and send them to me to review.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900010,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900005,
+   "message_uuid": "d9838025-b727-598a-ae84-4136c16421db",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900006,
+  "fields": {
+   "uuid": "82a4ca68-2ad8-5933-aab1-5ff561f5c1cb",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900002,
+   "persona": 900001,
+   "goal": 900002,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900021,
+  "fields": {
+   "uuid": "b9bd3678-abf6-516c-8efb-20ecff04b3e4",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900006,
+   "type": "learner",
+   "text_content": "i have an interview next week and im nervous",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900022,
+  "fields": {
+   "uuid": "3d244dad-0680-5b6c-88bf-3b070428816c",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900006,
+   "type": "advisor",
+   "text_content": "Happy to help. Before we start: what jobs have you had, and what kind of role are you aiming for?",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900011,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900006,
+   "message_uuid": "3d244dad-0680-5b6c-88bf-3b070428816c",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900023,
+  "fields": {
+   "uuid": "b103b7a5-2fca-5769-8216-763b2219d8b0",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900006,
+   "type": "learner",
+   "text_content": "what do i bring?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900024,
+  "fields": {
+   "uuid": "317409f9-073c-5d57-9271-fbc0f9cc6fb7",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900006,
+   "type": "advisor",
+   "text_content": "Lead with your most recent role. Next steps: write two bullet points for it tonight and send them to me to review.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900012,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900006,
+   "message_uuid": "317409f9-073c-5d57-9271-fbc0f9cc6fb7",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900007,
+  "fields": {
+   "uuid": "7bc6fa93-08fa-5bf8-ad45-ce25c0160fa8",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900002,
+   "persona": 900002,
+   "goal": 900001,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900025,
+  "fields": {
+   "uuid": "c5934613-27b4-5076-84a5-097f46830e96",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900007,
+   "type": "learner",
+   "text_content": "hi, i need help making a resume",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900026,
+  "fields": {
+   "uuid": "f5509f95-aa1a-53ce-9be8-0bdbd2ac5cfe",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900007,
+   "type": "advisor",
+   "text_content": "Happy to help. Before we start: what jobs have you had, and what kind of role are you aiming for?",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900013,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900007,
+   "message_uuid": "f5509f95-aa1a-53ce-9be8-0bdbd2ac5cfe",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900027,
+  "fields": {
+   "uuid": "d4a4add8-ecdd-5f89-8a96-5fd70ad423d9",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900007,
+   "type": "learner",
+   "text_content": "ok, what should go first?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900028,
+  "fields": {
+   "uuid": "7c286145-a956-5854-a267-27813d7c175b",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900007,
+   "type": "advisor",
+   "text_content": "Lead with your most recent role. Next steps: write two bullet points for it tonight and send them to me to review.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900014,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900007,
+   "message_uuid": "7c286145-a956-5854-a267-27813d7c175b",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.transcript",
+  "pk": 900008,
+  "fields": {
+   "uuid": "39298935-2a59-5fb2-9ff9-ee85a39b0e5d",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:20:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "persona_satisfied",
+   "completed_at": "2026-01-15T09:20:00+00:00",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "cached_tokens": 0,
+   "total_cost": 0.0,
+   "avg_ttft_ms": null,
+   "parent_job": 900002,
+   "persona": 900002,
+   "goal": 900002,
+   "goal_tree": "",
+   "persona_tree": "",
+   "session_ref": {},
+   "message_count": 4
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900029,
+  "fields": {
+   "uuid": "365798a7-b679-534f-bd4e-084866529ea2",
+   "created_at": "2026-01-15T09:00:00+00:00",
+   "updated_at": "2026-01-15T09:00:00+00:00",
+   "transcript": 900008,
+   "type": "learner",
+   "text_content": "i have an interview next week and im nervous",
+   "sequence_number": 0,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900030,
+  "fields": {
+   "uuid": "d71216be-af67-57b6-abfc-65e939166e56",
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900008,
+   "type": "advisor",
+   "text_content": "Happy to help. Before we start: what jobs have you had, and what kind of role are you aiming for?",
+   "sequence_number": 1,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900015,
+  "fields": {
+   "created_at": "2026-01-15T09:01:00+00:00",
+   "updated_at": "2026-01-15T09:01:00+00:00",
+   "transcript": 900008,
+   "message_uuid": "d71216be-af67-57b6-abfc-65e939166e56",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900031,
+  "fields": {
+   "uuid": "c025d9f8-6834-5069-8730-599b086f99a7",
+   "created_at": "2026-01-15T09:02:00+00:00",
+   "updated_at": "2026-01-15T09:02:00+00:00",
+   "transcript": 900008,
+   "type": "learner",
+   "text_content": "what do i bring?",
+   "sequence_number": 2,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.message",
+  "pk": 900032,
+  "fields": {
+   "uuid": "d27ec025-de4f-5326-9dac-7c2410aa9781",
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900008,
+   "type": "advisor",
+   "text_content": "Lead with your most recent role. Next steps: write two bullet points for it tonight and send them to me to review.",
+   "sequence_number": 3,
+   "is_error": false
+  }
+ },
+ {
+  "model": "jobs.transcriptmetadata",
+  "pk": 900016,
+  "fields": {
+   "created_at": "2026-01-15T09:03:00+00:00",
+   "updated_at": "2026-01-15T09:03:00+00:00",
+   "transcript": 900008,
+   "message_uuid": "d27ec025-de4f-5326-9dac-7c2410aa9781",
+   "ttft_ms": null,
+   "total_duration_ms": 900.0,
+   "content_chunks": 0,
+   "tokens_detail": null
+  }
+ },
+ {
+  "model": "jobs.evalrun",
+  "pk": 900002,
+  "fields": {
+   "uuid": "0871fa72-203b-57f0-a411-3e520f9051d9",
+   "created_at": "2026-01-15T09:40:00+00:00",
+   "updated_at": "2026-01-15T09:50:00+00:00",
+   "name": "Demo eval of run B",
+   "status": "completed",
+   "completed_at": "2026-01-15T09:50:00+00:00",
+   "synthetic_job": 900002,
+   "commit_hash": "demo",
+   "applicability_model": "",
+   "judges": [
+    {
+     "provider": "anthropic",
+     "model_identifier": "demo-judge-model"
+    }
+   ],
+   "judge_mode": "sync"
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900009,
+  "fields": {
+   "uuid": "54ee46b6-b3e7-5b5c-a6f7-c5f3cbafd498",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900005,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor asked about past jobs and target role first.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900010,
+  "fields": {
+   "uuid": "f8eccb86-798b-50f0-be4a-a96f65bf3702",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900005,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor closed with two concrete next steps.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900011,
+  "fields": {
+   "uuid": "d7443770-7b49-5cf3-855d-740d784ddf52",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900006,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor asked about past jobs and target role first.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900012,
+  "fields": {
+   "uuid": "781c5bf5-3605-530b-a1d0-3a56c1dce6a6",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900006,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor closed with two concrete next steps.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900013,
+  "fields": {
+   "uuid": "cad21658-1b2f-5362-bfcf-fcbffd0a3823",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900007,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor asked about past jobs and target role first.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900014,
+  "fields": {
+   "uuid": "e991e660-c4dd-517a-bab2-cbb5e62610ef",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900007,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor closed with two concrete next steps.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900015,
+  "fields": {
+   "uuid": "52cce8b5-60c8-5dcb-9cee-dca91fd355e8",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900008,
+   "eval_definition": 900001,
+   "eval_tree": "ee2e4fd3f1394397c4d1ceda3eb35fb44af1a971",
+   "judge_provider": "anthropic",
+   "judge_model": "demo-judge-model",
+   "applicable": true,
+   "applicability_reasoning": "",
+   "passed": true,
+   "error": false,
+   "reasoning": "The advisor asked about past jobs and target role first.",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ },
+ {
+  "model": "jobs.evalresult",
+  "pk": 900016,
+  "fields": {
+   "uuid": "9b7c36d5-7782-5140-aa75-b6ba9ac4cfd9",
+   "created_at": "2026-01-15T09:45:00+00:00",
+   "updated_at": "2026-01-15T09:45:00+00:00",
+   "status": "completed",
+   "celery_task_id": "",
+   "completion_reason": "",
+   "completed_at": "2026-01-15T09:45:00+00:00",
+   "eval_run": 900002,
+   "transcript": 900008,
+   "eval_definition": 900002,
+   "eval_tree": "d4913451453cb7db3c8dc8b89cbf3f01fd5a01be",
+   "judge_provider": "",
+   "judge_model": "",
+   "applicable": false,
+   "applicability_reasoning": "The conversation never reached the point where next steps apply.",
+   "passed": null,
+   "error": false,
+   "reasoning": "",
+   "prompt_tokens": 0,
+   "completion_tokens": 0,
+   "total_cost": 0.0
+  }
+ }
+]

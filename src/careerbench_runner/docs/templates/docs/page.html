@@ -1,0 +1,11 @@
+{% extends "docs/base.html" %}
+{% block title %}{{ page.title }} · {{ project_name }} docs{% endblock %}
+{% block content %}
+<article class="page">
+  <div class="crumbs">{{ page.section }}</div>
+  {{ rendered.html|safe }}
+</article>
+{% endblock %}
+{% block aside %}
+{% if rendered.toc %}<aside class="toc"><div class="section-title">On this page</div>{{ rendered.toc|safe }}</aside>{% endif %}
+{% endblock %}

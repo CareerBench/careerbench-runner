@@ -1,0 +1,127 @@
+{% comment %}
+Compare drilldown body. Swapped into #compare-conv for eval/cell navigation.
+Expects: conv (a queries.CompareConversation).
+{% endcomment %}
+{% if conv.empty %}
+<div class="rounded-card border border-line bg-white px-6 py-16 text-center">
+  <div class="font-display text-[18px] font-semibold text-aubergine">No divergences to show</div>
+  <p class="mx-auto mt-2 max-w-md text-sm font-light text-mid">
+    These runs agree on every shared eval across every shared persona &times; goal conversation,
+    so there are no side-by-side differences to inspect.
+  </p>
+</div>
+{% else %}
+
+{# --- Eval header: name, per-run pass chips, eval navigator --- #}
+<div class="flex flex-wrap items-center justify-between gap-4 rounded-t-card border border-line bg-white px-5 py-3.5">
+  <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div>
+      <div class="text-[9px] font-semibold uppercase tracking-[.08em] text-muted">Eval</div>
+      <button type="button"
+              class="mt-0.5 font-display text-[20px] font-semibold leading-tight text-aubergine hover:underline"
+              hx-get="{% url 'explorer:eval_definition' conv.baseline_uuid conv.eval_content_id %}"
+              hx-target="#modal-root" hx-swap="innerHTML" title="View eval definition">{{ conv.eval_name }}</button>
+    </div>
+
+    <div class="hidden h-9 w-px self-center bg-line sm:block" aria-hidden="true"></div>
+
+    <div class="flex flex-wrap items-center gap-1.5">
+      <span class="mr-1 text-[9px] font-semibold uppercase tracking-[.06em] text-muted">Pass rate</span>
+      {% for col in conv.columns %}
+      <span class="inline-flex items-center gap-1 rounded-full border border-line bg-offwhite px-2.5 py-1 text-[11.5px]">
+        <span class="text-muted">{{ col.name }}</span>
+        <strong class="font-semibold text-aubergine">{% if col.pass_pct is not None %}{{ col.pass_pct }}%{% else %}&mdash;{% endif %}</strong>
+      </span>
+      {% endfor %}
+    </div>
+  </div>
+
+  <div class="flex items-center gap-1.5">
+    {% if conv.prev_eval %}
+    <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-aubergine hover:bg-offwhite"
+       hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.prev_eval }}&amp;cell=0{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Previous eval">&lsaquo;</a>
+    {% else %}
+    <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-offwhite text-[15px] text-line">&lsaquo;</span>
+    {% endif %}
+    <span class="px-1 text-[12px] text-muted">Divergent eval <strong class="font-semibold text-aubergine">{{ conv.eval_index|add:1 }}</strong> of <strong class="font-semibold text-aubergine">{{ conv.eval_total }}</strong></span>
+    {% if conv.next_eval %}
+    <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-aubergine hover:bg-offwhite"
+       hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.next_eval }}&amp;cell=0{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Next eval">&rsaquo;</a>
+    {% else %}
+    <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-offwhite text-[15px] text-line">&rsaquo;</span>
+    {% endif %}
+  </div>
+</div>
+
+{# --- Cell header: persona x goal, cell navigator --- #}
+<div class="flex flex-wrap items-center justify-between gap-4 border-x border-b border-line bg-offwhite px-5 py-2.5">
+  <div class="flex flex-wrap items-center gap-2">
+    {% if conv.persona_uuid %}
+    <button type="button"
+            class="rounded-[7px] bg-mint-100 px-2.5 py-0.5 font-mono text-[13px] font-semibold text-aubergine hover:opacity-90"
+            hx-get="{% url 'explorer:axis_prompt' conv.baseline_uuid 'persona' conv.persona_uuid %}"
+            hx-target="#modal-root" hx-swap="innerHTML" title="View persona prompt">{{ conv.persona_label }}</button>
+    {% else %}
+    <span class="rounded-[7px] bg-mint-100 px-2.5 py-0.5 font-mono text-[13px] font-semibold text-aubergine">{{ conv.persona_label }}</span>
+    {% endif %}
+    <span class="text-sm text-muted">&times;</span>
+    {% if conv.goal_uuid %}
+    <button type="button"
+            class="rounded-[7px] bg-peri-200 px-2.5 py-0.5 font-mono text-[13px] font-semibold text-aubergine hover:opacity-90"
+            hx-get="{% url 'explorer:axis_prompt' conv.baseline_uuid 'goal' conv.goal_uuid %}"
+            hx-target="#modal-root" hx-swap="innerHTML" title="View goal prompt">{{ conv.goal_label }}</button>
+    {% else %}
+    <span class="rounded-[7px] bg-peri-200 px-2.5 py-0.5 font-mono text-[13px] font-semibold text-aubergine">{{ conv.goal_label }}</span>
+    {% endif %}
+  </div>
+  <div class="flex items-center gap-1.5">
+    {% if conv.has_prev_cell %}
+    <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-aubergine hover:bg-offwhite"
+       hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.eval_content_id }}&amp;cell={{ conv.cell_index|add:'-1' }}{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Previous conversation">&lsaquo;</a>
+    {% else %}
+    <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-line">&lsaquo;</span>
+    {% endif %}
+    <span class="px-1 text-[12px] text-muted">Divergent conversation <strong class="font-semibold text-aubergine">{{ conv.cell_index|add:1 }}</strong> of <strong class="font-semibold text-aubergine">{{ conv.cell_total }}</strong></span>
+    {% if conv.has_next_cell %}
+    <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-aubergine hover:bg-offwhite"
+       hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.eval_content_id }}&amp;cell={{ conv.cell_index|add:1 }}{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Next conversation">&rsaquo;</a>
+    {% else %}
+    <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-line">&rsaquo;</span>
+    {% endif %}
+  </div>
+</div>
+
+{# --- Side-by-side columns --- #}
+<div class="grid gap-3 rounded-b-card border-x border-b border-line bg-white p-3"
+     style="grid-template-columns: repeat({{ conv.columns|length }}, minmax(0,1fr));">
+  {% for col in conv.columns %}
+  <div class="flex min-w-0 flex-col rounded-card border border-line bg-cream">
+    <div class="flex-none border-b border-line px-3.5 py-3">
+      <div class="flex items-center gap-2">
+        <span class="truncate font-display text-[14px] font-semibold text-aubergine">{{ col.name }}</span>
+        {% if col.is_baseline %}<span class="inline-flex h-4 items-center rounded-full bg-peri-200 px-1.5 text-[8px] font-bold uppercase tracking-[.05em] text-aubergine">Baseline</span>{% endif %}
+      </div>
+      <div class="mt-1.5 flex items-center gap-2">
+        <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+          {% if col.status == 'pass' %}bg-pass-bg text-pass-fg{% elif col.status == 'fail' %}bg-fail-bg text-fail-fg{% elif col.status == 'na' %}bg-na-bg text-na-fg{% elif col.status == 'error' %}bg-[#fff3e6] text-orange{% else %}bg-track text-muted{% endif %}">
+          {% if col.status == 'pass' %}PASS{% elif col.status == 'fail' %}FAIL{% elif col.status == 'na' %}N/A{% elif col.status == 'error' %}ERR{% else %}NONE{% endif %}
+        </span>
+        <span class="truncate font-mono text-[10px] text-muted">{{ col.advisor_label }}</span>
+      </div>
+      <div class="mt-1.5 text-[11.5px] font-light leading-snug text-mid">{{ col.verdict }}</div>
+    </div>
+    {% if col.turns %}
+    <div class="flex flex-1 flex-col gap-3 overflow-auto px-3.5 py-3.5" role="log" aria-label="Synthetic conversation">
+      {% include "explorer/_transcript_turns.html" with turns=col.turns %}
+    </div>
+    {% else %}
+    <div class="px-3.5 py-10 text-center text-xs italic text-muted">No matching conversation in this run.</div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

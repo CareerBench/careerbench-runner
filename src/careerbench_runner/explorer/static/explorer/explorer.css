@@ -1,0 +1,110 @@
+/* Synthetic Eval Explorer — token stub + rare layout hooks.
+   Component chrome lives in Tailwind utilities on templates.
+   These variables must remain: queries.py emits them for empty and not-applicable cells. */
+
+:root {
+  --cream: #FFFAEE;
+  --aubergine: #413A53;
+  --plum: #632E62;
+  --offwhite: #FBF7FF;
+  --white: #FFFFFF;
+  --grey-muted: #7D758A;
+  --grey-mid: #595959;
+  --grey-line: #D8D8D8;
+  --purple: #C285F7;
+  --purple-100: #EFE0FD;
+  --orange: #FF4F00;
+  --coral: #FF8052;
+  --coral-200: #FFB191;
+  --mint: #A7F0E0;
+  --mint-100: #ECFBF8;
+  --periwinkle: #5677EC;
+  --periwinkle-200: #B2C0F7;
+  --magenta: #DB3C7B;
+  --cell-size: 48px;
+}
+
+/* Grid matrix: sticky headers + cream gutters (V2 canvas uses z-1 fill → 1–2px gaps). */
+.matrix {
+  border-collapse: separate;
+  border-spacing: 2px;
+  background: var(--cream);
+}
+.matrix thead th {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--cream);
+  border-bottom: 1px solid rgba(216, 216, 216, 0.55);
+  vertical-align: bottom;
+}
+.matrix thead th.corner {
+  left: 0;
+  z-index: 30;
+}
+.matrix tbody th.rowhead {
+  position: sticky;
+  left: 0;
+  z-index: 15;
+  background: var(--cream);
+  border-right: 1px solid rgba(216, 216, 216, 0.55);
+  text-align: left;
+  padding: 4px 10px;
+  max-width: 220px;
+  vertical-align: middle;
+}
+.matrix .colhead {
+  padding: 8px 2px;
+  min-width: calc(var(--cell-size) + 2px);
+}
+.matrix .colhead .name {
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  max-height: 150px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.matrix .cell {
+  width: var(--cell-size);
+  height: var(--cell-size);
+  border: 0;
+  text-align: center;
+  vertical-align: middle;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: max(8px, calc(var(--cell-size) * 0.26));
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+.matrix .cell a {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.matrix .cell.empty {
+  cursor: default;
+  background: repeating-linear-gradient(
+    45deg,
+    #f3f0f7,
+    #f3f0f7 4px,
+    #ece8f2 4px,
+    #ece8f2 8px
+  );
+}
+.matrix .cell:hover:not(.empty) {
+  outline: 2px solid var(--aubergine);
+  outline-offset: -1px;
+}
+
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb {
+  background: #dcd6e4;
+  border-radius: 8px;
+  border: 3px solid var(--cream);
+}
+::-webkit-scrollbar-track { background: transparent; }

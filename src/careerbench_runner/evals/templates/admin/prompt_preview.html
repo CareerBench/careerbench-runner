@@ -1,0 +1,11 @@
+{% extends "admin/base_site.html" %}
+
+{% block content %}
+<div class="actions-row" style="margin-bottom: 12px;">
+  <a class="button" href="{{ change_url }}">← Back to object</a>
+</div>
+<p style="margin-bottom: 8px; color: var(--body-quiet-color, #666);">
+  Read-only preview of the prompt the worker would send (built-in defaults + this object's content).
+</p>
+<pre style="white-space: pre-wrap; word-break: break-word; padding: 12px; border: 1px solid var(--border-color, #ccc); border-radius: 6px; background: var(--darkened-bg, #f8f8f8); font-size: 13px; line-height: 1.45;">{{ prompt }}</pre>
+{% endblock %}

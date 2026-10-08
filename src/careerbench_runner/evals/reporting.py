@@ -1,0 +1,482 @@
+"""Build applicability-aware Markdown reports for EvalRun(s)."""
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from django.db.models import Count, Q, QuerySet
+
+from careerbench_runner.core.admin import parse_uuid
+from careerbench_runner.jobs.enums import EvalResultStatus
+from careerbench_runner.jobs.models import EvalResult, EvalRun
+
+SAMPLE_CAP = 20
+REASONING_SNIPPET = 180
+
+
+@dataclass
+class BucketCounts:
+    passed: int = 0
+    failed: int = 0
+    not_applicable: int = 0
+    errors: int = 0
+    tasks_total: int = 0
+    tasks_pending: int = 0
+    tasks_completed: int = 0
+
+    @property
+    def judged(self) -> int:
+        return self.passed + self.failed
+
+    @property
+    def pass_rate(self) -> float | None:
+        if self.judged == 0:
+            return None
+        return self.passed / self.judged
+
+    @property
+    def applicability_rate(self) -> float | None:
+        terminal = self.tasks_total - self.tasks_pending
+        if terminal <= 0:
+            return None
+        return 1.0 - (self.not_applicable / terminal)
+
+
+@dataclass
+class EvalSlugStats:
+    slug: str
+    buckets: BucketCounts
+
+
+@dataclass
+class SampleRow:
+    slug: str
+    transcript_uuid: uuid.UUID
+    kind: str  # failed | error
+    judge: str
+    reasoning: str
+
+
+@dataclass
+class RunStats:
+    run: EvalRun
+    buckets: BucketCounts
+    by_eval: list[EvalSlugStats] = field(default_factory=list)
+    samples: list[SampleRow] = field(default_factory=list)
+
+    @property
+    def label(self) -> str:
+        judges = run_judges_label(self.run)
+        return f"pk={self.run.pk} · {self.run.name} · {judges}"
+
+
+def run_judges_label(run: EvalRun) -> str:
+    judges = run.judges or []
+    if not judges:
+        return "no-judges"
+    parts = [
+        f"{j.get('provider', '?')}/{j.get('model_identifier', '?')}" for j in judges
+    ]
+    return ", ".join(parts)
+
+
+def select_runs(run_ids: list[str] | None = None) -> QuerySet[EvalRun]:
+    """Return EvalRuns ordered by pk. Empty run_ids → all runs."""
+    qs = EvalRun.objects.select_related("synthetic_job").order_by("pk")
+    if not run_ids:
+        return qs
+
+    pks: list[int] = []
+    uuids: list[uuid.UUID] = []
+    for raw in run_ids:
+        uid = parse_uuid(raw)
+        if uid is not None:
+            uuids.append(uid)
+            continue
+        try:
+            pks.append(int(raw))
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid --run value: {raw!r}") from exc
+
+    return qs.filter(Q(pk__in=pks) | Q(uuid__in=uuids)).distinct()
+
+
+def _aggregate_buckets(qs: QuerySet[EvalResult]) -> BucketCounts:
+    agg = qs.aggregate(
+        tasks_total=Count("id"),
+        tasks_pending=Count(
+            "id",
+            filter=Q(
+                status__in=[
+                    EvalResultStatus.PENDING,
+                    EvalResultStatus.IN_PROGRESS,
+                ]
+            ),
+        ),
+        tasks_completed=Count("id", filter=Q(status=EvalResultStatus.COMPLETED)),
+        n_passed=Count(
+            "id",
+            filter=Q(applicable=True, passed=True, error=False),
+        ),
+        n_failed=Count(
+            "id",
+            filter=Q(applicable=True, passed=False, error=False),
+        ),
+        n_not_applicable=Count("id", filter=Q(applicable=False)),
+        n_errors=Count(
+            "id",
+            filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
+        ),
+    )
+    return BucketCounts(
+        passed=agg["n_passed"] or 0,
+        failed=agg["n_failed"] or 0,
+        not_applicable=agg["n_not_applicable"] or 0,
+        errors=agg["n_errors"] or 0,
+        tasks_total=agg["tasks_total"] or 0,
+        tasks_pending=agg["tasks_pending"] or 0,
+        tasks_completed=agg["tasks_completed"] or 0,
+    )
+
+
+def _fmt_rate(rate: float | None) -> str:
+    if rate is None:
+        return "—"
+    return f"{rate * 100:.1f}%"
+
+
+def _snippet(text: str, limit: int = REASONING_SNIPPET) -> str:
+    cleaned = " ".join((text or "").split())
+    if len(cleaned) <= limit:
+        return cleaned
+    return cleaned[: limit - 1] + "…"
+
+
+def build_run_stats(run: EvalRun, sample_cap: int = SAMPLE_CAP) -> RunStats:
+    results = run.results.all()
+    buckets = _aggregate_buckets(results)
+
+    by_slug_rows = (
+        results.values("eval_definition__slug")
+        .annotate(
+            tasks_total=Count("id"),
+            tasks_pending=Count(
+                "id",
+                filter=Q(
+                    status__in=[
+                        EvalResultStatus.PENDING,
+                        EvalResultStatus.IN_PROGRESS,
+                    ]
+                ),
+            ),
+            tasks_completed=Count(
+                "id", filter=Q(status=EvalResultStatus.COMPLETED)
+            ),
+            n_passed=Count(
+                "id",
+                filter=Q(applicable=True, passed=True, error=False),
+            ),
+            n_failed=Count(
+                "id",
+                filter=Q(applicable=True, passed=False, error=False),
+            ),
+            n_not_applicable=Count("id", filter=Q(applicable=False)),
+            n_errors=Count(
+                "id",
+                filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
+            ),
+        )
+        .order_by("eval_definition__slug")
+    )
+    by_eval = [
+        EvalSlugStats(
+            slug=row["eval_definition__slug"] or "?",
+            buckets=BucketCounts(
+                passed=row["n_passed"] or 0,
+                failed=row["n_failed"] or 0,
+                not_applicable=row["n_not_applicable"] or 0,
+                errors=row["n_errors"] or 0,
+                tasks_total=row["tasks_total"] or 0,
+                tasks_pending=row["tasks_pending"] or 0,
+                tasks_completed=row["tasks_completed"] or 0,
+            ),
+        )
+        for row in by_slug_rows
+    ]
+
+    sample_qs = (
+        results.filter(
+            Q(error=True)
+            | Q(status=EvalResultStatus.FAILED)
+            | Q(applicable=True, passed=False, error=False)
+        )
+        .select_related("eval_definition", "transcript")
+        .order_by("eval_definition__slug", "pk")[:sample_cap]
+    )
+    samples: list[SampleRow] = []
+    for row in sample_qs:
+        if row.error or row.status == EvalResultStatus.FAILED:
+            kind = "error"
+            reasoning = row.reasoning or row.applicability_reasoning
+        else:
+            kind = "failed"
+            reasoning = row.reasoning or row.applicability_reasoning
+        judge = ""
+        if row.judge_provider or row.judge_model:
+            judge = f"{row.judge_provider}/{row.judge_model}".strip("/")
+        samples.append(
+            SampleRow(
+                slug=row.eval_definition.slug,
+                transcript_uuid=row.transcript.uuid,
+                kind=kind,
+                judge=judge,
+                reasoning=_snippet(reasoning),
+            )
+        )
+
+    return RunStats(run=run, buckets=buckets, by_eval=by_eval, samples=samples)
+
+
+def _md_table(headers: list[str], rows: list[list[str]]) -> str:
+    lines = [
+        "| " + " | ".join(headers) + " |",
+        "| " + " | ".join("---" for _ in headers) + " |",
+    ]
+    for row in rows:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
+
+
+def _render_run_section(stats: RunStats) -> str:
+    run = stats.run
+    b = stats.buckets
+    judges = run_judges_label(run)
+    job = run.synthetic_job
+    lines = [
+        f"## Run pk={run.pk}: {run.name}",
+        "",
+        f"- **UUID:** `{run.uuid}`",
+        f"- **Status:** {run.status}",
+        f"- **Synthetic job:** `{job.uuid}` ({job.name})",
+        f"- **Judges:** {judges}",
+        f"- **Applicability model:** {run.applicability_model or '—'}",
+        f"- **Commit hash:** `{run.commit_hash or '—'}`",
+        f"- **Created:** {run.created_at.isoformat() if run.created_at else '—'}",
+        f"- **Completed:** {run.completed_at.isoformat() if run.completed_at else '—'}",
+        "",
+        "### Headline totals",
+        "",
+        _md_table(
+            [
+                "tasks",
+                "pending",
+                "completed",
+                "passed",
+                "failed",
+                "n/a",
+                "errors",
+                "pass rate",
+                "applicability",
+            ],
+            [
+                [
+                    str(b.tasks_total),
+                    str(b.tasks_pending),
+                    str(b.tasks_completed),
+                    str(b.passed),
+                    str(b.failed),
+                    str(b.not_applicable),
+                    str(b.errors),
+                    _fmt_rate(b.pass_rate),
+                    _fmt_rate(b.applicability_rate),
+                ]
+            ],
+        ),
+        "",
+        "### Per-eval breakdown",
+        "",
+    ]
+    if stats.by_eval:
+        lines.append(
+            _md_table(
+                [
+                    "eval",
+                    "passed",
+                    "failed",
+                    "n/a",
+                    "errors",
+                    "pass rate",
+                    "applicability",
+                    "total",
+                ],
+                [
+                    [
+                        s.slug,
+                        str(s.buckets.passed),
+                        str(s.buckets.failed),
+                        str(s.buckets.not_applicable),
+                        str(s.buckets.errors),
+                        _fmt_rate(s.buckets.pass_rate),
+                        _fmt_rate(s.buckets.applicability_rate),
+                        str(s.buckets.tasks_total),
+                    ]
+                    for s in stats.by_eval
+                ],
+            )
+        )
+    else:
+        lines.append("_No results._")
+
+    lines.extend(["", "### Fail / error samples", ""])
+    if stats.samples:
+        lines.append(
+            _md_table(
+                ["kind", "eval", "transcript", "judge", "reasoning"],
+                [
+                    [
+                        s.kind,
+                        s.slug,
+                        f"`{s.transcript_uuid}`",
+                        s.judge or "—",
+                        s.reasoning.replace("|", "\\|") or "—",
+                    ]
+                    for s in stats.samples
+                ],
+            )
+        )
+        if b.failed + b.errors > SAMPLE_CAP:
+            lines.append("")
+            lines.append(
+                f"_Showing first {SAMPLE_CAP} of "
+                f"{b.failed + b.errors} fail/error rows._"
+            )
+    else:
+        lines.append("_None._")
+
+    lines.append("")
+    return "\n".join(lines)
+
+
+def _render_comparison(all_stats: list[RunStats]) -> str:
+    if len(all_stats) < 2:
+        return ""
+
+    slugs = sorted({s.slug for rs in all_stats for s in rs.by_eval})
+    col_headers = ["eval"]
+    for rs in all_stats:
+        short = f"pk={rs.run.pk}"
+        col_headers.append(f"{short} pass%")
+        col_headers.append(f"{short} n/a")
+
+    lookup = {
+        (rs.run.pk, s.slug): s.buckets for rs in all_stats for s in rs.by_eval
+    }
+    rows: list[list[str]] = []
+    for slug in slugs:
+        row = [slug]
+        for rs in all_stats:
+            buckets = lookup.get((rs.run.pk, slug))
+            if buckets is None:
+                row.extend(["—", "—"])
+            else:
+                row.append(_fmt_rate(buckets.pass_rate))
+                row.append(str(buckets.not_applicable))
+        rows.append(row)
+
+    # Headline comparison row
+    headline = ["**(all evals)**"]
+    for rs in all_stats:
+        headline.append(_fmt_rate(rs.buckets.pass_rate))
+        headline.append(str(rs.buckets.not_applicable))
+    rows.insert(0, headline)
+
+    lines = [
+        "## Cross-run comparison",
+        "",
+        "Pass rate = passed / (passed + failed). N/A and errors excluded from the denominator.",
+        "",
+        _md_table(col_headers, rows),
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def render_markdown(all_stats: list[RunStats], generated_at: datetime | None = None) -> str:
+    """Render a full Markdown report for one or more runs."""
+    when = (generated_at or datetime.now(timezone.utc)).strftime("%Y-%m-%d %H:%M:%S UTC")
+    lines = [
+        "# Eval report",
+        "",
+        f"Generated: {when}",
+        f"Runs included: {len(all_stats)}",
+        "",
+    ]
+    if not all_stats:
+        lines.append("_No eval runs matched._")
+        lines.append("")
+        return "\n".join(lines)
+
+    lines.append("## Summary")
+    lines.append("")
+    lines.append(
+        _md_table(
+            [
+                "pk",
+                "name",
+                "status",
+                "judges",
+                "passed",
+                "failed",
+                "n/a",
+                "errors",
+                "pass rate",
+            ],
+            [
+                [
+                    str(rs.run.pk),
+                    rs.run.name,
+                    rs.run.status,
+                    run_judges_label(rs.run),
+                    str(rs.buckets.passed),
+                    str(rs.buckets.failed),
+                    str(rs.buckets.not_applicable),
+                    str(rs.buckets.errors),
+                    _fmt_rate(rs.buckets.pass_rate),
+                ]
+                for rs in all_stats
+            ],
+        )
+    )
+    lines.append("")
+
+    comparison = _render_comparison(all_stats)
+    if comparison:
+        lines.append(comparison)
+
+    for rs in all_stats:
+        lines.append(_render_run_section(rs))
+
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def build_report(run_ids: list[str] | None = None) -> tuple[list[RunStats], str]:
+    """Select runs, aggregate, and render Markdown. Raises ValueError on bad ids."""
+    # Validate each --run id up front so typos fail loudly.
+    if run_ids:
+        for raw in run_ids:
+            uid = parse_uuid(raw)
+            if uid is not None:
+                if not EvalRun.objects.filter(uuid=uid).exists():
+                    raise ValueError(f"Unknown eval run UUID: {raw}")
+                continue
+            try:
+                pk = int(raw)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"Invalid --run value: {raw!r}") from exc
+            if not EvalRun.objects.filter(pk=pk).exists():
+                raise ValueError(f"Unknown eval run pk: {raw}")
+
+    runs = list(select_runs(run_ids))
+    stats = [build_run_stats(run) for run in runs]
+    return stats, render_markdown(stats)

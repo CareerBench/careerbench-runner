@@ -1,0 +1,201 @@
+"""Anthropic Messages API client (native structured outputs for structured)."""
+from __future__ import annotations
+
+import asyncio
+import logging
+from typing import Any, TypeVar
+
+from anthropic import AsyncAnthropic
+from django.conf import settings
+from pydantic import BaseModel
+
+from careerbench_runner.llm.errors import AnthropicError
+from careerbench_runner.llm.base import BaseLLMClient
+from careerbench_runner.llm.ratelimit import RateLimitGuard
+from careerbench_runner.llm.retry import log_persona_retry, persona_backoff_seconds
+
+logger = logging.getLogger(__name__)
+
+THINKING_MAX_TOKENS = 16_000
+
+T = TypeVar("T", bound=BaseModel)
+
+
+class AnthropicClient(BaseLLMClient):
+    """Client for Anthropic Messages API with adaptive thinking support."""
+
+    provider = "anthropic"
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        thinking_type: str | None = None,
+        thinking_effort: str | None = None,
+        timeout: float = 120.0,
+        max_retries: int | None = None,
+        rate_limits: RateLimitGuard | None = None,
+    ) -> None:
+        super().__init__(rate_limits)
+        self.api_key = api_key or settings.ANTHROPIC_API_KEY
+        self.base_url = (base_url or settings.ANTHROPIC_BASE_URL).rstrip("/")
+        self.thinking_type = thinking_type or getattr(
+            settings, "ANTHROPIC_THINKING_TYPE", "disabled"
+        )
+        self.thinking_effort = thinking_effort or getattr(
+            settings, "ANTHROPIC_THINKING_EFFORT", "high"
+        )
+        self.timeout = timeout
+        self.max_retries = (
+            max_retries if max_retries is not None else settings.PERSONA_MAX_RETRIES
+        )
+        if not self.api_key:
+            raise ValueError("ANTHROPIC_API_KEY is required")
+
+        self._client = AsyncAnthropic(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=self.timeout,
+            max_retries=0,
+        )
+
+    @property
+    def _thinking_enabled(self) -> bool:
+        return self.thinking_type in ("adaptive", "enabled")
+
+    def _thinking_kwargs(
+        self,
+        temperature: float,
+        max_tokens: int,
+    ) -> dict[str, Any]:
+        """Build Anthropic create() kwargs for thinking vs plain completion.
+
+        ``temperature`` is accepted for interface symmetry with the OpenAI client
+        but never forwarded: ``anthropic>=1.0`` removed the ``temperature``
+        parameter from ``messages.create()`` (Claude 4.6+ sampling is controlled
+        by ``thinking`` / ``output_config``), and passing it raises ``TypeError``.
+        """
+        kwargs: dict[str, Any] = {
+            "max_tokens": THINKING_MAX_TOKENS if self._thinking_enabled else max_tokens,
+        }
+        if self._thinking_enabled:
+            thinking: dict[str, Any] = {"type": self.thinking_type}
+            if self.thinking_type == "enabled":
+                thinking["budget_tokens"] = max(1024, max_tokens)
+            kwargs["thinking"] = thinking
+            if self.thinking_type == "adaptive":
+                kwargs["output_config"] = {"effort": self.thinking_effort}
+        return kwargs
+
+    async def aclose(self) -> None:
+        await self._client.close()
+
+    async def generate_completion(
+        self,
+        prompt: str,
+        model: str,
+        temperature: float = 0.7,
+        max_tokens: int = 500,
+    ) -> str:
+        """
+        Generate a completion via the Anthropic Messages API.
+
+        When thinking is enabled (adaptive or manual), temperature is omitted
+        (incompatible with thinking) and max_tokens is raised to accommodate
+        thinking + response tokens.
+
+        Args:
+            prompt: Full prompt text.
+            model: Anthropic model identifier (e.g. claude-sonnet-4-6).
+            temperature: Sampling temperature (ignored when thinking is active).
+            max_tokens: Max response tokens (used as-is without thinking,
+                        or as budget_tokens floor with manual thinking).
+
+        Returns:
+            Stripped response text content (thinking blocks are excluded).
+
+        Raises:
+            AnthropicError: On failure after retries, including a reply that is
+                still empty or cut off at ``max_tokens`` on the last attempt.
+        """
+        last_error: Exception | None = None
+        create_kwargs = self._thinking_kwargs(temperature, max_tokens)
+        max_attempts = max(1, self.max_retries)
+
+        for attempt in range(1, max_attempts + 1):
+            await self._before_attempt(model)
+            try:
+                response = await self._client.messages.create(
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    **create_kwargs,
+                )
+                text_parts = [
+                    block.text
+                    for block in response.content
+                    if getattr(block, "type", None) == "text"
+                    and getattr(block, "text", None)
+                ]
+                content = " ".join(text_parts).strip()
+                if response.stop_reason == "max_tokens":
+                    problem = "reply cut off at max_tokens"
+                elif not content:
+                    problem = "empty response"
+                else:
+                    return content
+                if attempt < max_attempts:
+                    delay = persona_backoff_seconds(attempt)
+                    log_persona_retry(
+                        "generate_completion",
+                        attempt,
+                        max_attempts,
+                        delay,
+                        AnthropicError(problem),
+                    )
+                    await asyncio.sleep(delay)
+                    continue
+                raise AnthropicError(f"{problem} after retries")
+            except AnthropicError:
+                raise
+            except Exception as e:
+                last_error = AnthropicError(str(e))
+                if attempt >= max_attempts:
+                    break
+                await self._backoff("generate_completion", model, attempt, max_attempts, e)
+
+        raise last_error or AnthropicError("Failed after retries")
+
+    async def generate_structured(
+        self,
+        prompt: str,
+        model: str,
+        response_model: type[T],
+        temperature: float = 0.1,
+        max_tokens: int = 2000,
+    ) -> T:
+        """Generate structured output via the Messages API's JSON schema output format.
+
+        Not a forced tool call: newer models (Claude Opus 5.5) reject ``tool_choice``
+        ``tool`` and ``any``. ``temperature`` is ignored (see ``_thinking_kwargs``).
+        """
+        last_error: Exception | None = None
+        create_kwargs = self._thinking_kwargs(temperature, max_tokens)
+        max_attempts = max(1, self.max_retries)
+        for attempt in range(1, max_attempts + 1):
+            await self._before_attempt(model)
+            try:
+                response = await self._client.messages.parse(
+                    model=model,
+                    messages=[{"role": "user", "content": prompt}],
+                    output_format=response_model,
+                    **create_kwargs,
+                )
+                if response.parsed_output is None:
+                    raise AnthropicError("no structured output in the reply")
+                return response.parsed_output
+            except Exception as e:
+                last_error = AnthropicError(str(e))
+                if attempt >= max_attempts:
+                    break
+                await self._backoff("generate_structured", model, attempt, max_attempts, e)
+        raise last_error or AnthropicError("Structured generation failed after retries")

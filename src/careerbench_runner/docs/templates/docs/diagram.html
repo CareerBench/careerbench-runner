@@ -1,0 +1,11 @@
+{% extends "docs/base.html" %}
+{% block title %}{{ name }} · diagram · {{ project_name }} docs{% endblock %}
+{% block layout_class %}wide{% endblock %}
+{% block content %}
+<article class="page page-wide">
+  <div class="crumbs">Diagram</div>
+  <h1>{{ name }}</h1>
+  <p class="hint">Rendered in your browser from <code>docs/diagrams/{{ name }}.excalidraw</code>; scroll to pan, pinch or ctrl+wheel to zoom. Edit the file with Excalidraw and reload.</p>
+  <figure class="diagram diagram-full"><div class="excalidraw" data-scene="{% url 'docs:diagram_file' name %}" data-name="{{ name }}"></div></figure>
+</article>
+{% endblock %}

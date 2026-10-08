@@ -1,0 +1,196 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <style>
+    .actions-row { margin: 8px 0 12px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .transcript-meta {
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border: 1px solid var(--border-color, #ccc);
+      border-radius: 6px;
+      background: var(--darkened-bg, #f8f8f8);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .transcript-meta code { font-size: 11px; }
+
+    .persona-panel {
+      margin: 0 0 10px;
+      border: 1px solid var(--border-color, #ccc);
+      border-radius: 6px;
+      background: var(--body-bg, #fff);
+      color: var(--body-fg, #333);
+    }
+    .persona-panel > summary {
+      cursor: pointer;
+      padding: 6px 10px;
+      font-weight: 600;
+      font-size: 13px;
+      list-style: none;
+    }
+    .persona-panel > summary::-webkit-details-marker { display: none; }
+    .persona-panel > summary::before {
+      content: "▸ ";
+      color: var(--body-quiet-color, #666);
+    }
+    .persona-panel[open] > summary::before { content: "▾ "; }
+    .persona-panel .persona-body {
+      padding: 0 10px 10px;
+      border-top: 1px solid var(--hairline-color, #eee);
+    }
+    .persona-panel .persona-meta {
+      color: var(--body-quiet-color, #666);
+      font-size: 12px;
+      margin: 8px 0 6px;
+    }
+    .persona-panel pre {
+      margin: 0;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--font-family-primary, inherit);
+      font-size: 12px;
+      line-height: 1.4;
+      color: var(--body-fg, #333);
+      max-height: 220px;
+      overflow: auto;
+      padding: 8px;
+      border-radius: 4px;
+      background: var(--darkened-bg, #f3f4f6);
+      border: 1px solid var(--border-color, #ccc);
+    }
+
+    .chat-thread {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-width: 680px;
+      margin: 0;
+      padding: 8px;
+      border: 1px solid var(--border-color, #444);
+      border-radius: 8px;
+      background: var(--darkened-bg, #222);
+    }
+    .msg {
+      display: flex;
+      width: 100%;
+      box-sizing: border-box;
+    }
+    .msg.learner { justify-content: flex-end; }
+    .msg.advisor { justify-content: flex-start; }
+    .msg-inner {
+      display: flex;
+      flex-direction: column;
+      max-width: 78%;
+      min-width: 0;
+    }
+    .msg.learner .msg-inner { align-items: flex-end; }
+    .msg.advisor .msg-inner { align-items: flex-start; }
+    .msg .role {
+      font-size: 10px;
+      line-height: 1.1;
+      margin: 0 4px 2px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--body-quiet-color, #888);
+      opacity: 0.85;
+    }
+    .msg .bubble {
+      /* max-content shrink-wraps short lines; max-width wraps long ones */
+      width: max-content;
+      max-width: 100%;
+      margin: 0;
+      padding: 4px 8px;
+      border-radius: 12px;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.35;
+      font-size: 13px;
+      text-align: left;
+      color: var(--body-fg, #eee);
+      background: var(--body-bg, #333);
+      border: 1px solid var(--border-color, #555);
+      box-sizing: border-box;
+    }
+    .msg.learner .bubble {
+      background: var(--selected-bg, #1a3a5c);
+      border-bottom-right-radius: 3px;
+    }
+    .msg.advisor .bubble {
+      border-bottom-left-radius: 3px;
+    }
+    .msg.is_error .bubble {
+      background: #5c2a2a;
+      border-color: #c45c5c;
+      color: #f5d0d0;
+    }
+    .msg.is_error .role {
+      color: #e08080;
+      opacity: 1;
+    }
+  </style>
+{% endblock %}
+
+{% block breadcrumbs %}
+<div class="breadcrumbs">
+  <a href="{% url 'admin:index' %}">{% trans 'Home' %}</a>
+  &rsaquo; <a href="{% url 'admin:app_list' app_label=opts.app_label %}">{{ opts.app_config.verbose_name }}</a>
+  &rsaquo; <a href="{{ changelist_url }}">{{ opts.verbose_name_plural|capfirst }}</a>
+  &rsaquo; Transcript
+</div>
+{% endblock %}
+
+{% block content %}
+<div id="content-main">
+  <div class="actions-row">
+    <a class="button" href="{{ browse_url }}">Conversation browser</a>
+    <a class="button" href="{{ change_url }}">Transcript admin</a>
+    <a class="button" href="{% url 'admin:content_persona_change' chat.persona_id %}">Edit persona</a>
+    <a class="button" href="{{ changelist_url }}">All transcripts</a>
+  </div>
+
+  <div class="transcript-meta">
+    <strong>{{ chat.persona.slug|default:chat.persona_id }}</strong>
+    · {{ chat.status }}
+    · {{ chat.message_count }} messages
+    · cost {{ chat.total_cost }}
+    <div style="margin-top:4px;">
+      Transcript <code>{{ chat.uuid }}</code><br>
+      Job <code>{{ chat.parent_job.uuid }}</code> — {{ chat.parent_job.name }}<br>
+      Persona <code>{{ chat.persona.uuid }}</code>
+      {% if chat.persona.geography %} · {{ chat.persona.geography }}{% endif %}<br>
+      {% for key, value in chat.session_ref.items %}{{ key }} <code>{{ value }}</code>{% if not forloop.last %} · {% endif %}{% endfor %}
+      {% if chat.completion_reason %} · {{ chat.completion_reason }}{% endif %}
+    </div>
+  </div>
+
+  <details class="persona-panel">
+    <summary>Persona — {{ chat.persona.slug|default:chat.persona_id }}</summary>
+    <div class="persona-body">
+      <div class="persona-meta">
+        <code>{{ chat.persona.uuid }}</code>
+        {% if chat.persona.geography %} · {{ chat.persona.geography }}{% endif %}
+        
+      </div>
+      <pre>{{ chat.persona.user_persona }}</pre>
+    </div>
+  </details>
+
+  {% if messages %}
+    <div class="chat-thread">
+      {% for msg in messages %}
+        <div class="msg {{ msg.type }}{% if msg.is_error %} is_error{% endif %}">
+          <div class="msg-inner">
+            <span class="role">{% if msg.type == "learner" %}learner{% else %}advisor{% endif %} · {{ msg.sequence_number }}{% if msg.is_error %} · error · retried{% endif %}</span>
+            <div class="bubble">{{ msg.text_content }}</div>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>No messages stored for this chat.</p>
+  {% endif %}
+</div>
+{% endblock %}

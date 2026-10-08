@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "careerbench-runner"
+version = "4.0.0"
+description = "CareerBench Runner: runs the CareerBench bench against an AI career-coaching advisor and scores every conversation with an LLM judge panel."
+readme = "README.md"
+requires-python = ">=3.14"
+license = { text = "TBD" }
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = { file = ["requirements.txt"] }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+careerbench_runner = ["**/templates/**/*", "**/static/**/*", "**/fixtures/*.json"]

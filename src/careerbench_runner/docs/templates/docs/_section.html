@@ -1,0 +1,8 @@
+<div class="section{% if section.internal %} internal{% endif %}">
+  <div class="section-title">{{ section.title }}</div>
+  <ul>
+    {% for page in section.pages %}
+      <li><a href="{{ page.url }}" {% if page.slug == current %}class="active"{% endif %}>{{ page.title }}</a></li>
+    {% endfor %}
+  </ul>
+</div>

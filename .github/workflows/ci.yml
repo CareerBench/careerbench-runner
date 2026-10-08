@@ -1,0 +1,45 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Django checks and test suite (Postgres, Redis)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: careerbench
+          POSTGRES_USER: careerbench
+          POSTGRES_PASSWORD: careerbench
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U careerbench" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+    env:
+      DJANGO_SECRET_KEY: ci
+      DJANGO_SETTINGS_MODULE: careerbench_runner.settings.development
+      POSTGRES_HOST: 127.0.0.1
+      REDIS_URL: redis://127.0.0.1:6379/0
+      ANTHROPIC_API_KEY: test
+      OPENAI_API_KEY: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: pip
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Django system checks
+        run: python manage.py check
+      - name: Migrations are committed (makemigrations --check)
+        run: python manage.py makemigrations --check --dry-run
+      - name: Test suite
+        run: python manage.py test src --noinput

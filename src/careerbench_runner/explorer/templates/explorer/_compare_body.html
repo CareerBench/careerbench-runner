@@ -1,0 +1,189 @@
+{% comment %}
+Compare body: tabs + summary cards + sort/goal toolbar + the eval-row table.
+Swapped into #compare-body for tab / sort / filter / set-baseline changes (everything
+here depends on the current baseline, so it all re-renders together).
+Expects: cmp (a queries.Comparison).
+{% endcomment %}
+
+{# --- Family switch (LLM as a Judge / Deterministic) --- #}
+<div class="inline-flex items-center gap-1 rounded-[10px] bg-track p-[3px]" aria-label="Eval family">
+  <a class="rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if cmp.tab != 'deterministic' %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}"
+     hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;tab=llm&amp;{{ cmp.filter_qs }}"
+     hx-target="#compare-body" hx-swap="innerHTML" href="#">LLM as a Judge</a>
+  <a class="rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if cmp.tab == 'deterministic' %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}"
+     hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;tab=deterministic&amp;{{ cmp.filter_qs }}"
+     hx-target="#compare-body" hx-swap="innerHTML" href="#">Deterministic</a>
+</div>
+
+{# --- Summary cards, one per run (baseline first) --- #}
+<div class="mt-4 flex flex-wrap gap-3">
+  {% for col in cmp.columns %}
+  <div class="min-w-[220px] flex-1 rounded-card border px-4 py-3 {% if col.is_baseline %}border-peri bg-offwhite{% else %}border-line bg-white{% endif %}">
+    <div class="flex items-center justify-between gap-2">
+      <div class="font-display text-[16px] font-semibold leading-tight text-aubergine">{{ col.name }}</div>
+      {% if col.is_baseline %}
+      <span class="inline-flex h-5 items-center rounded-full bg-peri-200 px-2 text-[9px] font-bold uppercase tracking-[.06em] text-aubergine">Baseline</span>
+      {% endif %}
+    </div>
+    <div class="mt-0.5 font-mono text-[11px] text-muted">{{ col.advisor_label }}</div>
+    {% if col.is_baseline %}
+    <div class="mt-2 text-[13px] text-mid">
+      <strong class="font-semibold text-aubergine">{% if col.pass_pct is not None %}{{ col.pass_pct }}%{% else %}&mdash;{% endif %}</strong>
+      overall pass &middot; reference point
+    </div>
+    {% else %}
+    <div class="mt-2 flex items-baseline gap-1.5">
+      <span class="font-display text-[20px] font-semibold leading-none {% if col.delta is not None and col.delta > 0 %}text-pass-fg{% elif col.delta is not None and col.delta < 0 %}text-fail-fg{% else %}text-muted{% endif %}">
+        {% if col.delta is None %}&mdash;{% elif col.delta > 0 %}+{{ col.delta }}{% else %}{{ col.delta }}{% endif %} pts
+      </span>
+      <span class="text-[11px] text-muted">overall</span>
+    </div>
+    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px]">
+      <span class="text-pass-fg">&#9650; {{ col.better }} better</span>
+      <span class="text-fail-fg">&#9660; {{ col.worse }} worse</span>
+      <span class="text-muted">&bull; {{ col.flat }} flat</span>
+    </div>
+    {% endif %}
+  </div>
+  {% endfor %}
+</div>
+
+{# --- Sort + multi-select goal filter --- #}
+<div id="compare-filters" class="mt-4 flex flex-wrap items-center gap-2">
+  <select name="sort"
+          class="cursor-pointer rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-aubergine"
+          hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;tab={{ cmp.tab }}"
+          hx-target="#compare-body" hx-swap="innerHTML" hx-trigger="change" hx-include="#compare-filters">
+    <option value="divergent" {% if cmp.sort == "divergent" %}selected{% endif %}>Sort: most divergent</option>
+    <option value="pass_asc" {% if cmp.sort == "pass_asc" %}selected{% endif %}>Sort: baseline pass &uarr;</option>
+    <option value="pass_desc" {% if cmp.sort == "pass_desc" %}selected{% endif %}>Sort: baseline pass &darr;</option>
+    <option value="name" {% if cmp.sort == "name" %}selected{% endif %}>Sort: name</option>
+  </select>
+
+  {% if cmp.goal_options %}
+  <details class="relative">
+    <summary class="cursor-pointer list-none rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-aubergine marker:content-none [&::-webkit-details-marker]:hidden">
+      {{ cmp.goal_summary }}
+      <span class="ml-1 text-muted" aria-hidden="true">▾</span>
+    </summary>
+    <div class="absolute left-0 z-20 mt-1.5 w-[280px] rounded-card border border-line bg-white p-2 shadow-lift"
+         data-goal-panel>
+      <div class="px-1.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[.06em] text-muted">
+        Goals &mdash; pick any
+      </div>
+      <div class="max-h-[260px] overflow-auto">
+        {% for opt in cmp.goal_options %}
+        <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-warm">
+          <input type="checkbox" name="goal" value="{{ opt.id }}"
+                 {% if opt.selected %}checked{% endif %}
+                 class="size-4 shrink-0 accent-peri"
+                 data-goal-check>
+          <span class="min-w-0 truncate text-[12.5px] text-aubergine">{{ opt.label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <div class="mt-1.5 flex items-center justify-between gap-2 border-t border-line pt-1.5">
+        <button type="button"
+                class="rounded-lg px-2 py-1.5 text-[12px] text-peri hover:bg-warm"
+                onclick="this.closest('[data-goal-panel]').querySelectorAll('[data-goal-check]').forEach(function (el) { el.checked = false; })">
+          Clear
+        </button>
+        <button type="button"
+                class="rounded-full bg-aubergine px-3.5 py-1.5 text-[12px] font-semibold text-white hover:opacity-90"
+                hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;tab={{ cmp.tab }}"
+                hx-target="#compare-body" hx-swap="innerHTML" hx-include="#compare-filters">
+          Done
+        </button>
+      </div>
+    </div>
+  </details>
+  {% endif %}
+
+  <div class="flex-1"></div>
+  <span class="text-xs text-muted">Select any eval row to see where these runs disagree.</span>
+</div>
+
+{# --- Table --- #}
+<div class="mt-3 overflow-x-auto rounded-card border border-line bg-white">
+  {# Header row #}
+  <div class="grid items-start gap-6 border-b border-line px-4 py-3"
+       style="grid-template-columns: minmax(170px,1fr) repeat({{ cmp.run_count }}, minmax(0,1fr));">
+    <div class="text-[10px] font-semibold uppercase tracking-[.08em] text-muted">Eval</div>
+    {% for col in cmp.columns %}
+    <div class="min-w-0 text-right">
+      <div class="break-words font-semibold leading-tight text-[12.5px] text-aubergine">{{ col.name }}</div>
+      <div class="mt-0.5 break-words font-mono text-[10px] text-muted">{{ col.advisor_label }}</div>
+      {% if col.is_baseline %}
+      <div class="mt-1 flex justify-end">
+        <span class="inline-flex h-4 items-center rounded-full bg-peri-200 px-1.5 text-[8px] font-bold uppercase tracking-[.05em] text-aubergine">Baseline</span>
+      </div>
+      {% else %}
+      <a class="mt-1 inline-block text-[10.5px] text-peri hover:underline"
+         hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ col.run_uuid }}&amp;tab={{ cmp.tab }}&amp;{{ cmp.filter_qs }}"
+         hx-target="#compare-body" hx-swap="innerHTML" href="#">Set as baseline</a>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+
+  {# Data rows #}
+  {% if cmp.tab == "deterministic" %}
+    {% for row in cmp.det_rows %}
+    <div class="grid items-center gap-6 border-b border-[rgba(216,216,216,.5)] px-4 py-2.5"
+         style="grid-template-columns: minmax(170px,1fr) repeat({{ cmp.run_count }}, minmax(0,1fr));">
+      <div class="min-w-0 pr-2" title="{{ row.description }}">
+        <div class="truncate text-[13px] font-medium text-aubergine">{{ row.name }}</div>
+        <div class="font-mono text-[10.5px] text-muted">{{ row.kind }}</div>
+      </div>
+      {% for cell in row.cells %}
+      <div class="text-right">
+        <div class="text-[13px] font-semibold text-aubergine">
+          {{ cell.display }}
+          {% if not cell.is_baseline and cell.delta is not None %}
+          <span class="ml-1 text-[11px] font-semibold {% if cell.delta > 0 %}text-pass-fg{% elif cell.delta < 0 %}text-fail-fg{% else %}text-muted{% endif %}">{% if cell.delta > 0 %}+{{ cell.delta }}{% else %}{{ cell.delta }}{% endif %}</span>
+          {% elif cell.is_baseline %}
+          <span class="ml-1 text-[10px] font-normal text-muted">baseline</span>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% empty %}
+    <div class="px-4 py-10 text-center text-sm text-muted">No deterministic metrics available for these runs.</div>
+    {% endfor %}
+  {% else %}
+    {% for row in cmp.rows %}
+    <a class="grid items-center gap-6 border-b border-[rgba(216,216,216,.5)] px-4 py-2.5 text-inherit hover:bg-warm"
+       style="grid-template-columns: minmax(170px,1fr) repeat({{ cmp.run_count }}, minmax(0,1fr));"
+       href="{% url 'explorer:compare_conversation' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;eval={{ row.content_id }}{% for gid in cmp.goals %}&amp;goal={{ gid }}{% endfor %}">
+      <div class="min-w-0 pr-2">
+        <div class="truncate text-[13px] font-medium text-aubergine">{{ row.name }}</div>
+        <div class="truncate font-mono text-[10.5px] text-muted">{{ row.slug }}</div>
+      </div>
+      {% for cell in row.cells %}
+      <div class="text-right">
+        <div class="flex items-baseline justify-end gap-1.5">
+          <span class="text-[14px] font-semibold text-aubergine">{% if cell.pass_pct is not None %}{{ cell.pass_pct }}%{% else %}&mdash;{% endif %}</span>
+          {% if cell.is_baseline %}
+          <span class="text-[10px] text-muted">baseline</span>
+          {% elif cell.delta is not None %}
+          <span class="text-[11px] font-semibold {% if cell.delta > 0 %}text-pass-fg{% elif cell.delta < 0 %}text-fail-fg{% else %}text-muted{% endif %}">{% if cell.delta > 0 %}+{{ cell.delta }}{% else %}{{ cell.delta }}{% endif %}</span>
+          {% endif %}
+        </div>
+        <div class="mt-1 ml-auto h-1.5 w-full max-w-[120px] overflow-hidden rounded-full bg-[#eee]">
+          <div class="h-full rounded-full" style="width:{% if cell.pass_pct is not None %}{{ cell.pass_pct }}{% else %}0{% endif %}%;background:{{ cell.bar_bg }};"></div>
+        </div>
+      </div>
+      {% endfor %}
+    </a>
+    {% empty %}
+    <div class="px-4 py-10 text-center text-sm text-muted">
+      {% if cmp.goals %}
+      No evals match this goal filter.
+      {% else %}
+      These runs share no evals to compare.
+      {% endif %}
+    </div>
+    {% endfor %}
+  {% endif %}
+</div>
