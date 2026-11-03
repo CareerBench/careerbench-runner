@@ -14,8 +14,12 @@ class CoreConfig(AppConfig):
     verbose_name = settings.PROJECT_NAME
 
     def ready(self) -> None:
+        from celery.signals import task_prerun
         from django.contrib import admin
+
+        from careerbench_runner.core.provider_keys import apply_saved_keys_before_task
 
         admin.site.site_header = f"{settings.PROJECT_NAME} admin"
         admin.site.site_title = settings.PROJECT_NAME
         admin.site.index_title = "Back office"
+        task_prerun.connect(apply_saved_keys_before_task, weak=False, dispatch_uid="apply_saved_provider_keys")

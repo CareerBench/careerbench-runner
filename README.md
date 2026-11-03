@@ -51,17 +51,14 @@ Start with [What CareerBench Runner is](./docs/index.md),
 
 ```bash
 git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
-cp .env.example .env            # one key is enough: ANTHROPIC_API_KEY, or OPENROUTER_API_KEY with PERSONA_LLM_PROVIDER=openrouter (see below)
 just build && just up -d
-just migrate
-just admin <email> <password>   # superuser (the email is the login) for the Explorer, the docs and /admin/
-just load-content               # personas, goals and evals from the bench checkout
-just apikey-create dev          # optional, for Swagger and scripts; prints an `export RUNNER_API_KEY='...'` line
 ```
 
-Then open http://127.0.0.1:1080/targets/new/, log in, create a target and start a job from
-**New job**. [Your first job](./docs/operations/first-job.md) walks through it, and through the
-same steps with Swagger or curl.
+Then open http://127.0.0.1:1080/ and create your admin account. On **Settings**, add a
+provider key and click **Load content**; then create a target and start a job from **New job**.
+[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
+with Swagger or curl. Keys can also go in `.env` (copy `.env.example`), and `just admin`,
+`just load-content` and `just apikey-create` still do the same from a terminal.
 
 [`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) holds two
 personas and two goals, enough to run jobs; it has no evals yet, so eval runs need content

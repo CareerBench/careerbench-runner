@@ -64,14 +64,14 @@ locally, the container environment in a deployment).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENAI_API_KEY` | *(empty)* | OpenAI API key (only for an optional additional openai judge) |
+| `OPENAI_API_KEY` | *(empty)* | OpenAI API key (only for an optional additional openai judge); one saved on the Explorer's Settings page takes precedence |
 | `OPENAI_BASE_URL` | `https://api.openai.com` | OpenAI base URL |
-| `ANTHROPIC_API_KEY` | *(empty)* | Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK) |
+| `ANTHROPIC_API_KEY` | *(empty)* | Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK); one saved on the Explorer's Settings page takes precedence |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic base URL |
 | `ANTHROPIC_THINKING_TYPE` | `adaptive` | Anthropic thinking mode; with adaptive or enabled, ANTHROPIC_THINKING_EFFORT is also the default persona effort (none otherwise) |
 | `ANTHROPIC_THINKING_EFFORT` | `high` | Anthropic thinking effort; also the default persona effort (a job's persona_llm.effort takes precedence) |
 | `ANTHROPIC_ADVISOR_MAX_RETRIES` | `3` | Attempts per anthropic advisor reply on 429, 5xx and timeouts |
-| `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM) |
+| `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly |
 | `OPENROUTER_MAX_RETRIES` | `3` | Attempts per openrouter advisor reply on 429, 5xx and timeouts |
 | `PROVIDER_SHARED_COOLDOWN` | `1` | After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py) |
@@ -93,6 +93,7 @@ locally, the container environment in a deployment).
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `CONTENT_PATH` | `/eval-persona-goal-content` | Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here) |
 | `GOAL_REFS_PATH` | *(empty)* | YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs |
 
 ## Eval / LLM-as-judge

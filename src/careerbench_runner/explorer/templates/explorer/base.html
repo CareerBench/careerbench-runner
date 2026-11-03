@@ -65,6 +65,7 @@
       <a href="{% url 'explorer:runs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Runs</a>
       <a href="{% url 'explorer:jobs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Jobs</a>
       <a href="{% url 'explorer:targets_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Targets</a>
+      {% if user.is_superuser %}<a href="{% url 'explorer:settings' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Settings</a>{% endif %}
     </nav>
     <div class="flex-1"></div>
     <a href="{% url 'explorer:job_new' %}" class="mr-3 inline-flex items-center rounded-full bg-aubergine px-3.5 py-1.5 text-[12.5px] font-semibold text-white no-underline hover:opacity-90">New job</a>

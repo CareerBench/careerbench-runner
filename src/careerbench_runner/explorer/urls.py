@@ -4,12 +4,14 @@ from __future__ import annotations
 from django.urls import path
 from django.views.generic import RedirectView
 
-from careerbench_runner.explorer import views
+from careerbench_runner.explorer import setup_views, views
 
 app_name = "explorer"
 
 urlpatterns = [
     path("", RedirectView.as_view(pattern_name="explorer:jobs_list"), name="home"),
+    path("setup/", setup_views.setup, name="setup"),
+    path("settings/", setup_views.settings_page, name="settings"),
     path("runs/", views.runs_list, name="runs_list"),
     path("jobs/", views.jobs_list, name="jobs_list"),
     path("jobs/new/", views.job_new, name="job_new"),

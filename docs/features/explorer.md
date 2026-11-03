@@ -8,12 +8,12 @@ from the `SyntheticJob` / `EvalRun` / `Transcript` / `EvalResult` schema; there
 are no Explorer-specific models.
 
 - **URL:** http://127.0.0.1:1080/
-- **Auth:** staff-only. Log in via `/admin/` first (create a superuser with `just admin <email> <password>`;
-  `just load-content`). The pages that change things use the staff login and Django's CSRF
-  protection; they need no API key.
+- **Auth:** staff-only. A fresh install sends you to `/setup/` to create the first admin
+  account; after that, log in at `/admin/`. The pages that change things use the staff login
+  and Django's CSRF protection; they need no API key. Settings needs an admin (superuser).
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py`, the view-model logic in
-  `queries.py`, the New target and New job forms in `forms.py`, and the New target page's
-  model suggestions in `model_suggestions.py`.
+  `queries.py`, the forms in `forms.py`, setup and Settings in `setup_views.py`, and the New
+  target page's model suggestions in `model_suggestions.py`.
 
 ## Starting work
 
@@ -23,8 +23,10 @@ their checks and error messages are the API's, shown on the page.
 
 | Page | Route | Does |
 |------|-------|------|
+| Setup | `/setup/` | Only until the first admin exists: email, password, and you are signed in |
+| Settings | `/settings/` | Provider API keys (a saved key takes precedence over `.env` and reaches the workers on their next task; only its last four characters are ever shown), Load content from the bench checkout at `CONTENT_PATH` with the loader's counts, and runner API keys for Swagger and scripts (create, shown once; revoke) |
 | Targets | `/targets/` | Every target with its interface, model, status and creation date; "Start a job" on ready ones |
-| New target | `/targets/new/` | Name and interface, then the interface's fields: model, effort, `max_tokens` and prompt for `anthropic`; model, temperature, `max_tokens` and prompt for `openrouter`; a URL and JSON options for any other interface. The model field suggests ids from the provider's model list as you type (Anthropic's needs `ANTHROPIC_API_KEY`; lists are cached for ten minutes, and if one can't be fetched the field is a plain text box with a note saying why). Any id can still be typed, and Anthropic and OpenRouter targets have their model checked before they are saved; creating a target costs nothing |
+| New target | `/targets/new/` | Name and interface, then the interface's fields: model, effort, `max_tokens` and prompt for `anthropic`; model, temperature, `max_tokens` and prompt for `openrouter`; a URL and JSON options for any other interface. The model field suggests ids from the provider's model list as you type (Anthropic's needs an Anthropic key; lists are cached for ten minutes, and if one can't be fetched the field is a plain text box with a note saying why). Any id can still be typed, and Anthropic and OpenRouter targets have their model checked before they are saved; creating a target costs nothing |
 | New job | `/jobs/new/` | Name, a ready target, persona and goal checkboxes, multiplier, and Auto-evaluate (off by default, because it starts paid judging). Ticking Auto-evaluate shows the published evals to pick from; at least one is required, and only those are scored. Every list has Select all and Clear. A live line counts the conversations and judged pairs |
 | Review and start | `/jobs/new/` (second step) | Nothing runs until you confirm here. The box names who will bill you: the advisor (its interface, model and effort, or "no advisor cost" for `echo`), the persona model, the judges when Auto-evaluate is on, the conversation count and message cap, and that retries are billed too. There is no dollar estimate, because token use per conversation isn't known up front |
 | Resume | `/jobs/<uuid>/resume/` | From "Resume failed conversations" on a job page: the same cost review for the conversations that will run again, then `JobResumeService` |

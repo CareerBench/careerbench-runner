@@ -1,0 +1,26 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}Set up &middot; {{ project_name }}{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-[520px] px-[30px] pb-[60px] pt-[34px]">
+  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">Create your admin account</h1>
+  <p class="mt-2 text-[14.5px] leading-normal text-mid">
+    This runner has no admin yet. The account you create here signs in to the Explorer, the docs
+    and /admin/. This page disappears once the account exists.
+  </p>
+
+  <form method="post" class="cb-form mt-6 rounded-card bg-white p-[22px_24px] shadow-card" novalidate>
+    {% csrf_token %}
+    {% include "explorer/_form_errors.html" %}
+    <div class="grid gap-5">
+      {% include "explorer/_form_field.html" with field=form.email %}
+      {% include "explorer/_form_field.html" with field=form.password %}
+      {% include "explorer/_form_field.html" with field=form.password_again %}
+    </div>
+    <div class="mt-6">
+      <button type="submit" class="inline-flex items-center rounded-full bg-aubergine px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Create account</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

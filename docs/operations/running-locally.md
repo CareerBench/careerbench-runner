@@ -12,7 +12,7 @@
 
 ```
 CareerBench/
-├── .env                          your copy of .env.example: provider keys, database, judges. Never committed.
+├── .env                          optional copy of .env.example: provider keys, database, judges. Never committed.
 ├── justfile                      the day-to-day commands
 ├── docker-compose.yml            the stack: db, redis, api (port 1080), worker, worker-eval, beat
 ├── docker-compose.override.yml   development mounts and ports (Postgres on 5433, Redis on 6381); all ports on 127.0.0.1
@@ -29,7 +29,7 @@ What the containers see:
 | On your machine | In the containers | Why |
 |---|---|---|
 | `src/` | `/src/app/src` | Code changes need no rebuild. Only `api` reloads by itself; the workers and beat keep the old code until `docker compose restart worker worker-eval beat` |
-| `../eval-persona-goal-content/` | `/eval-persona-goal-content` (read-only) | The bench, a sibling checkout; `just load-content` reads it |
+| `../eval-persona-goal-content/` | `/eval-persona-goal-content` (read-only) | The bench, a sibling checkout; Load content on the Settings page (or `just load-content`) reads it |
 | `docs/` | `/src/app/docs` (read-only) | Served at `/docs/` as you edit |
 | `reports/` | `/src/app/reports` | Where `just eval-report` writes |
 
@@ -37,18 +37,26 @@ What the containers see:
 
 ```bash
 git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
-cp .env.example .env               # then set the provider keys
 just build
-just up -d                         # -d: in the background; `just logs` follows the output
-just migrate
-just admin <email> <password>      # staff login for the Explorer, the docs and /admin/
-just load-content                  # personas, goals, evals from the bench checkout
-just apikey-create dev             # optional: only Swagger and scripts need a key
+just up -d                         # -d: in the background; the api applies migrations as it starts
 ```
+
+Then open http://127.0.0.1:1080/. A fresh install asks you to create the admin account
+(the email is the login for the Explorer, the docs and /admin/). On **Settings**:
+
+1. Paste a provider key: Anthropic covers the persona, the judges and `anthropic` targets.
+   A saved key takes precedence over `.env` and reaches the workers without a restart.
+   Saved keys are stored in Postgres and never shown again, only their last four characters.
+2. Click **Load content** to load the personas, goals and evals from the bench checkout.
+3. Optionally create a runner API key; only Swagger and scripts need one.
+
+Everything there also works from a terminal: keys in `.env` (copy `.env.example`), then
+`just admin <email> <password>`, `just load-content` and `just apikey-create <name>`.
 
 | Surface | URL |
 |---|---|
 | Eval Explorer | http://127.0.0.1:1080/ (staff login) |
+| Settings (keys, content, runner API keys) | http://127.0.0.1:1080/settings/ (admin login) |
 | Targets and New target | http://127.0.0.1:1080/targets/ |
 | New job | http://127.0.0.1:1080/jobs/new/ |
 | API and Swagger | http://127.0.0.1:1080/api/docs |
@@ -56,7 +64,7 @@ just apikey-create dev             # optional: only Swagger and scripts need a k
 | Admin | http://127.0.0.1:1080/admin/ |
 
 The host port is 1080 (`CAREERBENCH_PORT` changes it); the container listens on
-8090. `apikey-create` prints the key once, plus an `export RUNNER_API_KEY='...'` line
+8090. A new runner API key is shown once, plus an `export RUNNER_API_KEY='...'` line
 to paste into the terminal you run curl from; save the key if you want it later.
 [Your first job](first-job.md) goes from here to a finished job.
 
@@ -80,7 +88,7 @@ to paste into the terminal you run curl from; save the key if you want it later.
 
 | What changed | What to do |
 |---|---|
-| Bench content (personas, goals, evals) | Commit it in the content repo, then `just load-content`, when no job has queued or running conversations ([Editing content](../concepts/evals-and-content.md#editing-content)) |
+| Bench content (personas, goals, evals) | Commit it in the content repo, then Load content on Settings (or `just load-content`), when no job has queued or running conversations ([Editing content](../concepts/evals-and-content.md#editing-content)) |
 | `.env` | `just up -d`: compose recreates the containers whose environment changed. `docker compose restart` does **not** re-read `.env` |
 | Code under `src/` | `api` reloads by itself; `docker compose restart worker worker-eval beat` for the rest. Conversations already running finish on the old code |
 | A model, prompt or effort for the advisor | Create a new target (Explorer, New target). Targets can't be edited, so earlier runs keep saying what they scored |
@@ -175,7 +183,7 @@ can read it.
 | Provider 429s | Normal in bursts, shared across workers; sustained ones are a sizing problem ([Upstream rate limits](rate-limits.md)) |
 | Batch-mode eval run never ends | `beat` running? `just logs beat`; the run's `batches` in `GET /api/retrieve-eval-run` show the provider's status |
 | Postgres from your machine | `127.0.0.1:5433`, user and database `careerbench` |
-| 401 or "Could not check the model" when creating a target | The interface's key is missing or wrong in `.env` (`ANTHROPIC_API_KEY` for `anthropic`, `OPENROUTER_API_KEY` for `openrouter`), or `.env` changed without `just up -d`. For `openrouter`, `OPENROUTER_BASE_URL` must be OpenRouter, not Anthropic: use an `anthropic` target for Claude directly |
+| 401 or "Could not check the model" when creating a target | The interface's key is missing or wrong (Settings shows each key's last four characters and whether it comes from the page or `.env`), or `.env` changed without `just up -d`. For `openrouter`, `OPENROUTER_BASE_URL` must be OpenRouter, not Anthropic: use an `anthropic` target for Claude directly |
 | "does not serve a model called" | The model id is in the other provider's form: Anthropic takes `claude-sonnet-4-6`, OpenRouter `anthropic/claude-sonnet-4.6` |
 | `rev-parse` errors from `load-content` | The item's folder is not committed in the content repo; `git add` it and commit ([Editing content](../concepts/evals-and-content.md#editing-content)) |
 | `{"detail": "Unauthorized"}` from curl | `RUNNER_API_KEY` is empty in this terminal (`echo $RUNNER_API_KEY`; `export` lasts one window), or the key was revoked in the admin |

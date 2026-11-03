@@ -4,8 +4,10 @@
 x-app: &app
   build:
     context: .
+  # Optional: provider keys can be saved on the Explorer's Settings page instead.
   env_file:
-    - ./.env
+    - path: ./.env
+      required: false
   environment: &app-env
     DJANGO_SETTINGS_MODULE: careerbench_runner.settings.development
     POSTGRES_HOST: db

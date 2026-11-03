@@ -2,9 +2,9 @@
 
 From a running stack to a downloaded set of conversations, first in the browser, then
 the same steps with Swagger or curl for scripting. It assumes
-[Running it locally](running-locally.md) is done up to `just load-content`, and one
-provider key in `.env` (this page uses `ANTHROPIC_API_KEY`; the OpenRouter variant is
-shown next to it).
+[Running it locally](running-locally.md) is done: your admin account exists, and on
+**Settings** you have saved a provider key and loaded the content (this page uses an
+Anthropic key; the OpenRouter variant is shown next to it).
 
 Every job makes paid calls: the persona model plays the learner on every turn, the
 advisor answers on every turn (unless the target is `echo`), and Auto-evaluate adds the
@@ -13,13 +13,12 @@ typically a few cents.
 
 ## In the browser
 
-Log in at http://127.0.0.1:1080/admin/ with the account from `just admin`, then open
-the Explorer at http://127.0.0.1:1080/.
+Open the Explorer at http://127.0.0.1:1080/ and log in with your admin account.
 
 1. **Create a target.** Open **Targets**, then **New target**. Name it, pick the
    `anthropic` interface and fill in:
     - **Model**: Anthropic's native id, such as `claude-sonnet-4-6`. Start typing and
-      the field suggests the models your `ANTHROPIC_API_KEY` can use.
+      the field suggests the models your Anthropic key can use.
     - **Effort**: required. `none` (no thinking) is the cheapest and a good start.
     - **Max tokens**: the ceiling on each reply; empty means 1024.
     - **System prompt**: empty means the shipped neutral career-advisor prompt.
@@ -62,14 +61,11 @@ your provider keys. Locally it still matters: without it, any web page open in y
 browser could send a request to `127.0.0.1:1080` and start paid jobs. The Explorer
 pages above use your staff login instead.
 
-`just apikey-create` prints the key once, with a ready-made line to paste:
+Create one under **Runner API keys** on **Settings** (or with `just apikey-create my-laptop`).
+The key is shown once, with a ready-made line to paste into your terminal:
 
 ```bash
-just apikey-create my-laptop
-# Key (store securely): AbCd1234.xxxxxxxx...
-# To use it from this shell (curl examples in the docs read RUNNER_API_KEY):
-# export RUNNER_API_KEY='AbCd1234.xxxxxxxx...'
-export RUNNER_API_KEY='AbCd1234.xxxxxxxx...'   # paste the line it printed
+export RUNNER_API_KEY='AbCd1234.xxxxxxxx...'   # paste the line Settings showed
 ```
 
 `RUNNER_API_KEY` is only a variable in your terminal: the runner never reads it, and it

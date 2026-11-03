@@ -104,7 +104,7 @@ class TargetPagesTests(StaffClientMixin, TestCase):
     @override_settings(ANTHROPIC_API_KEY="")
     def test_without_an_anthropic_key_there_are_no_anthropic_suggestions(self) -> None:
         response = self.client.get("/targets/new/")
-        self.assertContains(response, "Set ANTHROPIC_API_KEY to get model suggestions.")
+        self.assertContains(response, "Add an Anthropic key on the Settings page to get model suggestions.")
         self.anthropic_sdk.assert_not_called()
 
     def test_the_list_shows_targets_with_their_model(self) -> None:

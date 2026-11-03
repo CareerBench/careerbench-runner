@@ -28,12 +28,12 @@
       {% if form.fields.personas.queryset.exists %}
       {% include "explorer/_form_field.html" with field=form.personas checks=True %}
       {% else %}
-      <div class="text-[13px] text-fail-fg">No personas are loaded. Run <span class="font-mono">just load-content</span> first.</div>
+      <div class="text-[13px] text-fail-fg">No personas are loaded. Use Load content on the <a class="underline" href="{% url 'explorer:settings' %}">Settings</a> page first.</div>
       {% endif %}
       {% if form.fields.goals.queryset.exists %}
       {% include "explorer/_form_field.html" with field=form.goals checks=True %}
       {% else %}
-      <div class="text-[13px] text-fail-fg">No published goals are loaded. Run <span class="font-mono">just load-content</span> first.</div>
+      <div class="text-[13px] text-fail-fg">No published goals are loaded. Use Load content on the <a class="underline" href="{% url 'explorer:settings' %}">Settings</a> page first.</div>
       {% endif %}
       <div class="grid gap-5 sm:grid-cols-2">
         {% include "explorer/_form_field.html" with field=form.multiplier %}
@@ -46,7 +46,7 @@
         {% if form.fields.evals.queryset.exists %}
         {% include "explorer/_form_field.html" with field=form.evals checks=True %}
         {% else %}
-        <div class="text-[13px] text-fail-fg">No published evals are loaded, so there is nothing to auto-evaluate. Run <span class="font-mono">just load-content</span> first.</div>
+        <div class="text-[13px] text-fail-fg">No published evals are loaded, so there is nothing to auto-evaluate. Use Load content on the <a class="underline" href="{% url 'explorer:settings' %}">Settings</a> page first.</div>
         {% endif %}
       </div>
     </div>

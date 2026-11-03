@@ -72,6 +72,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "careerbench_runner.core.provider_keys.ProviderKeysMiddleware",  # keys saved on the Settings page
 ]
 
 ROOT_URLCONF = "careerbench_runner.urls"
@@ -178,6 +179,7 @@ METRICS_NAMESPACE = CAREERBENCH.metrics.namespace
 METRICS_AWS_REGION = CAREERBENCH.metrics.region
 
 # Bench content
+CONTENT_PATH = CAREERBENCH.content.path
 GOAL_REFS_PATH = CAREERBENCH.content.goal_refs_path
 METRICS_INTERVAL_S = CAREERBENCH.metrics.interval_s
 if METRICS_CLOUDWATCH_ENABLED:

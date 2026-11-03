@@ -10,7 +10,8 @@ shape: `models.py` for the schema, `services.py` for the behaviour as classes,
 src/careerbench_runner/
 ├── settings/ · conf.py · urls.py · api.py · celery.py · asgi.py   the project: conf, settings, URL and API roots
 ├── core/               the platform app: the User model, health middleware, API-key auth,
-│                       metrics (+ contributor registry), abstract models, admin helpers, commands
+│                       provider keys saved on Settings (provider_keys.py), metrics (+ contributor
+│                       registry), abstract models, admin helpers, commands
 ├── content/            bench content: Persona, GoalDefinition (+ external_refs), EvalDefinition, the loader
 ├── targets/            the Target row, the interface registry, its hooks and the session contract
 │   ├── interfaces/echo/  the reference interface: an advisor that repeats the learner
@@ -24,7 +25,8 @@ src/careerbench_runner/
 ├── compare/            GET /api/compare over eval runs, applicability drift
 ├── explorer/           the Eval Explorer UI (Django templates + HTMX): queries.py builds the view models,
 │                       forms.py the New target and New job forms, which call the same services as the API,
-│                       model_suggestions.py the provider model lists behind New target's model field
+│                       model_suggestions.py the provider model lists behind New target's model field,
+│                       setup_views.py first-run setup and Settings (provider keys, Load content, runner API keys)
 ├── docs/               the documentation site (Markdown + Excalidraw viewer, several roots)
 └── llm/                persona and judge LLM clients, the batch client, retry, shared rate-limit cool-down, pricing
 ```

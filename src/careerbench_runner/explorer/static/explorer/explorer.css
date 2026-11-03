@@ -111,6 +111,8 @@
 
 /* Explorer forms (New target, New job): Tailwind's preflight strips native control styling. */
 .cb-form input[type="text"],
+.cb-form input[type="email"],
+.cb-form input[type="password"],
 .cb-form input[type="number"],
 .cb-form select,
 .cb-form textarea {

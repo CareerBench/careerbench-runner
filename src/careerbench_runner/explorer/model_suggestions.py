@@ -34,7 +34,7 @@ class ModelSuggestions:
 
 def anthropic_suggestions() -> ModelSuggestions:
     if not settings.ANTHROPIC_API_KEY:
-        return ModelSuggestions("anthropic", "Anthropic", problem="Set ANTHROPIC_API_KEY to get model suggestions.")
+        return ModelSuggestions("anthropic", "Anthropic", problem="Add an Anthropic key on the Settings page to get model suggestions.")
     try:
         models = list_anthropic_models()
     except anthropic.APIError as exc:

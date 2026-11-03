@@ -1,6 +1,6 @@
-"""Forms behind the Explorer's New target and New job pages.
+"""Forms behind the Explorer's setup, Settings, New target and New job pages.
 
-Both forms only collect input: they build the same schemas the API accepts and
+The New target and New job forms only collect input: they build the same schemas the API accepts and
 hand them to the same services (``TargetService().create``,
 ``JobSubmissionService().submit``), so a target or job made here is
 indistinguishable from one made through the API.
@@ -14,6 +14,7 @@ from typing import Any
 from django import forms
 
 from careerbench_runner.content.models import EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.core.models import ProviderKey
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
@@ -98,6 +99,29 @@ class TargetForm(forms.Form):
         if interface == "openrouter" and data["temperature"] is not None:
             options["temperature"] = data["temperature"]
         return TargetCreateSchema(name=data["name"], interface=interface, options=options)
+
+
+class SetupForm(forms.Form):
+    email = forms.EmailField(help_text="Your login for the Explorer, the docs and /admin/.")
+    password = forms.CharField(min_length=8, widget=forms.PasswordInput, help_text="At least 8 characters.")
+    password_again = forms.CharField(widget=forms.PasswordInput, label="Password again")
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        password = cleaned.get("password")
+        if password and password != cleaned.get("password_again"):
+            self.add_error("password_again", "The two passwords don't match.")
+        return cleaned
+
+
+class ProviderKeyForm(forms.Form):
+    provider = forms.ChoiceField(choices=ProviderKey.PROVIDERS)
+    value = forms.CharField(label="API key", widget=forms.PasswordInput, strip=True)
+
+
+class RunnerApiKeyForm(forms.Form):
+    name = forms.CharField(max_length=50, help_text="A label so you can tell keys apart, such as \"my laptop\".")
+    read_only = forms.BooleanField(required=False, help_text="Read-only keys can fetch results but not start paid work.")
 
 
 class TargetChoiceField(forms.ModelChoiceField):

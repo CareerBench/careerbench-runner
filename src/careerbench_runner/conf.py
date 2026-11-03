@@ -208,14 +208,14 @@ class MetricsConfig(Section):
 @dataclass(frozen=True)
 class ProvidersConfig(Section):
     title = "LLM providers"
-    openai_api_key: str = setting("OPENAI_API_KEY", "", "OpenAI API key (only for an optional additional openai judge)")
+    openai_api_key: str = setting("OPENAI_API_KEY", "", "OpenAI API key (only for an optional additional openai judge); one saved on the Explorer's Settings page takes precedence")
     openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com", "OpenAI base URL")
-    anthropic_api_key: str = setting("ANTHROPIC_API_KEY", "", "Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK)")
+    anthropic_api_key: str = setting("ANTHROPIC_API_KEY", "", "Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK); one saved on the Explorer's Settings page takes precedence")
     anthropic_base_url: str = setting("ANTHROPIC_BASE_URL", "https://api.anthropic.com", "Anthropic base URL")
     anthropic_thinking_type: str = setting("ANTHROPIC_THINKING_TYPE", "adaptive", "Anthropic thinking mode; with adaptive or enabled, ANTHROPIC_THINKING_EFFORT is also the default persona effort (none otherwise)")
     anthropic_thinking_effort: str = setting("ANTHROPIC_THINKING_EFFORT", "high", "Anthropic thinking effort; also the default persona effort (a job's persona_llm.effort takes precedence)")
     anthropic_advisor_max_retries: int = setting("ANTHROPIC_ADVISOR_MAX_RETRIES", 3, "Attempts per anthropic advisor reply on 429, 5xx and timeouts")
-    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM)")
+    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence")
     openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly")
     openrouter_max_retries: int = setting("OPENROUTER_MAX_RETRIES", 3, "Attempts per openrouter advisor reply on 429, 5xx and timeouts")
     shared_cooldown: bool = setting("PROVIDER_SHARED_COOLDOWN", True, "After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py)")
@@ -245,6 +245,7 @@ class DocsConfig(Section):
 @dataclass(frozen=True)
 class BenchContentConfig(Section):
     title = "Bench content"
+    path: str = setting("CONTENT_PATH", "/eval-persona-goal-content", "Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here)")
     goal_refs_path: str = setting("GOAL_REFS_PATH", "", "YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs")
 
 
