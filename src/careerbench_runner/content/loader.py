@@ -13,6 +13,7 @@ from django.conf import settings
 
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.content.models import GoalDefinition, Persona
+from careerbench_runner.targets.registry import registry
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +75,22 @@ def _load_goal_refs_map(map_path: Path | None) -> dict[str, dict[str, str]]:
     data = yaml.safe_load(map_path.read_text()) or {}
     goals = data.get("goals") or {}
     return {slug: {str(k): str(v) for k, v in (row or {}).items()} for slug, row in goals.items()}
+
+
+def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
+    """One line per goal an installed interface would refuse at job submission.
+
+    Asks the same ``validate_goals`` hook job submission does, so the two can't disagree.
+    The shipped interfaces accept every goal, so with only those installed this is empty.
+    """
+    problems = []
+    for goal in goals:
+        for interface in registry.all():
+            try:
+                interface.validate_goals([goal])
+            except ValueError as exc:
+                problems.append(f"goals/{goal.slug}: can't run on {interface.key} targets: {exc}")
+    return problems
 
 
 class ContentLoader:
@@ -156,6 +173,7 @@ class ContentLoader:
 
     def _load_goals(self, commit: str, goal_map: dict[str, dict[str, str]]) -> LoadCounts:
         counts = LoadCounts()
+        published_goals = []
         for item_dir in self._iter_item_dirs("goals"):
             goal_path = item_dir / "goal.md"
             if not goal_path.exists():
@@ -169,13 +187,6 @@ class ContentLoader:
                     continue
                 slug = item_dir.name
                 external_refs = goal_map.get(slug) or {}
-                if not external_refs:
-                    # Still loaded: interfaces that need an advisor-side id
-                    # reject the goal at job submission; the others run it as is.
-                    where = f"in {self.goal_map_path.name}" if self.goal_map_path else "(no goal refs map configured)"
-                    counts.warnings.append(
-                        f"goals/{slug}: no external refs {where}; usable only with target interfaces that need none"
-                    )
                 content_id = uuid.UUID(str(meta["id"]))
                 tree = _tree_hash(self.content_root, f"goals/{slug}")
                 existing = GoalDefinition.objects.filter(content_id=content_id).first()
@@ -184,9 +195,11 @@ class ContentLoader:
                     # change still has to land.
                     if (existing.external_refs or {}) != external_refs:
                         GoalDefinition.objects.filter(pk=existing.pk).update(external_refs=external_refs)
+                        existing.external_refs = external_refs
                         counts.updated += 1
                     else:
                         counts.skipped += 1
+                    published_goals.append(existing)
                     continue
                 fields = {
                     "slug": slug,
@@ -203,12 +216,15 @@ class ContentLoader:
                         setattr(existing, k, v)
                     existing.save()
                     counts.updated += 1
+                    published_goals.append(existing)
                 else:
-                    GoalDefinition.objects.create(content_id=content_id, **fields)
+                    created = GoalDefinition.objects.create(content_id=content_id, **fields)
                     counts.created += 1
+                    published_goals.append(created)
             except Exception as exc:
                 logger.exception("Failed loading goal %s", item_dir.name)
                 counts.errors.append(f"goals/{item_dir.name}: {exc}")
+        counts.warnings.extend(find_unrunnable_goals(published_goals))
         return counts
 
     def _load_personas(self, commit: str) -> LoadCounts:

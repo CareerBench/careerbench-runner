@@ -3,12 +3,21 @@ from __future__ import annotations
 
 import uuid
 
+from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
-from django.http import Http404, HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.text import slugify
+from django.views.decorators.http import require_GET, require_http_methods
 
+from careerbench_runner.jobs.admission import ConcurrencyLimitReached
 from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
+from careerbench_runner.jobs.services import JobResumeService, JobRetrievalService, JobSubmissionService
 from careerbench_runner.explorer import queries
+from careerbench_runner.explorer.forms import LLM_INTERFACES, JobForm, TargetForm
+from careerbench_runner.explorer.model_suggestions import model_suggestions
+from careerbench_runner.targets.registry import registry
+from careerbench_runner.targets.services import NoDefaultTarget, TargetService
 
 
 def _is_htmx(request: HttpRequest) -> bool:
@@ -303,3 +312,129 @@ def compare_picker(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
         "explorer/_compare_picker.html",
         {"run": run, "others": others},
     )
+
+
+# ── Targets and job actions ──────────────────────────────────────────────────
+
+
+def concurrency_message(exc: ConcurrencyLimitReached) -> str:
+    return (
+        f"Queue {exc.queue} is at its concurrency cap ({exc.active_tasks}/{exc.max_concurrent_tasks}). "
+        "Try again when running work finishes."
+    )
+
+
+@staff_member_required
+@require_GET
+def targets_list(request: HttpRequest) -> HttpResponse:
+    return render(request, "explorer/targets_list.html", {"targets": queries.list_target_rows()})
+
+
+@staff_member_required
+@require_http_methods(["GET", "POST"])
+def target_new(request: HttpRequest) -> HttpResponse:
+    form = TargetForm(request.POST or None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            target = TargetService().create(form.to_schema())
+        except ValueError as exc:
+            form.add_error(None, str(exc))
+        else:
+            messages.success(request, f"Target {target.name} created ({target.status}).")
+            return redirect("explorer:targets_list")
+    context = {
+        "form": form,
+        "llm_interfaces": " ".join(LLM_INTERFACES),
+        "interfaces": registry.all(),
+        "model_suggestions": model_suggestions(),
+    }
+    return render(request, "explorer/target_new.html", context)
+
+
+@staff_member_required
+@require_http_methods(["GET", "POST"])
+def job_new(request: HttpRequest) -> HttpResponse:
+    """Two steps: the form, then a cost review that must be confirmed before anything runs."""
+    if request.method == "GET":
+        # The API creates the default (echo) target on first use; do the same so the picker is never empty.
+        try:
+            TargetService().default()
+        except NoDefaultTarget:
+            pass
+        initial = {}
+        if request.GET.get("target"):
+            initial["target"] = request.GET["target"]
+        return render(request, "explorer/job_new.html", {"form": JobForm(initial=initial)})
+
+    form = JobForm(request.POST)
+    action = request.POST.get("action", "review")
+    if not form.is_valid() or action == "edit":
+        return render(request, "explorer/job_new.html", {"form": form})
+
+    if action != "start":
+        review = queries.build_new_job_cost_review(
+            form.cleaned_data["target"], form.conversation_count, form.chosen_eval_ids
+        )
+        return render(request, "explorer/job_review.html", {"form": form, "review": review})
+
+    try:
+        accepted = JobSubmissionService().submit(form.to_schema())
+    except ConcurrencyLimitReached as exc:
+        form.add_error(None, concurrency_message(exc))
+    except ValueError as exc:
+        form.add_error(None, str(exc))
+    else:
+        total = accepted.transcripts_total
+        messages.success(request, f"Job started: {total} conversation{'s' if total != 1 else ''} queued.")
+        return redirect("explorer:job_detail", accepted.synthetic_job_id)
+    return render(request, "explorer/job_new.html", {"form": form})
+
+
+@staff_member_required
+@require_http_methods(["GET", "POST"])
+def job_resume(request: HttpRequest, job_uuid: uuid.UUID) -> HttpResponse:
+    job = get_object_or_404(SyntheticJob.objects.select_related("target"), uuid=job_uuid)
+    if request.method == "GET":
+        review = queries.build_resume_cost_review(job)
+        if review.conversations == 0:
+            messages.info(request, "Nothing to resume: every conversation in this job has completed.")
+            return redirect("explorer:job_detail", job.uuid)
+        return render(request, "explorer/job_resume.html", {"job": job, "review": review})
+
+    try:
+        accepted = JobResumeService().resume(job.uuid)
+    except ConcurrencyLimitReached as exc:
+        messages.error(request, concurrency_message(exc))
+    except ValueError as exc:
+        messages.error(request, str(exc))
+    else:
+        reset = accepted.transcripts_reset
+        messages.success(request, f"Resumed {reset} conversation{'s' if reset != 1 else ''}.")
+    return redirect("explorer:job_detail", job.uuid)
+
+
+EXPORT_PAGE_SIZE = 200
+
+
+@staff_member_required
+@require_GET
+def job_export(request: HttpRequest, job_uuid: uuid.UUID) -> JsonResponse:
+    """The retrieve endpoint's payload with every transcript and its messages, as one download."""
+    job = get_object_or_404(SyntheticJob, uuid=job_uuid)
+    retrieval = JobRetrievalService()
+    first_page = retrieval.retrieve(job.uuid, page=1, page_size=EXPORT_PAGE_SIZE, include_messages=True)
+    payload = first_page.model_dump(mode="json")
+    transcripts = payload["transcripts"]
+    page = 1
+    while page * EXPORT_PAGE_SIZE < transcripts["total"]:
+        page += 1
+        next_page = retrieval.retrieve(job.uuid, page=page, page_size=EXPORT_PAGE_SIZE, include_messages=True)
+        next_payload = next_page.model_dump(mode="json")
+        transcripts["items"].extend(next_payload["transcripts"]["items"])
+    transcripts["page"] = 1
+    transcripts["page_size"] = len(transcripts["items"])
+
+    filename = f"{slugify(job.name) or 'job'}-{str(job.uuid)[:8]}.json"
+    response = JsonResponse(payload, json_dumps_params={"indent": 2})
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response

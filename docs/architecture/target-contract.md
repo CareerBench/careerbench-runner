@@ -92,7 +92,7 @@ Everything else is a hook with a default. Override what your advisor needs:
 | `describe(target)` | `None` | You have more to show than the row; the dict is `details` on the target in the API |
 | `request_teardown(target, force=)` | flips the status to `torn_down` | You started something that must be stopped |
 | `admin_inlines()` | `()` | Your row deserves a panel on the Target admin page |
-| `validate_goals(goals)` | no-op | Some goals cannot run against this advisor; raise `ValueError` at job submission |
+| `validate_goals(goals)` | no-op | Some goals cannot run against this advisor; raise `ValueError` at job submission. `load-content` also calls it, one goal at a time, and prints each refusal as a warning |
 | `validate_target_options(options)` | rejects any options | Jobs may pass per-job knobs (`SyntheticJob.target_options`); return the normalised dict |
 | `describe_target_options(options)` | `""` | The Explorer should label runs by those knobs |
 | `persona_prompt_addendum()` | `""` | The persona must know something about this advisor's UI or conventions |

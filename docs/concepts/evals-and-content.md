@@ -17,10 +17,57 @@ Behavior:
 - Loads published `evals/`, `goals/` (`goal.md`), `personas/` only
 - Upserts by frontmatter `id`; skips unchanged git **tree hashes**
 - Records content-repo **commit** on each item
-- Goals carry `external_refs`, advisor-side ids copied from an optional goal refs map (`goals: {slug: {key: value}}` in YAML, at the path in `GOAL_REFS_PATH`; mount it into the containers). A published goal with no entry still loads (with a `load-content` warning); an interface that needs a ref rejects it at submit time, the others run it.
+- Goals carry `external_refs`, advisor-side ids copied from an optional goal refs map (`goals: {slug: {key: value}}` in YAML, at the path in `GOAL_REFS_PATH`; mount it into the containers). A published goal with no entry still loads; an interface that needs a ref rejects it at submit time, and `load-content` warns about it up front. The shipped interfaces need none.
 - New personas are script-only DB rows (no advisor calls)
 
 Cadence: pull the content repo's `main` → update the goal map if needed → `just load-content` → generate → evaluate. One bench version is loaded at a time.
+
+**Don't run `load-content` while a job has queued or running conversations.** A
+transcript records the content hashes at submission but reads the persona and goal
+text when it runs, so a reload in between makes it run the new text under the old
+hashes.
+
+## Editing content
+
+The loader reads what is **committed** in the content checkout, not what is on disk:
+each item's hash is `git rev-parse HEAD:<folder>`. So:
+
+- Commit new and changed items before loading, and add them explicitly
+  (`git add personas goals evals`, then `git commit`). `git commit -am` skips new
+  folders, and `load-content` then fails on them with a `rev-parse` error.
+- Run the validator in the **content repo**, not the runner:
+  `uv run python scripts/validate_content.py .` (the same check its pull requests run).
+- Set `status: published` in the frontmatter for an item to load; anything else is a draft.
+
+`load-content` prints the content commit, then one line per kind:
+
+```
+content commit: 3f2c1a9...
+  evals: created=0 updated=0 skipped=12 errors=0
+  goals: created=1 updated=0 skipped=7 errors=0
+  personas: created=2 updated=0 skipped=10 errors=0
+```
+
+`skipped` counts both unchanged items and drafts. A yellow line under `goals`, such as
+`goals/explore-trades: can't run on my_advisor targets: ...`, means an installed
+interface would refuse that goal at job submission (usually a missing entry in the goal
+refs map). The shipped interfaces accept every goal, so with only those you see none.
+
+**Deleting a folder does not remove the item.** The loader only adds and updates,
+so a deleted goal stays published in the database and is still picked when a job
+selects "all goals". Archive it instead, from `just shell`:
+
+```python
+from careerbench_runner.content.models import GoalDefinition
+GoalDefinition.objects.filter(slug="old-goal-slug").update(status="archived")
+```
+
+The same works for `EvalDefinition`. Republishing the item and running `load-content`
+brings it back only if its folder changed; otherwise set `status="published"` the same way.
+
+Personas have no status: to leave one out, list `persona_ids` explicitly in the API,
+or leave it unchecked on the Explorer's New job page. Rows are kept rather than
+deleted because existing transcripts and eval results point at them.
 
 ## List evals
 

@@ -41,6 +41,15 @@
         {% if detail.summary.transcripts_pending %}<span>{{ detail.summary.transcripts_pending }} pending</span>{% endif %}
         {% if detail.summary.transcripts_failed %}<span class="text-fail-fg">{{ detail.summary.transcripts_failed }} failed</span>{% endif %}
       </div>
+      <div class="mt-3 flex flex-wrap justify-end gap-2">
+        {% if detail.summary.transcripts_failed or detail.summary.transcripts_pending or detail.summary.transcripts_in_progress %}
+        <a href="{% url 'explorer:job_resume' detail.summary.uuid %}"
+           class="inline-flex items-center rounded-full border border-line bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-aubergine hover:bg-offwhite">Resume failed conversations</a>
+        {% endif %}
+        <a href="{% url 'explorer:job_export' detail.summary.uuid %}"
+           class="inline-flex items-center rounded-full border border-line bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-aubergine hover:bg-offwhite"
+           title="Every conversation with its messages, in the retrieve endpoint's JSON shape">Download JSON</a>
+      </div>
     </div>
   </div>
 

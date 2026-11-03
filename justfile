@@ -39,7 +39,9 @@ load-content path='/eval-persona-goal-content':
 load-fixtures:
     docker compose exec api python manage.py loaddata explorer_demo
 
-# Full-access key; add --read-only for a GET-only key. Example: just apikey-create dashboards --read-only
+# Full-access key for Swagger and scripts (the Explorer needs none); add --read-only for a GET-only key.
+# Prints the key once, plus an `export RUNNER_API_KEY='...'` line to paste into the terminal you curl from.
+# Example: just apikey-create dashboards --read-only
 apikey-create name *ARGS:
     docker compose exec api python manage.py create_api_key {{name}} {{ARGS}}
 

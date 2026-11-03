@@ -4,7 +4,14 @@ Base path: `/api/`. Auth on all routes: `Authorization: Api-Key <key>`. Keys are
 read-only keys (`manage.py create_api_key <name> --read-only`, or "Read-only API keys" in the
 admin) may call `GET`, `HEAD` and `OPTIONS` only; any other method returns **403**.
 
-Full request/response schemas: **Swagger** at `/api/docs`.
+Full request/response schemas: **Swagger** at `/api/docs`. In Swagger, paste the key into
+**Authorize** as `Api-Key <key>`. From a shell, `just apikey-create <name>` prints an
+`export RUNNER_API_KEY='...'` line, and the curl examples send
+`-H "Authorization: Api-Key $RUNNER_API_KEY"`. `RUNNER_API_KEY` is only a shell variable:
+the runner never reads it, it only sees the header.
+
+The Explorer's Targets, New target and New job pages do the same things as the target and
+job endpoints, behind the staff login and with no API key ([Your first job](../operations/first-job.md)).
 
 ## Personas
 
@@ -45,7 +52,7 @@ Provisioned target (an interface that starts its own runtime takes `options` in 
 
 | Field | Notes |
 |-------|--------|
-| `interface` | A registered interface key; `GET /api/targets/interfaces` describes each. A plain checkout has `echo` and `openrouter` |
+| `interface` | A registered interface key; `GET /api/targets/interfaces` describes each. A plain checkout has `echo`, `openrouter` and `anthropic` ([Targets](../concepts/targets.md) has their options) |
 | `url` | Static targets: the advisor's endpoint, `ready` at once. Empty when the interface provisions |
 | `options` | Interface-specific; empty for a static target. Interfaces that provision nothing reject what they do not know (**400**); one that provisions may answer **429** when it has reached its own capacity |
 | `status` | `provisioning` → `ready` (with `url`) or `failed`. Jobs are only accepted for `ready` targets. `torn_down` after `DELETE` or the interface's TTL |
@@ -59,6 +66,11 @@ The default target is created on first use from the default interface's `default
 
 `POST /api/generate-synthetic-data` → **202** or **429** (concurrency) or **400** (validation).
 
+This starts paid work at once: every learner turn calls the persona model, every advisor
+reply calls the target's model (except `echo`), and `auto_evaluate`, `true` by default here,
+calls the judges when the job finishes. The API cannot ask for confirmation; the Explorer's
+New job page shows who will bill you before anything runs.
+
 ```json
 {
   "job_name": "eval-run-2025-05",
@@ -66,11 +78,7 @@ The default target is created on first use from the default interface's `default
   "goal_ids": ["c069ef1a-f02d-4972-a2fa-bcc223e655b7"],
   "multiplier": 1,
   "target_id": "6f0b2a4e-2d7c-5a1e-9b3f-0c8d1e2f3a40",
-  "target_options": {
-    "provider": "openai",
-    "model_identifier": "gpt-4.1",
-    "temperature": 1.0
-  },
+  "target_options": { "prefix": "Advisor says:" },
   "persona_llm": {
     "provider": "anthropic",
     "model_identifier": "claude-sonnet-4-6",
@@ -86,6 +94,11 @@ The default target is created on first use from the default interface's `default
   "judge_mode": "batch"
 }
 ```
+
+That example's `target_options` is `echo`'s, the only shipped interface with per-job
+options; the target behind `target_id` must be an `echo` target for it to pass. `openrouter`
+and `anthropic` targets take none (their model and prompt are fixed on the target), so leave
+the field out for them.
 
 | Field | Notes |
 |-------|--------|
@@ -113,7 +126,7 @@ Expansion: one chat per `(persona × goal × multiplier)`, all against the job's
 { "synthetic_job_id": "<uuid>" }
 ```
 
-Resets chats in `pending` | `in_progress` | `failed` (wipes messages, `session_ref` and metrics), sets them back to `pending`, re-dispatches workers. Completed chats are left alone. Returns `{ synthetic_job_id, status, transcripts_reset, transcripts_total }`.
+Resets chats in `pending` | `in_progress` | `failed` (wipes messages, `session_ref` and metrics), sets them back to `pending`, re-dispatches workers. Completed chats are left alone. Returns `{ synthetic_job_id, status, transcripts_reset, transcripts_total }`. Every reset chat runs, and is billed, again from the start. The Explorer's job page has the same action ("Resume failed conversations") with a cost review first.
 
 ## Poll job results
 

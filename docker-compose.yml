@@ -44,8 +44,9 @@ services:
   api:
     <<: *app
     command: ["docker/run_django.sh"]
+    # Loopback only by default: DEBUG is on and the admin password is local. See CAREERBENCH_BIND_HOST in .env.example.
     ports:
-      - "${CAREERBENCH_PORT:-1080}:8090"
+      - "${CAREERBENCH_BIND_HOST:-127.0.0.1}:${CAREERBENCH_PORT:-1080}:8090"
 
   # One worker per queue family (src/careerbench_runner/jobs/queues.py); same
   # image, only CELERY_QUEUES differs.

@@ -18,3 +18,5 @@ class Command(BaseCommand):
         kind = "read-only API key" if options["read_only"] else "API key"
         self.stdout.write(self.style.SUCCESS(f"Created {kind} '{api_key.name}'"))
         self.stdout.write(f"Key (store securely): {key}")
+        self.stdout.write("To use it from this shell (curl examples in the docs read RUNNER_API_KEY):")
+        self.stdout.write(f"export RUNNER_API_KEY='{key}'")

@@ -12,14 +12,17 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from django.conf import settings
 from django.core.cache import cache
 from django.db.models import Count, Q
 
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, TranscriptStatus
-from careerbench_runner.llm.config import persona_llm_or_default
+from careerbench_runner.llm.config import persona_llm_or_default, persona_snapshot_from_settings
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.reporting import BucketCounts, run_judges_label
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
+from careerbench_runner.targets.enums import TargetStatus
+from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
 from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
 
@@ -2290,3 +2293,222 @@ def build_comparison_conversation(
         empty=False,
         filter_qs=filter_qs,
     )
+
+
+# ── Targets and job actions ──────────────────────────────────────────────────
+
+
+@dataclass
+class TargetRow:
+    uuid: uuid.UUID
+    name: str
+    interface: str
+    interface_label: str
+    model: str
+    status: str
+    url: str
+    created_at: object
+
+    @property
+    def is_ready(self) -> bool:
+        return self.status == TargetStatus.READY
+
+
+def describe_target(target: Target) -> dict:
+    """What the target's interface reports about it; empty when its app is no longer installed."""
+    if target.interface not in registry:
+        return {}
+    return registry.get(target.interface).describe(target) or {}
+
+
+def list_target_rows() -> list[TargetRow]:
+    rows = []
+    for target in Target.objects.order_by("-created_at"):
+        interface_label = target.interface
+        if target.interface in registry:
+            interface_label = registry.get(target.interface).display_name
+        details = describe_target(target)
+        rows.append(
+            TargetRow(
+                uuid=target.uuid,
+                name=target.name,
+                interface=target.interface,
+                interface_label=interface_label,
+                model=details.get("model", ""),
+                status=target.status,
+                url=target.url,
+                created_at=target.created_at,
+            )
+        )
+    return rows
+
+
+@dataclass
+class CostLine:
+    label: str
+    text: str
+
+
+@dataclass
+class CostReview:
+    """What starting (or resuming) a job will call and who bills for it."""
+
+    conversations: int
+    target_name: str
+    lines: list[CostLine]
+    warnings: list[str] = field(default_factory=list)
+
+
+PROVIDER_ACCOUNTS = {"anthropic": "Anthropic", "openrouter": "OpenRouter", "openai": "OpenAI"}
+
+
+def account_name(provider: str) -> str:
+    return PROVIDER_ACCOUNTS.get(provider, provider)
+
+
+def advisor_cost_text(target: Target) -> str:
+    details = describe_target(target)
+    model = details.get("model", "")
+    if target.interface == "anthropic":
+        effort = details.get("effort", "")
+        thinking = "no thinking" if effort == "none" else f"thinking at {effort} effort"
+        return (
+            f"Every advisor reply is a paid call to your Anthropic account: {model}, {thinking}, "
+            f"up to {details.get('max_tokens')} reply tokens each."
+        )
+    if target.interface == "openrouter":
+        ceiling = details.get("max_tokens")
+        ceiling_text = f", up to {ceiling} reply tokens each" if ceiling else ""
+        return f"Every advisor reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
+    if target.interface == "echo":
+        return "No advisor cost: the echo advisor repeats the learner and calls no model."
+    return (
+        f"The advisor at {target.url} may bill whoever runs it for every reply; "
+        "check with them before running a large job."
+    )
+
+
+def persona_cost_text(persona_llm: dict) -> str:
+    provider = persona_llm.get("provider", "")
+    effort = persona_llm.get("effort") or "none"
+    thinking = "no thinking" if effort == "none" else f"thinking at {effort} effort"
+    return (
+        f"Every learner turn is a paid call to your {account_name(provider)} account: "
+        f"{persona_llm.get('model_identifier')}, {thinking}. This applies to every target, echo included."
+    )
+
+
+def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int, chosen: bool) -> str:
+    """Spells out the multiplication, because pairs = conversations × every published eval
+    and a small job can still make hundreds of judge calls."""
+    judge_models = []
+    for judge in settings.JUDGE_PANEL:
+        judge_models.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
+    pairs = conversations * eval_count
+    judge_calls = pairs * len(settings.JUDGE_PANEL)
+    applicability_calls = conversations * gated_eval_count
+
+    if conversations == 1:
+        scored = "the conversation is"
+    else:
+        scored = f"each of the {conversations} conversations is"
+    if chosen:
+        evals = f"the {eval_count} selected eval{'s' if eval_count != 1 else ''}"
+    else:
+        evals = f"all {eval_count} published eval{'s' if eval_count != 1 else ''}"
+    text = (
+        f"Auto-evaluate is on: {scored} scored against {evals}, "
+        f"{conversations} × {eval_count} = {pairs} pairs. "
+    )
+    if gated_eval_count == 1:
+        text += (
+            f"1 of those evals first asks {settings.APPLICABILITY_LLM} whether it applies "
+            f"(up to {applicability_calls} calls). "
+        )
+    elif gated_eval_count:
+        text += (
+            f"{gated_eval_count} of those evals first ask {settings.APPLICABILITY_LLM} whether they apply "
+            f"(up to {applicability_calls} calls). "
+        )
+    text += (
+        f"Every pair that applies is judged by {', '.join(judge_models)} (up to {judge_calls} calls). "
+        "Each call is billed."
+    )
+    return text
+
+
+def build_job_cost_review(
+    target: Target,
+    conversations: int,
+    persona_llm: dict,
+    judged_conversations: int | None,
+    eval_ids: list | None = None,
+) -> CostReview:
+    """The calls a job will make, by model and the account they bill.
+
+    Shown before a job starts or resumes. The runner records the advisor's cost
+    but not the persona's, so this names every paid party instead of quoting a
+    total. ``judged_conversations`` is None when no auto-eval will run; empty
+    ``eval_ids`` means every published eval, as in the API.
+    """
+    lines = [
+        CostLine("Advisor", advisor_cost_text(target)),
+        CostLine("Persona", persona_cost_text(persona_llm)),
+    ]
+    if judged_conversations is not None:
+        judged_evals = EvalDefinition.objects.filter(status="published")
+        if eval_ids:
+            judged_evals = judged_evals.filter(content_id__in=eval_ids)
+        eval_count = judged_evals.count()
+        gated_eval_count = judged_evals.exclude(applicability_body="").count()
+        if eval_count:
+            judges_text = judges_cost_text(judged_conversations, eval_count, gated_eval_count, chosen=bool(eval_ids))
+            lines.append(CostLine("Judges", judges_text))
+        else:
+            lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
+    lines.append(
+        CostLine(
+            "Size",
+            f"{conversations} conversation{'s' if conversations != 1 else ''}, each up to "
+            f"{settings.MAX_MESSAGES_PER_TRANSCRIPT} messages across both sides. Retries after empty replies, "
+            "rate limits or server errors are billed too.",
+        )
+    )
+    lines.append(
+        CostLine(
+            "Where to check",
+            "The job's cost in the Explorer covers the advisor only. Your providers' consoles show the full spend.",
+        )
+    )
+    return CostReview(conversations=conversations, target_name=target.name, lines=lines)
+
+
+def build_new_job_cost_review(target: Target, conversations: int, eval_ids: list | None) -> CostReview:
+    """``eval_ids`` is None when Auto-evaluate is off."""
+    judged_conversations = conversations if eval_ids is not None else None
+    return build_job_cost_review(
+        target, conversations, persona_snapshot_from_settings(), judged_conversations, eval_ids
+    )
+
+
+def build_resume_cost_review(job: SyntheticJob) -> CostReview:
+    """Resuming re-runs every pending, in-progress and failed conversation from the start."""
+    counts = job.transcripts.values("status").annotate(c=Count("id"))
+    by_status = {row["status"]: row["c"] for row in counts}
+    failed = by_status.get(TranscriptStatus.FAILED, 0)
+    unfinished = by_status.get(TranscriptStatus.PENDING, 0) + by_status.get(TranscriptStatus.IN_PROGRESS, 0)
+    # The auto-eval runs once, when the job first settles, and then judges every conversation.
+    judged_conversations = None
+    if job.auto_evaluate and not job.eval_runs.exists():
+        judged_conversations = sum(by_status.values())
+    stored_eval_ids = (job.eval_spec or {}).get("eval_ids")
+    review = build_job_cost_review(
+        job.target, failed + unfinished, persona_llm_or_default(job.persona_llm), judged_conversations, stored_eval_ids
+    )
+    if unfinished:
+        review.warnings.append(
+            f"{unfinished} conversation{'s are' if unfinished != 1 else ' is'} still pending or running. "
+            "Resuming restarts them from scratch as well, so only resume a running job if it is stuck "
+            "(for example after a worker restart)."
+        )
+    return review

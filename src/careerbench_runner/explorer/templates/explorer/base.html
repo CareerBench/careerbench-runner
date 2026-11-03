@@ -64,10 +64,20 @@
     <nav class="ml-3 flex items-center gap-4 text-[13px]" aria-label="Explorer sections">
       <a href="{% url 'explorer:runs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Runs</a>
       <a href="{% url 'explorer:jobs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Jobs</a>
+      <a href="{% url 'explorer:targets_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Targets</a>
     </nav>
     <div class="flex-1"></div>
+    <a href="{% url 'explorer:job_new' %}" class="mr-3 inline-flex items-center rounded-full bg-aubergine px-3.5 py-1.5 text-[12.5px] font-semibold text-white no-underline hover:opacity-90">New job</a>
     <div class="font-mono text-[11px] text-muted">evaluation suite</div>
   </header>
+
+  {% if messages %}
+  <div class="mx-auto max-w-[1180px] px-[30px] pt-5">
+    {% for message in messages %}
+    <div class="mb-2 rounded-card px-4 py-2.5 text-[13.5px] {% if message.level_tag == 'error' %}bg-fail-bg text-fail-fg{% elif message.level_tag == 'success' %}bg-pass-bg text-pass-fg{% else %}bg-offwhite text-aubergine{% endif %}" role="status">{{ message }}</div>
+    {% endfor %}
+  </div>
+  {% endif %}
 
   {% block body %}{% endblock %}
 

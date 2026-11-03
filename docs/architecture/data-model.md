@@ -4,7 +4,7 @@ Everything lives in one Postgres database. The domain models (content, targets,
 jobs, transcripts, eval results) carry a public UUID plus `created_at` and
 `updated_at`, and the models are the schema's description. `User` and the
 API-key tables follow Django's own shapes, and an interface may use its target
-row as the primary key (`OpenRouterAdvisor`). Apps gain later migrations as the
+row as the primary key (`OpenRouterAdvisor`, `AnthropicAdvisor`). Apps gain later migrations as the
 schema changes.
 
 ## Entities
@@ -26,7 +26,7 @@ JudgeBatch ──> EvalRun (batch-mode runs)
 | `Persona`, `GoalDefinition`, `EvalDefinition` | `content` | The bench content, upserted from the content repository by `content_id`; each row keeps `content_hash` (git tree hash) and `source_commit`. Goals also carry `external_refs`, advisor-side ids from the goal refs map, keyed the way the interface that reads them documents |
 | `Target` | `targets` | An advisor: `interface` (a registered `TargetInterface` key), `status`, `url`. A static target is only this row; an interface that provisions keeps its runtime in a model of its own, one-to-one with this row, and returns it as the target's `details` |
 | `SyntheticJob` | `jobs` | One generation request: name, status, the target, `target_options` (per-job knobs the interface validated), the persona LLM snapshot, aggregated metrics |
-| `Transcript` | `jobs` | One conversation: persona, goal, status and completion reason, `session_ref` (what the session recorded: advisor-side user, chat or agent session ids), token and cost totals, and the `persona_tree` / `goal_tree` hashes it ran with |
+| `Transcript` | `jobs` | One conversation: persona, goal, status and completion reason, `session_ref` (what the session recorded: advisor-side user, chat or agent session ids), token and cost totals, and the `persona_tree` / `goal_tree` hashes of the content loaded when the job was submitted. The persona and goal text itself is read when the conversation runs, so a `load-content` between submission and run makes the conversation use the new text under the old hashes (don't reload content while a job has queued or running conversations) |
 | `Message` | `jobs` | Learner (`learner`) and advisor (`advisor`) turns in sequence |
 | `TranscriptEvent` | `jobs` | What the advisor did between turns, when the interface reports it: tool use, tool results, thinking; never mixed into `Message` |
 | `TranscriptMetadata` | `jobs` | Per advisor message timing: `ttft_ms`, `total_duration_ms`, `content_chunks`, token detail |
@@ -52,7 +52,10 @@ Aggregated job metrics sum **completed** transcripts only: `message_count`,
 `prompt_tokens`, `completion_tokens`, and `avg_ttft_ms` as the mean of
 per-transcript means. They reflect the **advisor's** usage as reported by the
 target, never the persona LLM's. `total_cost` is recorded on transcripts and eval
-results but shown only in the Django admin, not in the Explorer or the API.
+results but shown only in the Django admin, not in the Explorer or the API. On a
+transcript it is the advisor's cost only: what OpenRouter reported for an
+`openrouter` target, the token price for an `anthropic` one, nothing for `echo`.
+The persona's calls are not counted anywhere; your provider's console has them.
 
 ## Retention
 

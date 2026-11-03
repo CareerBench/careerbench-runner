@@ -1,16 +1,39 @@
 # Eval Explorer
 
-A staff-gated, read-only web UI for browsing synthetic jobs (in-progress ones
-included), eval runs, their persona × goal grids, per-eval pass rates, and
-individual synthetic conversations. It is served at the site root (`/`) and
-reads directly from the `SyntheticJob` / `EvalRun` / `Transcript` /
-`EvalResult` schema; there are no Explorer-specific models.
+A staff-gated web UI for creating targets, starting, resuming and exporting
+synthetic jobs, and browsing what they produce: jobs (in-progress ones included),
+eval runs, their persona × goal grids, per-eval pass rates, and individual
+synthetic conversations. It is served at the site root (`/`) and reads directly
+from the `SyntheticJob` / `EvalRun` / `Transcript` / `EvalResult` schema; there
+are no Explorer-specific models.
 
 - **URL:** http://127.0.0.1:1080/
 - **Auth:** staff-only. Log in via `/admin/` first (create a superuser with `just admin <email> <password>`;
-  `just load-content`).
-- **Code:** `explorer/`: routes in `urls.py`, thin `views.py`, and all the
-  view-model logic in `queries.py`.
+  `just load-content`). The pages that change things use the staff login and Django's CSRF
+  protection; they need no API key.
+- **Code:** `explorer/`: routes in `urls.py`, thin `views.py`, the view-model logic in
+  `queries.py`, the New target and New job forms in `forms.py`, and the New target page's
+  model suggestions in `model_suggestions.py`.
+
+## Starting work
+
+The action pages build the same schemas the API accepts and call the same services
+(`TargetService`, `JobSubmissionService`, `JobResumeService`, `JobRetrievalService`), so
+their checks and error messages are the API's, shown on the page.
+
+| Page | Route | Does |
+|------|-------|------|
+| Targets | `/targets/` | Every target with its interface, model, status and creation date; "Start a job" on ready ones |
+| New target | `/targets/new/` | Name and interface, then the interface's fields: model, effort, `max_tokens` and prompt for `anthropic`; model, temperature, `max_tokens` and prompt for `openrouter`; a URL and JSON options for any other interface. The model field suggests ids from the provider's model list as you type (Anthropic's needs `ANTHROPIC_API_KEY`; lists are cached for ten minutes, and if one can't be fetched the field is a plain text box with a note saying why). Any id can still be typed, and Anthropic and OpenRouter targets have their model checked before they are saved; creating a target costs nothing |
+| New job | `/jobs/new/` | Name, a ready target, persona and goal checkboxes, multiplier, and Auto-evaluate (off by default, because it starts paid judging). Ticking Auto-evaluate shows the published evals to pick from; at least one is required, and only those are scored. Every list has Select all and Clear. A live line counts the conversations and judged pairs |
+| Review and start | `/jobs/new/` (second step) | Nothing runs until you confirm here. The box names who will bill you: the advisor (its interface, model and effort, or "no advisor cost" for `echo`), the persona model, the judges when Auto-evaluate is on, the conversation count and message cap, and that retries are billed too. There is no dollar estimate, because token use per conversation isn't known up front |
+| Resume | `/jobs/<uuid>/resume/` | From "Resume failed conversations" on a job page: the same cost review for the conversations that will run again, then `JobResumeService` |
+| Download JSON | `/jobs/<uuid>/export.json` | Every conversation of the job with its messages, in the shape of `GET /api/retrieve-synthetic-data`, as one file |
+
+A job's `total_cost` covers the advisor only; the persona's calls are not counted
+anywhere in the runner, so check your provider's console for the full spend.
+Jobs and targets have no Add button in the Django admin: a row added there would skip
+the services (a job with nothing dispatched, a target with no model).
 
 ## Seeding it locally
 
@@ -42,8 +65,8 @@ runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversat
 | View | Route | Shows |
 |------|-------|-------|
 | Runs list | `/runs/` | Every `EvalRun`, newest first, with pass %, applicability %, conversation count, duration, advisor. A banner links to Jobs while any job is generating |
-| Jobs list | `/jobs/` (the home page; `/` redirects here) | Every `SyntheticJob`, newest first and in-progress ones included: status, live transcript progress, target (name, interface, host), eval-run count |
-| Job detail | `/jobs/<uuid>/` | One job's transcripts (paginated, filterable by status) plus links to its eval runs; usable while the job is still generating |
+| Jobs list | `/jobs/` (the home page; `/` redirects here) | Every `SyntheticJob`, newest first and in-progress ones included: status, live transcript progress, target (name, interface, host), eval-run count; a New job button |
+| Job detail | `/jobs/<uuid>/` | One job's transcripts (paginated, filterable by status) plus links to its eval runs; usable while the job is still generating. Resume (when conversations are pending, running or failed) and Download JSON |
 | Job conversation | `/jobs/<uuid>/conversation/<transcript_uuid>/` | A transcript read straight off the job, no eval run required; partial conversations render as far as they have gotten |
 | Run detail | `/runs/<uuid>/` | Pipeline (advisor, persona roleplay, applicability gate, judge panel) and run parameters |
 | Grid | `/runs/<uuid>/grid/` | Heatmap of persona rows × goal columns; each cell is one conversation |

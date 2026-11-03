@@ -12,7 +12,12 @@ urlpatterns = [
     path("", RedirectView.as_view(pattern_name="explorer:jobs_list"), name="home"),
     path("runs/", views.runs_list, name="runs_list"),
     path("jobs/", views.jobs_list, name="jobs_list"),
+    path("jobs/new/", views.job_new, name="job_new"),
     path("jobs/<uuid:job_uuid>/", views.job_detail, name="job_detail"),
+    path("jobs/<uuid:job_uuid>/resume/", views.job_resume, name="job_resume"),
+    path("jobs/<uuid:job_uuid>/export.json", views.job_export, name="job_export"),
+    path("targets/", views.targets_list, name="targets_list"),
+    path("targets/new/", views.target_new, name="target_new"),
     path(
         "jobs/<uuid:job_uuid>/conversation/<uuid:transcript_uuid>/",
         views.job_conversation,

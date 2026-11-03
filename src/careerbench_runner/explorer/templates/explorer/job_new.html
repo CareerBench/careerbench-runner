@@ -1,0 +1,111 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}New job &middot; {{ project_name }} Explorer{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-[900px] px-[30px] pb-[60px] pt-[34px]">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+    <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
+    <span class="text-line">/</span>
+    <span class="text-aubergine">New job</span>
+  </div>
+  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">New job</h1>
+  <p class="mt-2 text-[14.5px] leading-normal text-mid">
+    One conversation per persona, goal and repeat. The next step shows which models the job
+    will call and who bills for them; nothing runs until you confirm there.
+  </p>
+
+  <form method="post" class="cb-form mt-6 rounded-card bg-white p-[22px_24px] shadow-card" novalidate>
+    {% csrf_token %}
+    {% include "explorer/_form_errors.html" %}
+
+    <div class="grid gap-5">
+      {% include "explorer/_form_field.html" with field=form.job_name %}
+      <div>
+        {% include "explorer/_form_field.html" with field=form.target %}
+        <div class="mt-1 text-[11.5px] text-muted">Only ready targets are listed. <a class="text-peri hover:opacity-80" href="{% url 'explorer:target_new' %}">New target</a></div>
+      </div>
+      {% if form.fields.personas.queryset.exists %}
+      {% include "explorer/_form_field.html" with field=form.personas checks=True %}
+      {% else %}
+      <div class="text-[13px] text-fail-fg">No personas are loaded. Run <span class="font-mono">just load-content</span> first.</div>
+      {% endif %}
+      {% if form.fields.goals.queryset.exists %}
+      {% include "explorer/_form_field.html" with field=form.goals checks=True %}
+      {% else %}
+      <div class="text-[13px] text-fail-fg">No published goals are loaded. Run <span class="font-mono">just load-content</span> first.</div>
+      {% endif %}
+      <div class="grid gap-5 sm:grid-cols-2">
+        {% include "explorer/_form_field.html" with field=form.multiplier %}
+        <div>
+          <label class="flex items-center gap-2 text-[12.5px] font-semibold text-aubergine">{{ form.auto_evaluate }} {{ form.auto_evaluate.label }}</label>
+          <div class="mt-1 text-[11.5px] leading-snug text-muted">{{ form.auto_evaluate.help_text }}</div>
+        </div>
+      </div>
+      <div id="eval-picker">
+        {% if form.fields.evals.queryset.exists %}
+        {% include "explorer/_form_field.html" with field=form.evals checks=True %}
+        {% else %}
+        <div class="text-[13px] text-fail-fg">No published evals are loaded, so there is nothing to auto-evaluate. Run <span class="font-mono">just load-content</span> first.</div>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="mt-6 flex flex-wrap items-center gap-4">
+      <button type="submit" name="action" value="review" class="inline-flex items-center rounded-full bg-aubergine px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Review costs</button>
+      <span id="conversation-count" class="text-[13px] text-mid"></span>
+      <a href="{% url 'explorer:jobs_list' %}" class="text-[13px] text-muted hover:opacity-80">Cancel</a>
+    </div>
+  </form>
+</div>
+
+<script>
+  (function () {
+    var form = document.querySelector('.cb-form');
+    var out = document.getElementById('conversation-count');
+    var autoEvaluate = form.querySelector('input[name="auto_evaluate"]');
+    var evalPicker = document.getElementById('eval-picker');
+    function boxes(name) {
+      return form.querySelectorAll('input[type="checkbox"][name="' + name + '"]');
+    }
+    function count(name) {
+      return form.querySelectorAll('input[name="' + name + '"]:checked').length;
+    }
+    function plural(n, word) {
+      return n + ' ' + word + (n === 1 ? '' : 's');
+    }
+    function setAll(name, checked) {
+      boxes(name).forEach(function (box) { box.checked = checked; });
+      sync();
+    }
+    form.querySelectorAll('[data-check-all]').forEach(function (button) {
+      button.addEventListener('click', function () { setAll(button.getAttribute('data-check-all'), true); });
+    });
+    form.querySelectorAll('[data-check-none]').forEach(function (button) {
+      button.addEventListener('click', function () { setAll(button.getAttribute('data-check-none'), false); });
+    });
+    function sync() {
+      form.querySelectorAll('[data-selected-count]').forEach(function (el) {
+        var name = el.getAttribute('data-selected-count');
+        el.textContent = count(name) + ' of ' + boxes(name).length + ' selected';
+      });
+      evalPicker.classList.toggle('hidden', !autoEvaluate.checked);
+
+      var multiplier = Math.max(0, parseInt(form.querySelector('input[name="multiplier"]').value, 10) || 0);
+      var personas = count('personas');
+      var goals = count('goals');
+      var conversations = personas * goals * multiplier;
+      var text = 'This will run ' + plural(personas, 'persona') + ' \u00d7 ' + plural(goals, 'goal') +
+        ' \u00d7 ' + multiplier + ' = ' + plural(conversations, 'conversation') + '.';
+      if (autoEvaluate.checked) {
+        var evals = count('evals');
+        text += ' Scored against ' + plural(evals, 'eval') + ': ' + plural(conversations * evals, 'judged pair') + '.';
+      }
+      out.textContent = text;
+    }
+    form.addEventListener('change', sync);
+    form.addEventListener('input', sync);
+    sync();
+  })();
+</script>
+{% endblock %}

@@ -108,3 +108,23 @@
   border: 3px solid var(--cream);
 }
 ::-webkit-scrollbar-track { background: transparent; }
+
+/* Explorer forms (New target, New job): Tailwind's preflight strips native control styling. */
+.cb-form input[type="text"],
+.cb-form input[type="number"],
+.cb-form select,
+.cb-form textarea {
+  width: 100%;
+  border: 1px solid #D8D8D8;
+  border-radius: 8px;
+  background: #fff;
+  padding: 7px 10px;
+  font-size: 13.5px;
+  color: #413A53;
+}
+.cb-form textarea { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12.5px; }
+.cb-form input:focus,
+.cb-form select:focus,
+.cb-form textarea:focus { outline: 2px solid #B2C0F7; outline-offset: 0; }
+.cb-form .cb-checks > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 16px; max-height: 260px; overflow-y: auto; }
+.cb-form .cb-checks label { display: flex; align-items: center; gap: 8px; font-size: 13px; }

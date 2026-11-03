@@ -90,9 +90,9 @@ class RegistryTests(SimpleTestCase):
             reg.default()
 
     def test_the_shipped_interfaces_are_registered_by_their_apps(self) -> None:
-        self.assertEqual(set(registry.keys()), {"echo", "openrouter"})
+        self.assertEqual(set(registry.keys()), {"echo", "openrouter", "anthropic"})
         self.assertEqual(registry.default().key, "echo")
-        self.assertEqual(set(registry.for_queue(queues.GEN)), {"echo", "openrouter"})
+        self.assertEqual(set(registry.for_queue(queues.GEN)), {"echo", "openrouter", "anthropic"})
         self.assertEqual(queues.queue_for_interface("echo"), queues.GEN)
 
 

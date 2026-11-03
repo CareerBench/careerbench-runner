@@ -6,6 +6,7 @@
 <div class="mx-auto max-w-[1180px] px-[30px] pb-[60px] pt-[34px]">
   <div class="mb-2 text-[13px] text-muted">{{ project_name }} Explorer &middot; synthetic data</div>
 
+  <div class="flex flex-wrap items-end justify-between gap-5">
   <div class="min-w-0">
     <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-peri">Synthetic jobs</div>
     <h1 class="mt-2 max-w-[640px] font-display text-[38px] font-semibold leading-[1.08] text-aubergine">
@@ -16,6 +17,8 @@
       browsed while it generates. Once a job is evaluated, its eval runs show up
       on the <a class="text-peri hover:opacity-80" href="{% url 'explorer:runs_list' %}">Runs</a> page.
     </p>
+  </div>
+  <a href="{% url 'explorer:job_new' %}" class="inline-flex items-center rounded-full bg-aubergine px-4 py-2 text-[13px] font-semibold text-white no-underline hover:opacity-90">New job</a>
   </div>
 
   {% if jobs %}
@@ -66,7 +69,8 @@
   </div>
   {% else %}
   <div class="py-10 text-center text-sm text-muted">
-    No synthetic jobs found. Submit one via <span class="font-mono">POST /api/generate-synthetic-data</span> to see it here.
+    No synthetic jobs yet. Start one with <a class="text-peri hover:opacity-80" href="{% url 'explorer:job_new' %}">New job</a>,
+    or through <span class="font-mono">POST /api/generate-synthetic-data</span>.
   </div>
   {% endif %}
 </div>

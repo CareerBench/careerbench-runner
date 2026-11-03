@@ -1,15 +1,33 @@
-"""Content loader: goals without external refs load with a warning."""
+"""Content loader: goals without external refs still load; only interfaces that refuse them are warned about."""
 from __future__ import annotations
 
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from django.test import TestCase
 
 from careerbench_runner.content.loader import ContentLoader
 from careerbench_runner.content.models import GoalDefinition
+from careerbench_runner.targets.interfaces.echo.session import EchoSession
+from careerbench_runner.targets.protocol import TargetSession
+from careerbench_runner.targets.registry import TargetInterface, registry
+
+
+class NeedsExternalId(TargetInterface):
+    """An advisor that starts each conversation from its own id for the goal."""
+
+    key = "needs_ref"
+
+    def session_class(self) -> type[TargetSession]:
+        return EchoSession
+
+    def validate_goals(self, goals: Sequence[GoalDefinition]) -> None:
+        for goal in goals:
+            if "external_id" not in goal.external_refs:
+                raise ValueError(f"no external_id for {goal.slug}")
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -51,18 +69,27 @@ class GoalLoaderTests(TestCase):
         with self.assertRaises(FileNotFoundError):
             ContentLoader(self.root, goal_map_path=self.root / "absent.yaml").load()
 
-    def test_unmapped_published_goal_loads_with_warning(self) -> None:
+    def test_unmapped_goals_raise_no_warning_when_every_interface_runs_them(self) -> None:
         result = ContentLoader(self.root, goal_map_path=self.map_path).load()
         self.assertEqual(result.goals.errors, [])
         self.assertEqual(result.goals.created, 2)
-        self.assertEqual(len(result.goals.warnings), 1)
-        self.assertIn("unmapped_goal", result.goals.warnings[0])
-        self.assertIn("no external refs", result.goals.warnings[0])
+        self.assertEqual(result.goals.warnings, [])
         mapped = GoalDefinition.objects.get(content_id=self.mapped_id)
         unmapped = GoalDefinition.objects.get(content_id=self.unmapped_id)
         self.assertEqual(mapped.external_refs, {"external_id": str(self.ref)})
         self.assertEqual(unmapped.external_refs, {})
         self.assertEqual(unmapped.status, "published")
+
+    def test_an_interface_that_needs_a_ref_is_warned_about_each_unmapped_goal(self) -> None:
+        registry.register(NeedsExternalId)
+        self.addCleanup(registry.unregister, NeedsExternalId.key)
+        for load in ("first", "unchanged reload"):
+            with self.subTest(load=load):
+                result = ContentLoader(self.root, goal_map_path=self.map_path).load()
+                self.assertEqual(
+                    result.goals.warnings,
+                    ["goals/unmapped_goal: can't run on needs_ref targets: no external_id for unmapped_goal"],
+                )
 
     def test_a_map_only_change_updates_the_refs_of_unchanged_goals(self) -> None:
         ContentLoader(self.root, goal_map_path=self.map_path).load()

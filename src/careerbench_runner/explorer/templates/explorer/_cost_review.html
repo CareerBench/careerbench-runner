@@ -1,0 +1,17 @@
+<div class="rounded-card border-2 border-coral bg-white p-[20px_24px] shadow-card">
+  <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-orange">This will incur costs</div>
+  <p class="mt-2 text-[14.5px] leading-normal text-mid">
+    {{ review.conversations }} conversation{{ review.conversations|pluralize }} against
+    <strong class="font-semibold text-aubergine">{{ review.target_name }}</strong>.
+    These calls are billed to the accounts named below as soon as the job starts.
+  </p>
+  {% for warning in review.warnings %}
+  <div class="mt-3 rounded-[9px] bg-fail-bg px-3.5 py-2.5 text-[13px] text-fail-fg">{{ warning }}</div>
+  {% endfor %}
+  <dl class="mt-4 grid grid-cols-1 gap-x-5 gap-y-3 text-[13.5px] sm:grid-cols-[130px_1fr]">
+    {% for line in review.lines %}
+    <dt class="font-semibold text-aubergine">{{ line.label }}</dt>
+    <dd class="leading-normal text-mid">{{ line.text }}</dd>
+    {% endfor %}
+  </dl>
+</div>

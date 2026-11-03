@@ -58,6 +58,8 @@ INSTALLED_APPS = [
     "careerbench_runner.targets.interfaces.echo",
     # A plain LLM advisor through OpenRouter (needs OPENROUTER_API_KEY to create targets).
     "careerbench_runner.targets.interfaces.openrouter",
+    # A plain Claude advisor on the Anthropic API (needs ANTHROPIC_API_KEY to create targets).
+    "careerbench_runner.targets.interfaces.anthropic",
 ]
 
 MIDDLEWARE = [
@@ -191,6 +193,7 @@ ANTHROPIC_API_KEY = CAREERBENCH.providers.anthropic_api_key
 ANTHROPIC_BASE_URL = CAREERBENCH.providers.anthropic_base_url
 ANTHROPIC_THINKING_TYPE = CAREERBENCH.providers.anthropic_thinking_type
 ANTHROPIC_THINKING_EFFORT = CAREERBENCH.providers.anthropic_thinking_effort
+ANTHROPIC_ADVISOR_MAX_RETRIES = CAREERBENCH.providers.anthropic_advisor_max_retries
 OPENROUTER_API_KEY = CAREERBENCH.providers.openrouter_api_key
 OPENROUTER_BASE_URL = CAREERBENCH.providers.openrouter_base_url
 OPENROUTER_MAX_RETRIES = CAREERBENCH.providers.openrouter_max_retries

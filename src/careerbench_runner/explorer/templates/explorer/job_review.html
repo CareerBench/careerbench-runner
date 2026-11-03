@@ -1,0 +1,25 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}Review costs &middot; {{ project_name }} Explorer{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-[900px] px-[30px] pb-[60px] pt-[34px]">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
+    <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
+    <span class="text-line">/</span>
+    <span class="text-aubergine">New job</span>
+    <span class="text-line">/</span>
+    <span class="text-aubergine">Review costs</span>
+  </div>
+  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">Review and start: {{ form.cleaned_data.job_name }}</h1>
+
+  <div class="mt-6">{% include "explorer/_cost_review.html" %}</div>
+
+  <form method="post" class="mt-6 flex flex-wrap items-center gap-3">
+    {% csrf_token %}
+    {% for field in form %}{{ field.as_hidden }}{% endfor %}
+    <button type="submit" name="action" value="start" class="inline-flex items-center rounded-full bg-orange px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Start job (incurs costs)</button>
+    <button type="submit" name="action" value="edit" class="inline-flex items-center rounded-full border border-line bg-white px-4 py-2 text-[13px] font-semibold text-aubergine hover:bg-offwhite">Back</button>
+  </form>
+</div>
+{% endblock %}
