@@ -8,8 +8,11 @@ from the `SyntheticJob` / `EvalRun` / `Transcript` / `EvalResult` schema; there
 are no Explorer-specific models.
 
 - **URL:** http://127.0.0.1:1080/
-- **Auth:** staff-only. A fresh install sends you to `/setup/` to create the first admin
-  account; after that, log in at `/admin/`. The pages that change things use the staff login
+- **Auth:** staff-only. On your own machine no-login mode signs every browser in as a
+  built-in admin with no password (`core/local_login.py`; only with `DEBUG` on, the ports on
+  a loopback `CAREERBENCH_BIND_HOST`, and the page opened at `localhost` or a loopback IP;
+  `LOCAL_NO_LOGIN=0` turns it off). Otherwise a fresh install sends you to `/setup/` to
+  create the first admin account; after that, log in at `/admin/`. The pages that change things use the staff login
   and Django's CSRF protection; they need no API key. Settings needs an admin (superuser).
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py`, the view-model logic in
   `queries.py`, the forms in `forms.py`, setup and Settings in `setup_views.py`, and the New
@@ -23,7 +26,7 @@ their checks and error messages are the API's, shown on the page.
 
 | Page | Route | Does |
 |------|-------|------|
-| Setup | `/setup/` | Only until the first admin exists: email, password, and you are signed in |
+| Setup | `/setup/` | Only until the first admin with a password exists, and never in no-login mode: email, password, and you are signed in |
 | Settings | `/settings/` | Provider API keys (a saved key takes precedence over `.env` and reaches the workers on their next task; only its last four characters are ever shown), Load content from the bench checkout at `CONTENT_PATH` with the loader's counts, and runner API keys for Swagger and scripts (create, shown once; revoke) |
 | Targets | `/targets/` | Every target with its interface, model, status and creation date; "Start a job" on ready ones |
 | New target | `/targets/new/` | Name and interface, then the interface's fields: model, effort, `max_tokens` and prompt for `anthropic`; model, temperature, `max_tokens` and prompt for `openrouter`; a URL and JSON options for any other interface. The model field suggests ids from the provider's model list as you type (Anthropic's needs an Anthropic key; lists are cached for ten minutes, and if one can't be fetched the field is a plain text box with a note saying why). Any id can still be typed, and Anthropic and OpenRouter targets have their model checked before they are saved; creating a target costs nothing |

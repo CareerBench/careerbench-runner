@@ -54,7 +54,8 @@ git clone https://github.com/CareerBench/bench-content-sample.git ../eval-person
 just build && just up -d
 ```
 
-Then open http://127.0.0.1:1080/ and create your admin account. On **Settings**, add a
+Then open http://127.0.0.1:1080/; no account or password is needed while the runner only
+listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`). On **Settings**, add a
 provider key and click **Load content**; then create a target and start a job from **New job**.
 [Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
 with Swagger or curl. Keys can also go in `.env` (copy `.env.example`), and `just admin`,

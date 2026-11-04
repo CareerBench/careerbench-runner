@@ -10,12 +10,14 @@ from django.conf import settings
 from django.contrib import admin, messages
 from django.contrib.auth import get_user_model, login
 from django.contrib.auth.decorators import user_passes_test
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 from rest_framework_api_key.models import APIKey
 
 from careerbench_runner.content.loader import ContentLoader
+from careerbench_runner.core.local_login import no_login_applies
 from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
 from careerbench_runner.core.provider_keys import key_statuses
 from careerbench_runner.explorer.forms import ProviderKeyForm, RunnerApiKeyForm, SetupForm
@@ -29,20 +31,22 @@ admin_required = user_passes_test(is_admin, login_url="admin:login")
 
 
 def admin_exists() -> bool:
-    return get_user_model().objects.filter(is_superuser=True, is_active=True).exists()
+    """Whether an admin can log in with a password; no-login mode's built-in admin can't."""
+    admins = get_user_model().objects.filter(is_superuser=True, is_active=True)
+    return admins.exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX).exists()
 
 
 def admin_login(request: HttpRequest) -> HttpResponse:
     """The admin's login page, except before the first admin exists: then the setup page."""
-    if not admin_exists():
+    if not admin_exists() and not no_login_applies(request):
         return redirect("explorer:setup")
     return admin.site.login(request)
 
 
 @require_http_methods(["GET", "POST"])
 def setup(request: HttpRequest) -> HttpResponse:
-    """Create the first admin account. Gone for good once one exists."""
-    if admin_exists():
+    """Create the first admin account. Gone for good once one exists, and not needed in no-login mode."""
+    if admin_exists() or no_login_applies(request):
         return redirect("explorer:settings")
     form = SetupForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
@@ -155,6 +159,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         "api_key_form": RunnerApiKeyForm(),
         "runner_keys": runner_key_rows(),
         "content_path": settings.CONTENT_PATH,
+        "no_login": no_login_applies(request),
     }
     context.update(extra_context)
     return render(request, "explorer/settings.html", context)

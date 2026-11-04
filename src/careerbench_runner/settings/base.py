@@ -34,6 +34,8 @@ SECRET_KEY = CAREERBENCH.django.secret_key
 DEBUG = CAREERBENCH.django.debug
 ALLOWED_HOSTS = CAREERBENCH.django.allowed_hosts
 CSRF_TRUSTED_ORIGINS = CAREERBENCH.django.csrf_trusted_origins
+LOCAL_NO_LOGIN = CAREERBENCH.django.local_no_login
+BIND_HOST = CAREERBENCH.django.bind_host
 ENVIRONMENT_NAME = CAREERBENCH.django.environment
 PROJECT_NAME = CAREERBENCH.django.project_name
 
@@ -70,6 +72,7 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "careerbench_runner.core.local_login.LocalNoLoginMiddleware",  # off unless DEBUG and loopback-only
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     "careerbench_runner.core.provider_keys.ProviderKeysMiddleware",  # keys saved on the Settings page

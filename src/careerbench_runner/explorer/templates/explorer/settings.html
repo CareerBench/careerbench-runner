@@ -10,6 +10,14 @@
     <a class="text-peri hover:opacity-80" href="{% url 'explorer:target_new' %}">create a target</a> and
     <a class="text-peri hover:opacity-80" href="{% url 'explorer:job_new' %}">start a job</a>.
   </p>
+  {% if no_login %}
+  <p class="mt-4 rounded-card bg-offwhite p-[12px_16px] text-[12.5px] leading-snug text-mid" role="note">
+    <span class="font-semibold text-aubergine">No login needed on this machine.</span>
+    The runner only answers 127.0.0.1, so every browser here is signed in as the built-in admin. Opening it to
+    your network (<span class="font-mono">CAREERBENCH_BIND_HOST</span>) or through a tunnel brings the login back;
+    to require one anyway, set <span class="font-mono">LOCAL_NO_LOGIN=0</span> in .env.
+  </p>
+  {% endif %}
 
   <section class="mt-8 rounded-card bg-white p-[22px_24px] shadow-card">
     <h2 class="font-display text-[20px] font-semibold text-aubergine">Provider API keys</h2>

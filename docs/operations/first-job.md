@@ -2,8 +2,7 @@
 
 From a running stack to a downloaded set of conversations, first in the browser, then
 the same steps with Swagger or curl for scripting. It assumes
-[Running it locally](running-locally.md) is done: your admin account exists, and on
-**Settings** you have saved a provider key and loaded the content (this page uses an
+[Running it locally](running-locally.md) is done: on **Settings** you have saved a provider key and loaded the content (this page uses an
 Anthropic key; the OpenRouter variant is shown next to it).
 
 Every job makes paid calls: the persona model plays the learner on every turn, the
@@ -13,7 +12,8 @@ typically a few cents.
 
 ## In the browser
 
-Open the Explorer at http://127.0.0.1:1080/ and log in with your admin account.
+Open the Explorer at http://127.0.0.1:1080/ (on your own machine you are signed in
+automatically; otherwise log in with your admin account).
 
 1. **Create a target.** Open **Targets**, then **New target**. Name it, pick the
    `anthropic` interface and fill in:

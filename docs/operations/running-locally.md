@@ -41,8 +41,13 @@ just build
 just up -d                         # -d: in the background; the api applies migrations as it starts
 ```
 
-Then open http://127.0.0.1:1080/. A fresh install asks you to create the admin account
-(the email is the login for the Explorer, the docs and /admin/). On **Settings**:
+Then open http://127.0.0.1:1080/. There is no account to create: while the ports are on
+127.0.0.1 (the default) and you browse to `localhost` or `127.0.0.1`, every browser on
+this machine is signed in as a built-in admin, `admin@localhost`, which has no password
+(no-login mode; `LOCAL_NO_LOGIN=0` in `.env` turns it off). Anywhere else, such as
+through a tunnel or with the ports open to your network, a fresh install asks you to create
+an admin account instead (the email is the login for the Explorer, the docs and /admin/).
+On **Settings**:
 
 1. Paste a provider key: Anthropic covers the persona, the judges and `anthropic` targets.
    A saved key takes precedence over `.env` and reaches the workers without a restart.
@@ -55,8 +60,8 @@ Everything there also works from a terminal: keys in `.env` (copy `.env.example`
 
 | Surface | URL |
 |---|---|
-| Eval Explorer | http://127.0.0.1:1080/ (staff login) |
-| Settings (keys, content, runner API keys) | http://127.0.0.1:1080/settings/ (admin login) |
+| Eval Explorer | http://127.0.0.1:1080/ (no login on this machine, a staff login elsewhere) |
+| Settings (keys, content, runner API keys) | http://127.0.0.1:1080/settings/ (no login on this machine, an admin login elsewhere) |
 | Targets and New target | http://127.0.0.1:1080/targets/ |
 | New job | http://127.0.0.1:1080/jobs/new/ |
 | API and Swagger | http://127.0.0.1:1080/api/docs |
@@ -108,12 +113,16 @@ in-progress and failed conversation right away (and bills them again).
 The stack publishes its ports on `127.0.0.1` only: the API on 1080, Postgres on 5433
 and Redis on 6381 answer this machine and nothing else on your network. That matters
 because the development stack is not built to be exposed: `DEBUG` is on, Postgres uses
-the well-known `careerbench` password and Redis has none.
+the well-known `careerbench` password, Redis has none, and the Explorer needs no login
+(no-login mode).
 
 To reach it from another device, set `CAREERBENCH_BIND_HOST=0.0.0.0` in `.env`, add the
 address you'll browse to (such as `192.168.1.20`) to `DJANGO_ALLOWED_HOSTS`, and run
-`just up -d`. Do that only on a network you trust, after changing `DJANGO_SECRET_KEY`
-and using a strong admin password; Postgres and Redis open up too. Behind a tunnel or
+`just up -d`. Do that only on a network you trust, after changing `DJANGO_SECRET_KEY`;
+Postgres and Redis open up too. No-login mode switches itself off, so the Explorer asks you
+to create an admin account: give it a strong password. A tunnel (ngrok, Tailscale Serve)
+gets the login page too, because it arrives under its own host name rather than
+`localhost`. Behind a tunnel or
 HTTPS proxy (ngrok, Tailscale Serve, editor port forwarding), also add its origin,
 `https://` included, to `DJANGO_CSRF_TRUSTED_ORIGINS`, or the Explorer's forms get a 403. Containers on the
 same compose network are unaffected either way, and so are calls from the workers out

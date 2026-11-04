@@ -12,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from rest_framework_api_key.models import APIKey
 
+from careerbench_runner.core.local_login import LOCAL_ADMIN_EMAIL
 from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
 from careerbench_runner.core.provider_keys import applied_keys
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
@@ -49,6 +50,78 @@ class FirstRunSetupTests(TestCase):
         self.assertRedirects(response, "/settings/", fetch_redirect_response=False)
         self.assertFalse(get_user_model().objects.filter(email="second@example.com").exists())
         self.assertEqual(self.client.get("/admin/login/").status_code, 200)
+
+
+@override_settings(
+    STORAGES=_TEST_STORAGES,
+    DEBUG=True,
+    LOCAL_NO_LOGIN=True,
+    BIND_HOST="127.0.0.1",
+    ALLOWED_HOSTS=["localhost", "127.0.0.1", "abc.ngrok.app"],
+)
+class NoLoginModeTests(TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.client = Client(HTTP_HOST="localhost:1080")
+
+    def assertSentToLogin(self, response) -> None:
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/admin/login/", response["Location"])
+
+    def test_a_fresh_install_goes_straight_to_settings(self) -> None:
+        response = self.client.get("/settings/")
+        self.assertContains(response, "No login needed on this machine.")
+        local_admin = get_user_model().objects.get()
+        self.assertEqual(local_admin.email, LOCAL_ADMIN_EMAIL)
+        self.assertTrue(local_admin.is_superuser)
+        self.assertFalse(local_admin.has_usable_password())
+
+    def test_setup_and_the_login_page_are_skipped(self) -> None:
+        self.assertRedirects(self.client.get("/setup/"), "/settings/", fetch_redirect_response=False)
+        self.assertRedirects(self.client.get("/admin/login/"), "/admin/", fetch_redirect_response=False)
+        self.assertEqual(self.client.get("/admin/").status_code, 200)
+
+    def test_a_loopback_ip_works_like_localhost(self) -> None:
+        for host in ("127.0.0.1:1080", "[::1]:1080"):
+            with self.subTest(host=host), self.settings(ALLOWED_HOSTS=["127.0.0.1", "[::1]"]):
+                self.assertEqual(Client(HTTP_HOST=host).get("/settings/").status_code, 200)
+
+    def test_a_tunnel_still_gets_the_setup_page(self) -> None:
+        tunnel = Client(HTTP_HOST="abc.ngrok.app")
+        self.assertSentToLogin(tunnel.get("/settings/"))
+        self.assertRedirects(tunnel.get("/admin/login/"), "/setup/", fetch_redirect_response=False)
+        self.assertFalse(get_user_model().objects.exists())
+
+    def test_it_is_off_when_any_condition_fails(self) -> None:
+        conditions = {
+            "production or the test runner": {"DEBUG": False},
+            "turned off in .env": {"LOCAL_NO_LOGIN": False},
+            "ports open to the network": {"BIND_HOST": "0.0.0.0"},
+        }
+        for reason, overrides in conditions.items():
+            with self.subTest(reason), self.settings(**overrides):
+                self.assertSentToLogin(self.client.get("/settings/"))
+
+    def test_turning_it_off_brings_back_the_setup_page(self) -> None:
+        self.client.get("/settings/")
+        with self.settings(LOCAL_NO_LOGIN=False):
+            self.assertSentToLogin(self.client.get("/settings/"))
+            self.assertRedirects(self.client.get("/admin/login/"), "/setup/", fetch_redirect_response=False)
+
+    def test_a_deactivated_local_admin_is_not_signed_in(self) -> None:
+        self.client.get("/settings/")
+        get_user_model().objects.filter(email=LOCAL_ADMIN_EMAIL).update(is_active=False)
+        self.assertSentToLogin(self.client.get("/settings/"))
+
+    def test_a_password_login_is_kept(self) -> None:
+        get_user_model().objects.create_superuser(email="me@example.com", password="pw-pw-pw-pw")
+        self.client.login(email="me@example.com", password="pw-pw-pw-pw")
+        response = self.client.get("/settings/")
+        self.assertEqual(response.wsgi_request.user.email, "me@example.com")
+        self.assertFalse(get_user_model().objects.filter(email=LOCAL_ADMIN_EMAIL).exists())
+
+    def test_the_api_still_needs_a_key(self) -> None:
+        self.assertEqual(self.client.get("/api/targets").status_code, 401)
 
 
 class AdminClientMixin:

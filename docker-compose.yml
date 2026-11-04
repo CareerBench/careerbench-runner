@@ -12,6 +12,8 @@ x-app: &app
     DJANGO_SETTINGS_MODULE: careerbench_runner.settings.development
     POSTGRES_HOST: db
     REDIS_URL: redis://redis:6379/0
+    # The same address the ports below are published on; anything but loopback turns LOCAL_NO_LOGIN off.
+    CAREERBENCH_BIND_HOST: ${CAREERBENCH_BIND_HOST:-127.0.0.1}
   depends_on:
     db:
       condition: service_healthy
@@ -46,7 +48,7 @@ services:
   api:
     <<: *app
     command: ["docker/run_django.sh"]
-    # Loopback only by default: DEBUG is on and the admin password is local. See CAREERBENCH_BIND_HOST in .env.example.
+    # Loopback only by default: DEBUG is on and no login is needed. See CAREERBENCH_BIND_HOST in .env.example.
     ports:
       - "${CAREERBENCH_BIND_HOST:-127.0.0.1}:${CAREERBENCH_PORT:-1080}:8090"
 
