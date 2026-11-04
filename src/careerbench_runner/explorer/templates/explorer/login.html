@@ -1,0 +1,35 @@
+{% extends "explorer/auth_base.html" %}
+
+{% block title %}Sign in &middot; {{ project_name }}{% endblock %}
+
+{% block heading %}Sign in{% endblock %}
+{% block lede %}Use your runner account. The same login opens the docs and /admin/.{% endblock %}
+
+{% block card %}
+<form method="post" action="{{ app_path }}" class="cb-form flex flex-col gap-5" novalidate>
+  {% csrf_token %}
+  {% if form.non_field_errors or form.errors %}
+  <div class="rounded-tile bg-danger-soft px-4 py-3 text-[14px] text-danger" role="alert">
+    {% if form.non_field_errors %}{% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}{% else %}Please correct the errors below.{% endif %}
+  </div>
+  {% endif %}
+  {% if user.is_authenticated %}
+  <div class="rounded-tile bg-tint px-4 py-3 text-[14px] text-ink-2" role="note">
+    You are signed in as {{ user.get_username }}, but that account can&rsquo;t open this page. Sign in with a different account?
+  </div>
+  {% endif %}
+  <div class="flex flex-col gap-1.5">
+    <label for="{{ form.username.id_for_label }}" class="cb-label">Email</label>
+    {{ form.username }}
+    {% for error in form.username.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+  </div>
+  <div class="flex flex-col gap-1.5">
+    <label for="{{ form.password.id_for_label }}" class="cb-label">Password</label>
+    {{ form.password }}
+    {% for error in form.password.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+  </div>
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit" class="cb-btn-primary cb-btn-block">Sign in</button>
+  <span class="cb-help">Forgotten your password? Reset it from a terminal with <span class="cb-mono">docker compose exec api python manage.py changepassword &lt;email&gt;</span>.</span>
+</form>
+{% endblock %}

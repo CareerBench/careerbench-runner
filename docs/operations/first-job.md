@@ -5,18 +5,18 @@ the same steps with Swagger or curl for scripting. It assumes
 [Running it locally](running-locally.md) is done: on **Settings** you have saved a provider key and loaded the content (this page uses an
 Anthropic key; the OpenRouter variant is shown next to it).
 
-Every job makes paid calls: the persona model plays the learner on every turn, the
-advisor answers on every turn (unless the target is `echo`), and Auto-evaluate adds the
-judges. A job with one persona, one goal and Auto-evaluate off is a cheap first test,
-typically a few cents.
+Every dataset makes paid calls: the learner (persona) model plays the learner on every
+turn and the advisor answers on every turn (unless the target is `echo`). Evaluating it
+adds the judges. A dataset of one persona and one goal is a cheap first test, typically
+a few cents. In the UI a job is called a dataset; the API keeps the name job.
 
 ## In the browser
 
-Open the Explorer at http://127.0.0.1:1080/ (on your own machine you are signed in
-automatically; otherwise log in with your admin account).
+Open the Runner at http://127.0.0.1:1080/ (on your own machine you are signed in
+automatically; otherwise sign in with your admin account).
 
-1. **Create a target.** Open **Targets**, then **New target**. Name it, pick the
-   `anthropic` interface and fill in:
+1. **Create a target.** Open **Targets**. Pick the `anthropic` interface, fill in its
+   options and name it:
     - **Model**: Anthropic's native id, such as `claude-sonnet-4-6`. Start typing and
       the field suggests the models your Anthropic key can use.
     - **Effort**: required. `none` (no thinking) is the cheapest and a good start.
@@ -27,30 +27,37 @@ automatically; otherwise log in with your admin account).
    (`anthropic/claude-sonnet-4.6`), which the field also suggests as you type; it has a
    temperature field instead of effort.
 
-   The interface ships with the runner, but a target is one advisor configuration you
-   choose, so you create one per model or prompt you want to compare. Targets can't be
-   edited: to change the model or prompt, create another one. Saving checks that the
+   **Send a test message** checks the advisor answers before you save (one small paid
+   call). The interface ships with the runner, but a target is one advisor configuration
+   you choose, so you create one per model or prompt you want to compare. Targets can't
+   be edited: to change the model or prompt, create another one. Saving checks that the
    model exists and costs nothing.
 
-2. **Start a job.** Open **New job** (or "Start a job" next to the target). Pick the
-   target, check one persona and one goal, keep the multiplier at 1 and leave
-   **Auto-evaluate** off: one conversation is a cheap test, and Auto-evaluate starts
-   paid scoring by the judge panel when the job finishes. Click **Review costs**.
+2. **Generate a dataset.** Open **Synthetic data**. Name the dataset and pick the
+   target. Under personas and goals choose **Choose** and tick one of each, and under
+   how many conversations pick **Every persona × every goal** with one run per pair:
+   one conversation is a cheap test. (For a real comparison, keep **All published** or
+   **Filter by label** and a **Random sample** with a fixed seed, so a second target gets
+   the same pairs.) The What will run box counts the conversations as you go. Click
+   **Review costs**.
 
    The review page says who will bill you before anything runs: the advisor's provider,
-   model and effort, the persona model, the judges if Auto-evaluate is on, and the
-   number of conversations. Click **Start job (incurs costs)**.
+   model and effort, the learner model, the number of conversations and the message
+   cap. Click **Start generating (incurs costs)**.
 
-3. **Watch it run.** The job page fills in as conversations progress; reload it to
+3. **Watch it run.** The dataset page fills in as conversations progress; reload it to
    follow along. If nothing moves after a minute, `just logs worker` shows what the
    worker is doing ([Troubleshooting](running-locally.md#troubleshooting)).
 
-4. **Get the results.** **Download JSON** on the job page saves every conversation
+4. **Get the results.** **Download JSON** on the dataset page saves every conversation
    with its messages. If any conversations failed, **Resume failed conversations**
    runs them again from the start, after the same cost review.
 
-To score the job later, start an eval run with `POST /api/evaluate-job`
-([Bench content and evals](../concepts/evals-and-content.md)).
+5. **Evaluate it (optional, paid).** Open **Evaluations**, pick the finished dataset,
+   keep **All published** evals and **Use each eval's configured judge**, and review the
+   costs: the page lists the conversation × eval pairs and the judge calls each makes.
+   **Start evaluation (incurs costs)**, then open the run from **All runs** for the
+   persona × goal grid and the per-eval results.
 
 ## Scripting it with Swagger or curl
 
@@ -58,7 +65,7 @@ To score the job later, start an eval run with `POST /api/evaluate-job`
 
 The same API runs as a hosted service, where the key keeps strangers from spending
 your provider keys. Locally it still matters: without it, any web page open in your
-browser could send a request to `127.0.0.1:1080` and start paid jobs. The Explorer
+browser could send a request to `127.0.0.1:1080` and start paid jobs. The browser
 pages above use your staff login instead.
 
 Create one under **Runner API keys** on **Settings** (or with `just apikey-create my-laptop`).

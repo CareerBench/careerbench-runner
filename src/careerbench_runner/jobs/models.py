@@ -1,6 +1,7 @@
 """Job and transcript ORM models."""
 from __future__ import annotations
 
+from django.conf import settings
 from django.db import models
 
 from careerbench_runner.jobs.enums import JudgeBatchStage, JudgeBatchStatus, JudgeMode, EvalResultStatus, JobStatus, MessageRole, TranscriptStatus
@@ -55,6 +56,14 @@ class SyntheticJob(AbstractJob):
             "and a later evaluate-job that omits those fields use this."
         ),
     )
+    generation_spec = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            "How the transcripts were chosen and capped: sample_size, seed and "
+            "pairs_available when sampled, and max_turns. Null on jobs created before sampling existed."
+        ),
+    )
     target = models.ForeignKey(
         "targets.Target",
         on_delete=models.PROTECT,
@@ -69,6 +78,15 @@ class SyntheticJob(AbstractJob):
 
     def __str__(self) -> str:
         return self.name or str(self.uuid)[:8]
+
+    @property
+    def max_messages(self) -> int:
+        """Messages (both sides) before a transcript stops: 2 × max_turns, else the deployment default."""
+        spec = self.generation_spec or {}
+        max_turns = spec.get("max_turns")
+        if max_turns:
+            return 2 * int(max_turns)
+        return settings.MAX_MESSAGES_PER_TRANSCRIPT
 
 
 class TranscriptQuerySet(models.QuerySet):
@@ -228,6 +246,20 @@ class EvalRun(AbstractJob):
         default=JudgeMode.SYNC,
         help_text="sync: one call per pair as it is dispatched; batch: provider batches polled by beat.",
     )
+    judge_source = models.CharField(
+        max_length=16,
+        choices=[("configured", "Each eval's own judges"), ("override", "One panel for every eval")],
+        default="override",
+        help_text=(
+            "configured: an eval with a judge_config is scored by it (eval_judges), the rest by `judges`. "
+            "override: `judges` scores every eval."
+        ),
+    )
+    eval_judges = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Judge slots per eval content id, resolved from each eval's judge_config at submission.",
+    )
 
     objects = EvalRunManager()
 
@@ -287,6 +319,12 @@ class EvalResult(AbstractSubJob):
     eval_tree = models.CharField(max_length=64)
     judge_provider = models.CharField(max_length=64, blank=True, default="")
     judge_model = models.CharField(max_length=255, blank=True, default="")
+    vote_index = models.PositiveSmallIntegerField(
+        default=0, help_text="Tells repeated votes by the same judge model on one pair apart."
+    )
+    effort = models.CharField(
+        max_length=16, blank=True, default="", help_text="The judge's thinking effort; empty: the client default."
+    )
     applicable = models.BooleanField(default=True)
     applicability_reasoning = models.TextField(blank=True, default="")
     passed = models.BooleanField(

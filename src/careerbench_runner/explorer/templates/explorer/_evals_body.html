@@ -6,25 +6,25 @@
           hx-get="{% url 'explorer:eval_definition' run.uuid ev.content_id %}"
           hx-target="#modal-root" hx-swap="innerHTML">
     <div class="min-w-0">
-      <div class="text-sm font-semibold text-aubergine">{{ ev.name }}</div>
-      <div class="font-mono text-[11px] text-muted">{{ ev.slug }}</div>
+      <div class="text-sm font-semibold text-ink">{{ ev.name }}</div>
+      <div class="font-mono text-[11px] text-subtle">{{ ev.slug }}</div>
     </div>
     <div class="min-w-[92px] text-right">
       <div class="text-[15px] font-semibold" style="color:{{ ev.pass_bg }};">{% if ev.pass_pct is not None %}{{ ev.pass_pct }}%{% else %}&mdash;{% endif %}</div>
-      <div class="text-[10px] uppercase tracking-[.05em] text-muted">pass</div>
-      <div class="mt-1 h-1.5 overflow-hidden rounded bg-[#eee]">
+      <div class="font-mono text-[10px] uppercase tracking-[.05em] text-subtle">pass</div>
+      <div class="mt-1 h-1.5 overflow-hidden rounded bg-track">
         <div class="h-full" style="width:{{ ev.pass_pct|default:0 }}%;background:{{ ev.pass_bg }};"></div>
       </div>
     </div>
     <div class="min-w-[92px] text-right">
-      <div class="text-[15px] font-semibold text-aubergine">{% if ev.appl_pct is not None %}{{ ev.appl_pct }}%{% else %}&mdash;{% endif %}</div>
-      <div class="text-[10px] uppercase tracking-[.05em] text-muted">applic.</div>
+      <div class="text-[15px] font-semibold text-ink">{% if ev.appl_pct is not None %}{{ ev.appl_pct }}%{% else %}&mdash;{% endif %}</div>
+      <div class="font-mono text-[10px] uppercase tracking-[.05em] text-subtle">applic.</div>
     </div>
   </button>
   {% endfor %}
 </div>
 {% else %}
-<div class="py-10 text-center text-sm text-muted">
+<div class="py-10 text-center text-sm text-subtle">
   {% if goals %}
   No evals match this goal filter.
   {% else %}

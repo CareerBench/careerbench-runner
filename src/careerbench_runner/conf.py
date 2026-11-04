@@ -233,7 +233,7 @@ class PersonaConfig(Section):
     backoff_initial_seconds: float = setting("PERSONA_BACKOFF_INITIAL_SECONDS", 2.0, "Backoff start for provider 429s")
     backoff_max_seconds: float = setting("PERSONA_BACKOFF_MAX_SECONDS", 60.0, "Backoff cap")
     max_retry_after_seconds: float = setting("PERSONA_MAX_RETRY_AFTER_SECONDS", 60.0, "Longest Retry-After honoured")
-    max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 12, "Messages (both sides) before a conversation stops with max_messages")
+    max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 40, "Messages (both sides) before a conversation stops with max_messages")
 
 
 @dataclass(frozen=True)

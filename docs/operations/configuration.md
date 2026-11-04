@@ -89,7 +89,7 @@ locally, the container environment in a deployment).
 | `PERSONA_BACKOFF_INITIAL_SECONDS` | `2.0` | Backoff start for provider 429s |
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
 | `PERSONA_MAX_RETRY_AFTER_SECONDS` | `60.0` | Longest Retry-After honoured |
-| `MAX_MESSAGES_PER_TRANSCRIPT` | `12` | Messages (both sides) before a conversation stops with max_messages |
+| `MAX_MESSAGES_PER_TRANSCRIPT` | `40` | Messages (both sides) before a conversation stops with max_messages |
 
 ## Bench content
 

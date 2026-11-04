@@ -66,7 +66,7 @@ The same works for `EvalDefinition`. Republishing the item and running `load-con
 brings it back only if its folder changed; otherwise set `status="published"` the same way.
 
 Personas have no status: to leave one out, list `persona_ids` explicitly in the API,
-or leave it unchecked on the Explorer's New job page. Rows are kept rather than
+or leave it out with **Choose** or a label filter on the Explorer's Generate a synthetic dataset page. Rows are kept rather than
 deleted because existing transcripts and eval results point at them.
 
 ## List evals

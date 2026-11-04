@@ -6,7 +6,6 @@ import logging
 import uuid
 from typing import Any
 
-from django.conf import settings
 from django.utils import timezone
 
 from careerbench_runner.llm.cost import CostCalculator
@@ -133,7 +132,7 @@ class ConversationRunner:
     async def _should_stop_max_messages(self) -> bool:
         # Error/retry duplicates do not consume the conversation budget.
         count = await Message.objects.filter(transcript=self.transcript, is_error=False).acount()
-        return count >= settings.MAX_MESSAGES_PER_TRANSCRIPT
+        return count >= self.transcript.parent_job.max_messages
 
     async def _send_to_advisor(self, learner_message: str) -> AdvisorTurn:
         """Deliver the learner's message; store and re-send on soft errors the session flags as retriable."""

@@ -7,6 +7,7 @@ from django.conf import settings
 from pydantic import BaseModel, Field, field_validator
 
 from careerbench_runner.conf import persona_effort, persona_provider
+from careerbench_runner.core.errors import MissingProviderKey
 
 PersonaProvider = Literal["anthropic", "openrouter"]
 
@@ -89,7 +90,7 @@ def check_persona_llm(persona_llm: dict[str, Any]) -> None:
     if persona_llm["provider"] != "openrouter":
         return
     if not settings.OPENROUTER_API_KEY:
-        raise ValueError("OPENROUTER_API_KEY is not set in this deployment")
+        raise MissingProviderKey("OPENROUTER_API_KEY")
     check_model_exists(persona_llm["model_identifier"])
 
 

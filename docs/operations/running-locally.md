@@ -62,8 +62,9 @@ Everything there also works from a terminal: keys in `.env` (copy `.env.example`
 |---|---|
 | Eval Explorer | http://127.0.0.1:1080/ (no login on this machine, a staff login elsewhere) |
 | Settings (keys, content, runner API keys) | http://127.0.0.1:1080/settings/ (no login on this machine, an admin login elsewhere) |
-| Targets and New target | http://127.0.0.1:1080/targets/ |
-| New job | http://127.0.0.1:1080/jobs/new/ |
+| Create a target | http://127.0.0.1:1080/targets/ |
+| Generate a synthetic dataset | http://127.0.0.1:1080/jobs/new/ |
+| Evaluate a dataset | http://127.0.0.1:1080/evaluations/new/ |
 | API and Swagger | http://127.0.0.1:1080/api/docs |
 | Documentation | http://127.0.0.1:1080/docs/ (staff login) |
 | Admin | http://127.0.0.1:1080/admin/ |
@@ -96,7 +97,7 @@ to paste into the terminal you run curl from; save the key if you want it later.
 | Bench content (personas, goals, evals) | Commit it in the content repo, then Load content on Settings (or `just load-content`), when no job has queued or running conversations ([Editing content](../concepts/evals-and-content.md#editing-content)) |
 | `.env` | `just up -d`: compose recreates the containers whose environment changed. `docker compose restart` does **not** re-read `.env` |
 | Code under `src/` | `api` reloads by itself; `docker compose restart worker worker-eval beat` for the rest. Conversations already running finish on the old code |
-| A model, prompt or effort for the advisor | Create a new target (Explorer, New target). Targets can't be edited, so earlier runs keep saying what they scored |
+| A model, prompt or effort for the advisor | Create a new target (Explorer, Targets). Targets can't be edited, so earlier runs keep saying what they scored |
 | Dependencies or the `Dockerfile` | `just build && just up -d` |
 
 **What survives `just down`.** Postgres keeps everything (its data is a named volume).
@@ -144,7 +145,7 @@ largest line on most bills. The levers:
 | Lever | Effect |
 |---|---|
 | `ANTHROPIC_THINKING_TYPE=disabled` (or a lower `ANTHROPIC_THINKING_EFFORT`) | Persona thinking off (or shorter) for new jobs |
-| `MAX_MESSAGES_PER_TRANSCRIPT` | Caps each conversation; it counts both sides, so 12 is six learner turns |
+| `MAX_MESSAGES_PER_TRANSCRIPT` | Caps each conversation; it counts both sides, so the default 40 is twenty learner turns |
 | A target's `effort` and `max_tokens` | The advisor's thinking and reply length (`anthropic`), reply length (`openrouter`) |
 | `PERSONA_MAX_RETRIES`, `ANTHROPIC_ADVISOR_MAX_RETRIES`, `OPENROUTER_MAX_RETRIES` | Every retry is billed; lower caps fail sooner instead of paying again |
 | Job size and Auto-evaluate | Conversations = personas × goals × multiplier; Auto-evaluate adds conversations × evals judge calls |

@@ -61,6 +61,13 @@ def judge_effort(run, provider: str) -> str | None:
     return None
 
 
+def row_effort(row) -> str | None:
+    """The effort stored on a judge row; rows written before rows carried it fall back to the run's panel."""
+    if row.effort:
+        return row.effort
+    return judge_effort(row.eval_run, row.judge_provider)
+
+
 def default_applicability_provider() -> str:
     return getattr(settings, "APPLICABILITY_LLM_PROVIDER", "anthropic")
 

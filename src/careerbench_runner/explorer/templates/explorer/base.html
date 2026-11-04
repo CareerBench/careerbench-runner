@@ -2,85 +2,56 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}{{ project_name }} Explorer{% endblock %}</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300..700;1,300..700&family=Lora:ital,wght@0,500..700;1,500..700&display=swap" rel="stylesheet">
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            cream: '#FFFAEE',
-            aubergine: '#413A53',
-            plum: '#632E62',
-            offwhite: '#FBF7FF',
-            muted: '#7D758A',
-            mid: '#595959',
-            line: '#D8D8D8',
-            purple: { DEFAULT: '#C285F7', 100: '#EFE0FD' },
-            orange: '#FF4F00',
-            coral: { DEFAULT: '#FF8052', 200: '#FFB191' },
-            mint: { DEFAULT: '#A7F0E0', 100: '#ECFBF8' },
-            peri: { DEFAULT: '#5677EC', 200: '#B2C0F7' },
-            magenta: '#DB3C7B',
-            pass: { bg: '#e5f4ec', fg: '#1f7a4d', dot: '#2b9e66' },
-            fail: { bg: '#fbe7e6', fg: '#a82f2b', dot: '#d1403a' },
-            na: { bg: '#f0eef2', fg: '#7D758A', dot: '#c9c4d0' },
-            track: '#f0eef2',
-            warm: '#faf6ef',
-          },
-          fontFamily: {
-            display: ['"Tiempos Headline"', 'Lora', '"Source Serif 4"', 'Georgia', 'serif'],
-            sans: ['Inter', '"Helvetica Neue"', 'Arial', 'sans-serif'],
-            mono: ['ui-monospace', 'Menlo', 'Consolas', 'monospace'],
-          },
-          boxShadow: {
-            card: '0 2px 10px rgba(65,58,83,.10)',
-            lift: '0 10px 30px rgba(65,58,83,.18)',
-            modal: '0 24px 64px rgba(65,58,83,.40)',
-            bub: '0 1px 5px rgba(65,58,83,.10)',
-            tab: '0 1px 3px rgba(65,58,83,.14)',
-          },
-          borderRadius: {
-            card: '12px',
-            modal: '14px',
-          },
-        },
-      },
-    };
-  </script>
-  <link rel="stylesheet" href="{% static 'explorer/explorer.css' %}">
+  {% include "explorer/_head.html" %}
+  <title>{% block title %}{{ project_name }}{% endblock %}</title>
   <script src="{% static 'explorer/htmx.min.js' %}" defer></script>
 </head>
-<body class="min-h-screen bg-cream text-aubergine font-sans font-light antialiased">
-  <header class="sticky top-0 z-[60] flex flex-none items-center gap-[13px] border-b border-line bg-cream px-[26px] py-3">
-    <a href="{% url 'explorer:jobs_list' %}" class="flex items-center gap-[13px] text-inherit no-underline hover:opacity-90">
-      <span class="font-display text-[17px] font-semibold tracking-[-0.01em] text-aubergine">{{ project_name }} Explorer</span>
+<body class="min-h-screen bg-canvas font-sans text-[15px] leading-[1.55] text-ink antialiased">
+  <div class="flex min-h-screen flex-col md:flex-row">
+  <header class="cb-sidebar">
+    <a href="{% url 'explorer:home' %}" class="flex items-center gap-2.5 px-3 text-ink no-underline">
+      <span class="text-[21px] font-bold tracking-[-0.01em]">CareerBench</span>
+      <span class="cb-badge bg-ink text-white">Runner</span>
     </a>
-    <nav class="ml-3 flex items-center gap-4 text-[13px]" aria-label="Explorer sections">
-      <a href="{% url 'explorer:runs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Runs</a>
-      <a href="{% url 'explorer:jobs_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Jobs</a>
-      <a href="{% url 'explorer:targets_list' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Targets</a>
-      {% if user.is_superuser %}<a href="{% url 'explorer:settings' %}" class="font-semibold text-aubergine no-underline hover:opacity-80">Settings</a>{% endif %}
+    <nav aria-label="Primary" class="flex flex-1 flex-col gap-6">
+      <div class="cb-nav-group" role="group" aria-labelledby="nav-run">
+        <span id="nav-run" class="cb-nav-group-label">Run a benchmark</span>
+        <a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">1</span>Targets</a>
+        <a href="{% url 'explorer:job_new' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">2</span>Synthetic data</a>
+        <a href="{% url 'explorer:evaluation_new' %}" class="cb-nav-link" {% if nav_section == "evaluations" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">3</span>Evaluations</a>
+      </div>
+      <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
+        <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
+        <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Evals</a>
+        <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
+        <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
+      </div>
+      <div class="cb-nav-group" role="group" aria-labelledby="nav-soon">
+        <span id="nav-soon" class="cb-nav-group-label">Coming soon</span>
+        {% include "explorer/_nav_locked.html" with label="Methodology" %}
+        {% include "explorer/_nav_locked.html" with label="Leaderboard" %}
+        {% include "explorer/_nav_locked.html" with label="About" %}
+      </div>
+      {% if user.is_superuser %}
+      <div class="cb-nav-group md:mt-auto">
+        <a href="{% url 'explorer:settings' %}" class="cb-nav-link" {% if nav_section == "settings" %}aria-current="page"{% endif %}>Settings</a>
+      </div>
+      {% endif %}
     </nav>
-    <div class="flex-1"></div>
-    <a href="{% url 'explorer:job_new' %}" class="mr-3 inline-flex items-center rounded-full bg-aubergine px-3.5 py-1.5 text-[12.5px] font-semibold text-white no-underline hover:opacity-90">New job</a>
-    <div class="font-mono text-[11px] text-muted">evaluation suite</div>
   </header>
 
-  {% if messages %}
-  <div class="mx-auto max-w-[1180px] px-[30px] pt-5">
-    {% for message in messages %}
-    <div class="mb-2 rounded-card px-4 py-2.5 text-[13.5px] {% if message.level_tag == 'error' %}bg-fail-bg text-fail-fg{% elif message.level_tag == 'success' %}bg-pass-bg text-pass-fg{% else %}bg-offwhite text-aubergine{% endif %}" role="status">{{ message }}</div>
-    {% endfor %}
-  </div>
-  {% endif %}
+  <div class="min-w-0 flex-1">
+    {% if messages %}
+    <div class="mx-auto max-w-[1360px] px-10 pt-6">
+      {% for message in messages %}
+      <div class="mb-2 rounded-tile px-4 py-3 text-[14px] {% if message.level_tag == 'error' %}bg-danger-soft text-danger{% elif message.level_tag == 'success' %}bg-accent-soft text-accent{% else %}bg-white text-ink-2 shadow-pill{% endif %}" role="status">{{ message }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
 
-  {% block body %}{% endblock %}
+    {% block body %}{% endblock %}
+  </div>
+  </div>
 
   <div id="modal-root"></div>
 
@@ -119,22 +90,14 @@
 
       document.querySelectorAll('[data-view-tab]').forEach(function (el) {
         var on = el.getAttribute('data-view-tab') === (isEvals ? 'evals' : 'grid');
-        el.classList.toggle('border-aubergine', on);
-        el.classList.toggle('font-semibold', on);
-        el.classList.toggle('text-aubergine', on);
-        el.classList.toggle('border-transparent', !on);
-        el.classList.toggle('font-normal', !on);
-        el.classList.toggle('text-muted', !on);
+        el.setAttribute('aria-current', on ? 'page' : 'false');
       });
 
       if (!isEvals) return;
       var isDet = path.indexOf('tab=deterministic') !== -1;
       document.querySelectorAll('[data-tab]').forEach(function (el) {
         var on = el.getAttribute('data-tab') === (isDet ? 'deterministic' : 'llm');
-        el.classList.toggle('bg-white', on);
-        el.classList.toggle('text-aubergine', on);
-        el.classList.toggle('shadow-tab', on);
-        el.classList.toggle('text-muted', !on);
+        el.setAttribute('aria-pressed', on ? 'true' : 'false');
       });
       var toolbar = document.getElementById('evals-toolbar');
       var sort = document.getElementById('evals-sort');
@@ -143,5 +106,6 @@
       else if (toolbar) toolbar.classList.toggle('hidden', isDet);
     });
   </script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

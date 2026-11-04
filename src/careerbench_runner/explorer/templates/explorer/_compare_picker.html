@@ -7,32 +7,32 @@ _run_header.html. Expects: run (the current EvalRun), others (RunSummary list).
      data-base-uuid="{{ run.uuid }}"
      data-compare-url="{% url 'explorer:compare' %}"
      class="rounded-card border border-line bg-white p-3 shadow-lift">
-  <div class="px-1 pb-2 text-[11px] font-semibold uppercase tracking-[.06em] text-muted">
+  <div class="font-mono px-1 pb-2 text-[11px] uppercase tracking-[.06em] text-subtle">
     Compare against &mdash; tick up to 2 more runs
   </div>
   <input type="search" data-picker-search placeholder="Search runs by name or model…"
-         class="mb-2 w-full rounded-lg border border-line bg-offwhite px-3 py-2 text-[12.5px] text-aubergine outline-none focus:border-aubergine">
+         class="mb-2 w-full rounded-lg border border-line bg-tint px-3 py-2 text-[12.5px] text-ink outline-none focus:border-ink">
 
   <div class="max-h-[300px] overflow-auto">
     {% for other in others %}
     <label data-picker-row data-name="{{ other.name|lower }} {{ other.advisor_label|lower }}"
-           class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-warm">
+           class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-tint">
       <input type="checkbox" data-picker-check value="{{ other.uuid }}"
-             class="size-4 shrink-0 accent-peri">
+             class="size-4 shrink-0 accent-accent">
       <span class="min-w-0 flex-1">
-        <span class="block truncate text-[13px] font-semibold text-aubergine">{{ other.name }}</span>
-        <span class="block truncate font-mono text-[10.5px] text-muted">{{ other.advisor_label }}</span>
+        <span class="block truncate text-[13px] font-semibold text-ink">{{ other.name }}</span>
+        <span class="block truncate font-mono text-[10.5px] text-subtle">{{ other.advisor_label }}</span>
       </span>
-      <span class="shrink-0 text-[12px] font-semibold text-aubergine">{% if other.pass_pct is not None %}{{ other.pass_pct }}%{% else %}&mdash;{% endif %}</span>
+      <span class="shrink-0 text-[12px] font-semibold text-ink">{% if other.pass_pct is not None %}{{ other.pass_pct }}%{% else %}&mdash;{% endif %}</span>
     </label>
     {% empty %}
-    <div class="px-2 py-6 text-center text-xs italic text-muted">No other runs to compare against.</div>
+    <div class="px-2 py-6 text-center text-xs italic text-subtle">No other runs to compare against.</div>
     {% endfor %}
   </div>
 
   <div class="mt-2 flex items-center justify-between gap-2 border-t border-line pt-2.5">
-    <span class="text-[11px] text-muted">This run is the baseline.</span>
+    <span class="text-[11px] text-subtle">This run is the baseline.</span>
     <button type="button" data-picker-go disabled
-            class="rounded-full bg-aubergine px-4 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-40">Compare &rarr;</button>
+            class="rounded-full bg-ink px-4 py-1.5 text-[12.5px] font-semibold text-white hover:opacity-90 disabled:opacity-40">Compare &rarr;</button>
   </div>
 </div>

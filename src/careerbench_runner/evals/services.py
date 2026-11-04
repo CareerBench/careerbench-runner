@@ -9,7 +9,6 @@ from typing import Any
 from asgiref.sync import async_to_sync
 from django.conf import settings
 from django.db import transaction
-from django.db.models import Count, Q
 from django.utils import timezone
 
 from careerbench_runner.conf import check_panel_has_anthropic
@@ -19,12 +18,19 @@ from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode
 from careerbench_runner.evals.executor import (
     default_applicability_model,
     default_applicability_provider,
-    judge_effort,
+    row_effort,
     run_applicability,
     run_judge,
 )
-from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.content.models import ContentStatus, EvalDefinition
+from careerbench_runner.evals.judges import (
+    JUDGE_SOURCE_CONFIGURED,
+    JUDGE_SOURCE_OVERRIDE,
+    resolve_eval_judges,
+    slots_for,
+)
 from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
+from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets
 from careerbench_runner.evals.signals import eval_run_terminal
 from careerbench_runner.evals.schemas import (
     EvalResultItemSchema,
@@ -125,6 +131,13 @@ def split_applicability_model(run: EvalRun) -> tuple[str, str]:
     return default_applicability_provider(), default_applicability_model()
 
 
+def most_judge_calls(run: EvalRun, evals: list[EvalDefinition]) -> int:
+    most = 0
+    for eval_definition in evals:
+        most = max(most, len(slots_for(run, eval_definition)))
+    return most
+
+
 class EvalRunSubmissionService:
     """Validate and accept an eval run (heavy work continues in Celery)."""
 
@@ -147,23 +160,14 @@ class EvalRunSubmissionService:
         if not transcripts:
             raise ValueError("No completed transcripts selected for evaluation")
 
-        evals_qs = EvalDefinition.objects.filter(status="published")
-        # None or empty list → all published evals
-        if payload.eval_ids:
-            evals = list(evals_qs.filter(content_id__in=payload.eval_ids))
-            found = {e.content_id for e in evals}
-            missing = [u for u in payload.eval_ids if u not in found]
-            if missing:
-                raise ValueError(
-                    "Unknown or unpublished eval_ids: "
-                    + ", ".join(sorted(str(u) for u in missing))
-                )
-        else:
-            evals = list(evals_qs)
-        if not evals:
-            raise ValueError("No published evals selected")
-
+        evals = self._select_evals(payload)
+        judge_source = payload.judge_source
+        if judge_source is None:
+            judge_source = JUDGE_SOURCE_OVERRIDE if payload.judges else JUDGE_SOURCE_CONFIGURED
+        if judge_source == JUDGE_SOURCE_CONFIGURED and payload.judges:
+            raise ValueError("judges is an override panel; send judge_source=override with it, or omit judges")
         judges = normalize_judges(payload.judges)
+        eval_judges = resolve_eval_judges(evals, judge_source)
         app_model = payload.applicability_model or default_applicability_model()
         app_provider = (
             (payload.applicability_provider or default_applicability_provider())
@@ -184,6 +188,8 @@ class EvalRunSubmissionService:
                 applicability_model=f"{app_provider}/{app_model}",
                 judges=judges,
                 judge_mode=judge_mode,
+                judge_source=judge_source,
+                eval_judges=eval_judges,
                 commit_hash=self._latest_commit(evals),
             )
 
@@ -202,9 +208,31 @@ class EvalRunSubmissionService:
             created_at=run.created_at,
             transcripts_total=len(transcripts),
             evals_total=len(evals),
-            judges_total=len(judges),
+            judges_total=most_judge_calls(run, evals),
             tasks_total=tasks_total,
+            judge_source=judge_source,
         )
+
+    @staticmethod
+    def _select_evals(payload: EvalRunSubmissionSchema) -> list[EvalDefinition]:
+        """The ticked evals, or every published one (drafts too with include_drafts) when none are given."""
+        evals_qs = EvalDefinition.objects.all()
+        if not payload.include_drafts:
+            evals_qs = evals_qs.filter(status=ContentStatus.PUBLISHED)
+        if not payload.eval_ids:
+            evals = list(evals_qs.order_by("slug"))
+            if not evals:
+                raise ValueError("No published evals selected")
+            return evals
+        evals = list(evals_qs.filter(content_id__in=payload.eval_ids))
+        found = {e.content_id for e in evals}
+        missing = [u for u in payload.eval_ids if u not in found]
+        if missing:
+            raise ValueError(
+                "Unknown or unpublished eval_ids: "
+                + ", ".join(sorted(str(u) for u in missing))
+            )
+        return evals
 
     @staticmethod
     def _latest_commit(evals: list[EvalDefinition]) -> str:
@@ -261,16 +289,21 @@ class EvalRunBuilder:
 
 def materialize_judge_rows(
     stub: EvalResult,
-    judges: list[dict[str, str]],
+    judges: list[dict[str, Any]],
     app_reasoning: str,
 ) -> list[EvalResult]:
-    """Turn a gated-in stub into one in-progress row per panel member (the stub is the first)."""
+    """Turn a gated-in stub into one in-progress row per judge slot (the stub is the first).
+
+    ``judges`` are slots from ``evals.judges.slots_for``: repeated votes by one model differ by ``vote_index``.
+    """
     first = judges[0]
     EvalResult.objects.filter(pk=stub.pk).update(
         applicable=True,
         applicability_reasoning=app_reasoning,
         judge_provider=first["provider"],
         judge_model=first["model_identifier"],
+        vote_index=first.get("vote_index", 0),
+        effort=first.get("effort") or "",
         status=EvalResultStatus.IN_PROGRESS,
         updated_at=timezone.now(),  # QuerySet.update skips auto_now; the sweeper ages rows by it
     )
@@ -278,15 +311,17 @@ def materialize_judge_rows(
     rows = [stub]
     for judge in judges[1:]:
         # A redelivery of a pair that already materialised must reuse the row.
-        # Creating again would charge a second judge call and double-count the panel.
+        # Creating again would charge a second judge call and double-count the vote.
         row, _created = EvalResult.objects.get_or_create(
             eval_run=stub.eval_run,
             transcript=stub.transcript,
             eval_definition=stub.eval_definition,
             judge_provider=judge["provider"],
             judge_model=judge["model_identifier"],
+            vote_index=judge.get("vote_index", 0),
             defaults={
                 "eval_tree": stub.eval_tree,
+                "effort": judge.get("effort") or "",
                 "applicable": True,
                 "applicability_reasoning": app_reasoning,
                 "status": EvalResultStatus.IN_PROGRESS,
@@ -329,7 +364,7 @@ class EvalPairExecutor:
 
     def execute(self, stub: EvalResult) -> EvalResult:
         run = stub.eval_run
-        judges = list(run.judges or [])
+        judges = slots_for(run, stub.eval_definition)
         if not judges:
             raise ValueError("EvalRun has empty judge panel")
         app_provider, app_model = split_applicability_model(run)
@@ -402,7 +437,7 @@ class EvalPairExecutor:
                         transcript_text,
                         r.judge_provider,
                         r.judge_model,
-                        judge_effort(results[0].eval_run, r.judge_provider),
+                        row_effort(r),
                     )
                     for r in results
                 ],
@@ -516,42 +551,16 @@ def _emit_eval_run_terminal(run: EvalRun) -> None:
             logger.error("eval_run_terminal receiver %r failed for run %s", receiver, run.uuid, exc_info=result)
 
 
-def _totals_aggregates(prefix: str = "") -> dict:
-    """Count expressions for EvalRunTotalsSchema.
-
-    ``prefix=""`` aggregates an EvalResult queryset; ``prefix="results__"``
-    annotates EvalRun rows. Alias names must not collide with model field names
-    (e.g. passed/error), or Django treats filter lookups as nested aggregates.
-    """
-
-    def q(**kw) -> Q:
-        return Q(**{f"{prefix}{k}": v for k, v in kw.items()})
-
-    ref = f"{prefix}id"
-    return dict(
-        tasks_total=Count(ref),
-        tasks_pending=Count(
-            ref,
-            filter=q(status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS]),
-        ),
-        tasks_completed=Count(ref, filter=q(status=EvalResultStatus.COMPLETED)),
-        n_passed=Count(ref, filter=q(applicable=True, passed=True, error=False)),
-        n_failed=Count(ref, filter=q(applicable=True, passed=False, error=False)),
-        n_not_applicable=Count(ref, filter=q(applicable=False)),
-        n_errors=Count(ref, filter=q(error=True) | q(status=EvalResultStatus.FAILED)),
-    )
-
-
-def _totals_schema(agg) -> EvalRunTotalsSchema:
-    get = agg.get if isinstance(agg, dict) else lambda k, d=0: getattr(agg, k, d)
+def _totals_schema(buckets: BucketCounts) -> EvalRunTotalsSchema:
+    """Counts are per conversation × eval pair, each pair's verdict decided by majority vote."""
     return EvalRunTotalsSchema(
-        tasks_total=get("tasks_total") or 0,
-        tasks_pending=get("tasks_pending") or 0,
-        tasks_completed=get("tasks_completed") or 0,
-        passed=get("n_passed") or 0,
-        failed=get("n_failed") or 0,
-        not_applicable=get("n_not_applicable") or 0,
-        errors=get("n_errors") or 0,
+        tasks_total=buckets.tasks_total,
+        tasks_pending=buckets.tasks_pending,
+        tasks_completed=buckets.tasks_completed,
+        passed=buckets.passed,
+        failed=buckets.failed,
+        not_applicable=buckets.not_applicable,
+        errors=buckets.errors,
     )
 
 
@@ -568,11 +577,12 @@ class EvalRunRetrievalService:
             qs = qs.filter(synthetic_job__uuid=synthetic_job_id)
         if status:
             qs = qs.filter(status=status)
-        qs = qs.annotate(**_totals_aggregates("results__"))
         total = qs.count()
         page = max(1, page)
         page_size = max(1, min(page_size, 200))
         start = (page - 1) * page_size
+        page_runs = list(qs[start : start + page_size])
+        totals_by_run = pair_buckets(EvalResult.objects.filter(eval_run__in=page_runs), ("eval_run_id",))
         items = [
             EvalRunListItemSchema(
                 eval_run_id=run.uuid,
@@ -585,9 +595,9 @@ class EvalRunRetrievalService:
                 applicability_model=run.applicability_model,
                 created_at=run.created_at,
                 completed_at=run.completed_at,
-                totals=_totals_schema(run),
+                totals=_totals_schema(totals_by_run.get((run.pk,), BucketCounts())),
             )
-            for run in qs[start : start + page_size]
+            for run in page_runs
         ]
         return PaginatedEvalRunsSchema(page=page, page_size=page_size, total=total, items=items)
 
@@ -611,7 +621,6 @@ class EvalRunRetrievalService:
         start = (page - 1) * page_size
         items = list(qs[start : start + page_size])
 
-        agg = run.results.aggregate(**_totals_aggregates())
 
         return EvalRunRetrievalSchema(
             eval_run_id=run.uuid,
@@ -624,7 +633,7 @@ class EvalRunRetrievalService:
             applicability_model=run.applicability_model,
             created_at=run.created_at,
             completed_at=run.completed_at,
-            totals=_totals_schema(agg),
+            totals=_totals_schema(overall_buckets(run.results.all())),
             batches=[batch_to_schema(b) for b in run.batches.all()],
             results=PaginatedEvalResultsSchema(
                 page=page,
@@ -644,6 +653,7 @@ class EvalRunRetrievalService:
             eval_tree=result.eval_tree,
             judge_provider=result.judge_provider or None,
             judge_model=result.judge_model or None,
+            vote_index=result.vote_index,
             status=result.status,
             applicable=result.applicable,
             applicability_reasoning=result.applicability_reasoning or None,

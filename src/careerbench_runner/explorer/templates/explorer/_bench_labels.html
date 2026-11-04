@@ -1,0 +1,11 @@
+<div class="cb-card flex flex-col gap-3 px-[22px] py-5">
+  <h2 class="m-0 text-[15px] font-bold">Labels</h2>
+  {% for link in labels %}
+  <a href="{{ link.url }}" class="flex flex-col gap-px border-b border-divider pb-2.5 no-underline last:border-b-0 last:pb-0">
+    <span class="text-[12px] text-subtle">{{ link.title }}</span>
+    <span class="font-semibold text-accent">{{ link.value }}</span>
+  </a>
+  {% empty %}
+  <span class="text-[14px] text-ink-2">No labels yet.</span>
+  {% endfor %}
+</div>

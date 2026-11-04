@@ -1,18 +1,18 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Resume {{ job.name }} &middot; {{ project_name }} Explorer{% endblock %}
+{% block title %}Resume {{ job.name }} &middot; {{ project_name }}{% endblock %}
 
 {% block body %}
-<div class="mx-auto max-w-[900px] px-[30px] pb-[60px] pt-[34px]">
-  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-    <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
-    <span class="text-line">/</span>
-    <a class="text-peri hover:opacity-80" href="{% url 'explorer:job_detail' job.uuid %}">{{ job.name|default:job.uuid }}</a>
-    <span class="text-line">/</span>
-    <span class="text-aubergine">Resume</span>
+<div class="mx-auto max-w-[900px] px-10 pb-[72px] pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{% url 'explorer:job_detail' job.uuid %}">{{ job.name|default:job.uuid }}</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">Resume</span>
   </div>
-  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">Resume {{ job.name|default:"this job" }}</h1>
-  <p class="mt-2 text-[14.5px] leading-normal text-mid">
+  <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">Resume {{ job.name|default:"this job" }}</h1>
+  <p class="mt-2 text-[14.5px] leading-normal text-ink-2">
     Completed conversations are kept. {{ review.conversations }} conversation{{ review.conversations|pluralize:" will,s will" }}
     run again from scratch in a new session and {{ review.conversations|pluralize:"is,are" }} billed again.
   </p>
@@ -21,8 +21,8 @@
 
   <form method="post" class="mt-6 flex flex-wrap items-center gap-3">
     {% csrf_token %}
-    <button type="submit" class="inline-flex items-center rounded-full bg-orange px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Resume (incurs costs)</button>
-    <a href="{% url 'explorer:job_detail' job.uuid %}" class="text-[13px] text-muted hover:opacity-80">Cancel</a>
+    <button type="submit" class="cb-btn-primary cb-btn-sm">Resume (incurs costs)</button>
+    <a href="{% url 'explorer:job_detail' job.uuid %}" class="text-[13px] text-subtle hover:opacity-80">Cancel</a>
   </form>
 </div>
 {% endblock %}

@@ -24,6 +24,11 @@ class PersonaManager(models.Manager.from_queryset(PersonaQuerySet)):
     """Manager exposing PersonaQuerySet methods."""
 
 
+class ContentStatus(models.TextChoices):
+    PUBLISHED = "published", "Published"
+    DRAFT = "draft", "Draft"
+
+
 class Persona(UUIDModel, TimestampedModel):
     """Behavioral script for synthetic conversations (not an account on the advisor's side)."""
 
@@ -31,6 +36,12 @@ class Persona(UUIDModel, TimestampedModel):
         help_text="Full persona description: summary, personal context, and behavior.",
     )
     geography = models.CharField(max_length=128, blank=True, default="")
+    name = models.CharField(max_length=255, blank=True, default="")
+    description = models.TextField(blank=True, default="")
+    status = models.CharField(max_length=32, choices=ContentStatus.choices, default=ContentStatus.PUBLISHED)
+    labels = models.JSONField(default=dict, blank=True, help_text="From personas/persona_labels.yml.")
+    persona_config = models.JSONField(null=True, blank=True)
+    validation_stats = models.JSONField(null=True, blank=True)
 
     # Content-repo provenance (eval-persona-goal-content)
     content_id = models.UUIDField(null=True, blank=True, unique=True, db_index=True)
@@ -46,15 +57,20 @@ class Persona(UUIDModel, TimestampedModel):
     def __str__(self) -> str:
         return self.slug or str(self.uuid)[:8]
 
+    @property
+    def display_name(self) -> str:
+        return self.name or self.slug or str(self.uuid)[:8]
+
 
 class GoalDefinition(UUIDModel, TimestampedModel):
-    """Published goal fixture from goals/<slug>/goal.md."""
+    """Goal fixture from goals/<slug>/goal.md, published or draft."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, default="")
-    status = models.CharField(max_length=32, default="published")
+    status = models.CharField(max_length=32, choices=ContentStatus.choices, default=ContentStatus.PUBLISHED)
+    labels = models.JSONField(default=dict, blank=True, help_text="From goals/goal_labels.yml.")
     body = models.TextField()
     external_refs = models.JSONField(
         default=dict,
@@ -75,13 +91,20 @@ class GoalDefinition(UUIDModel, TimestampedModel):
 
 
 class EvalDefinition(UUIDModel, TimestampedModel):
-    """Published eval fixture from evals/<slug>/."""
+    """Eval fixture from evals/<slug>/, published or draft."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, default="")
-    status = models.CharField(max_length=32, default="published")
+    status = models.CharField(max_length=32, choices=ContentStatus.choices, default=ContentStatus.PUBLISHED)
+    labels = models.JSONField(default=dict, blank=True, help_text="From evals/eval_labels.yml.")
+    judge_config = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="The eval's own judge (single, majority_vote or panel) from judge.md frontmatter. Null: the deployment's JUDGE_PANEL.",
+    )
+    validation_stats = models.JSONField(null=True, blank=True, help_text="Agreement with expert labels, from judge.md frontmatter.")
     judge_body = models.TextField()
     applicability_body = models.TextField(blank=True, default="")
     content_hash = models.CharField(max_length=64)
@@ -92,3 +115,30 @@ class EvalDefinition(UUIDModel, TimestampedModel):
 
     def __str__(self) -> str:
         return self.slug
+
+
+class ContentSnapshot(models.Model):
+    """One row per content load: which commit is loaded and the label vocabularies it ships.
+
+    Only the latest row is read. ``vocabularies`` maps ``personas``, ``goals`` and ``evals`` to the
+    ``dimensions`` block of that kind's ``_schemas/content/labels.yml`` (empty when the file is missing).
+    """
+
+    commit = models.CharField(max_length=64)
+    branch = models.CharField(max_length=255, blank=True, default="")
+    vocabularies = models.JSONField(default=dict, blank=True)
+    loaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-loaded_at", "-id"]
+        get_latest_by = "loaded_at"
+
+    def __str__(self) -> str:
+        return self.version_label
+
+    @property
+    def version_label(self) -> str:
+        short = self.commit[:7]
+        if self.branch and self.branch != "HEAD":
+            return f"{self.branch} @ {short}"
+        return short

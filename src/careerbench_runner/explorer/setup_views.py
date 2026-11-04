@@ -1,4 +1,4 @@
-"""First-run setup and the Settings page: the steps that used to need a terminal or ``.env``."""
+"""Sign-in, first-run setup and the Settings page: the steps that used to need a terminal or ``.env``."""
 from __future__ import annotations
 
 import subprocess
@@ -16,7 +16,9 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_http_methods
 from rest_framework_api_key.models import APIKey
 
+from careerbench_runner.content.labels import latest_snapshot
 from careerbench_runner.content.loader import ContentLoader
+from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
 from careerbench_runner.core.local_login import no_login_applies
 from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
 from careerbench_runner.core.provider_keys import key_statuses
@@ -117,6 +119,22 @@ def revoke_runner_api_key(request: HttpRequest) -> HttpResponse:
     return redirect("explorer:settings")
 
 
+@dataclass
+class ContentCount:
+    label: str
+    published: int
+    drafts: int
+
+
+def loaded_content_counts() -> list[ContentCount]:
+    counts = []
+    for label, model in (("Personas", Persona), ("Goals", GoalDefinition), ("Evals", EvalDefinition)):
+        published = model.objects.filter(status=ContentStatus.PUBLISHED).count()
+        drafts = model.objects.exclude(status=ContentStatus.PUBLISHED).count()
+        counts.append(ContentCount(label, published, drafts))
+    return counts
+
+
 def load_bench_content(request: HttpRequest) -> dict:
     content_path = Path(settings.CONTENT_PATH)
     if not content_path.is_dir():
@@ -159,6 +177,8 @@ def settings_page(request: HttpRequest) -> HttpResponse:
         "api_key_form": RunnerApiKeyForm(),
         "runner_keys": runner_key_rows(),
         "content_path": settings.CONTENT_PATH,
+        "content_snapshot": latest_snapshot(),
+        "content_counts": loaded_content_counts(),
         "no_login": no_login_applies(request),
     }
     context.update(extra_context)

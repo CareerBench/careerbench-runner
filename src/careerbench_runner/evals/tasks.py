@@ -112,7 +112,7 @@ def run_judge_row(self, result_uuid: str) -> None:
     """One judge call for one already-materialised row: a batch-mode run's provider without a batch API."""
     from asgiref.sync import async_to_sync
 
-    from careerbench_runner.evals.executor import run_judge, judge_effort
+    from careerbench_runner.evals.executor import row_effort, run_judge
     from careerbench_runner.evals.transcript import format_transcript, inject_transcript
 
     result = EvalResult.objects.select_related("transcript", "eval_definition", "eval_run").get(uuid=result_uuid)
@@ -124,7 +124,7 @@ def run_judge_row(self, result_uuid: str) -> None:
             prompt_transcript,
             result.judge_provider,
             result.judge_model,
-            judge_effort(result.eval_run, result.judge_provider),
+            row_effort(result),
         )
     except Exception as exc:  # noqa: BLE001 - recorded on the row
         outcome = exc

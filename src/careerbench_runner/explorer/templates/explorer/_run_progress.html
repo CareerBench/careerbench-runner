@@ -1,0 +1,14 @@
+<div id="run-progress" class="mt-4 max-w-[640px] rounded-tile bg-accent-soft px-4 py-3" role="status"
+     hx-get="{% url 'explorer:run_progress' progress.run_uuid %}" hx-trigger="every 10s" hx-swap="outerHTML">
+  <div class="flex items-baseline justify-between gap-3 text-[13px] text-ink-2">
+    <span>
+      <strong class="font-semibold text-ink">Evaluating</strong> &middot;
+      {% if progress.pairs_total %}{{ progress.pairs_done }} of {{ progress.pairs_total }} conversation &times; eval pair{{ progress.pairs_total|pluralize }} judged{% else %}queued, waiting for a worker{% endif %}
+    </span>
+    <span class="font-semibold text-ink">{{ progress.pct }}%</span>
+  </div>
+  <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
+    <div class="h-full rounded-full bg-accent" style="width:{{ progress.pct }}%;"></div>
+  </div>
+  <p class="m-0 mt-1.5 text-[12px] text-subtle">Checks every 10 seconds. The page reloads with the results when the run finishes.</p>
+</div>

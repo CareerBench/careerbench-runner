@@ -1,0 +1,9 @@
+<label class="cb-pick {{ extra_class }}">
+  <input type="{{ input_type|default:'radio' }}" name="{{ name }}" value="{{ value }}"{% if checked %} checked{% endif %}{% if disabled %} disabled{% endif %}{% if data_attrs %} {{ data_attrs }}{% endif %}>
+  <span class="cb-pick-dot" aria-hidden="true"></span>
+  <span class="flex min-w-0 flex-col gap-0.5">
+    <span class="flex flex-wrap items-center gap-2"><span class="cb-pick-title {% if mono_title %}cb-mono text-[14px] font-medium{% endif %}">{{ title }}</span>{% if tag %}<span class="cb-mono text-[12px] text-subtle">{{ tag }}</span>{% endif %}</span>
+    {% if detail %}<span class="cb-pick-detail">{{ detail }}</span>{% endif %}
+  </span>
+  {% if trailing %}<span class="whitespace-nowrap text-[13px] font-semibold {% if disabled %}text-faint{% else %}text-accent{% endif %}">{{ trailing }}</span>{% else %}<span></span>{% endif %}
+</label>

@@ -51,6 +51,31 @@ class FirstRunSetupTests(TestCase):
         self.assertFalse(get_user_model().objects.filter(email="second@example.com").exists())
         self.assertEqual(self.client.get("/admin/login/").status_code, 200)
 
+    def test_the_setup_page_is_a_card_without_the_nav(self) -> None:
+        response = self.client.get("/setup/")
+        self.assertTemplateUsed(response, "explorer/auth_base.html")
+        self.assertContains(response, "Create your admin account")
+        self.assertNotContains(response, 'aria-label="Primary"')
+
+    def test_the_login_page_uses_the_runners_sign_in_card(self) -> None:
+        get_user_model().objects.create_superuser(email="first@example.com", password="pw-pw-pw-pw")
+        response = self.client.get("/admin/login/?next=/jobs/new/")
+        self.assertTemplateUsed(response, "explorer/login.html")
+        self.assertContains(response, '<input type="hidden" name="next" value="/jobs/new/">', html=True)
+
+    def test_signing_in_returns_to_the_page_asked_for(self) -> None:
+        get_user_model().objects.create_superuser(email="first@example.com", password="pw-pw-pw-pw")
+        response = self.client.post(
+            "/admin/login/?next=/jobs/new/", {"username": "first@example.com", "password": "pw-pw-pw-pw", "next": "/jobs/new/"}
+        )
+        self.assertRedirects(response, "/jobs/new/", fetch_redirect_response=False)
+
+    def test_a_wrong_password_is_shown_on_the_card(self) -> None:
+        get_user_model().objects.create_superuser(email="first@example.com", password="pw-pw-pw-pw")
+        response = self.client.post("/admin/login/", {"username": "first@example.com", "password": "nope"})
+        self.assertTemplateUsed(response, "explorer/login.html")
+        self.assertContains(response, 'role="alert"')
+
 
 @override_settings(
     STORAGES=_TEST_STORAGES,
@@ -157,6 +182,14 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
 
     def save(self, provider: str, value: str):
         return self.client.post("/settings/", {"action": "save_provider_key", "provider": provider, "value": value})
+
+    def test_the_page_is_numbered_onboarding_steps(self) -> None:
+        response = self.client.get("/settings/")
+        for heading in ("1 &middot; Provider keys", "2 &middot; Bench content", "3 &middot; Runner API keys"):
+            with self.subTest(heading=heading):
+                self.assertContains(response, heading)
+        self.assertContains(response, "Not loaded yet")
+        self.assertContains(response, "Next: create a target")
 
     def test_a_saved_key_shows_only_its_last_four_characters(self) -> None:
         self.save("anthropic", "sk-ant-secret-1234")

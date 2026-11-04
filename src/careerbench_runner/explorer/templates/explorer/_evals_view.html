@@ -4,24 +4,24 @@ metrics now live in the shared header, so this only carries the eval-specific
 heading, the LLM/Deterministic family switch, and #evals-panel (toolbar + body).
 {% endcomment %}
 <div class="min-h-0 flex-1 overflow-auto">
-  <div class="mx-auto max-w-[1100px] px-[26px] pb-20 pt-6">
+  <div class="mx-auto max-w-[1100px] px-10 pb-20 pt-6">
     <div>
-      <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-peri">Evals</div>
-      <h1 class="mt-1 font-display text-[26px] font-semibold text-aubergine">{{ summary.eval_count }} LLM evals</h1>
-      <div class="mt-1.5 max-w-xl text-[15px] font-light text-mid">
+      <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-accent">Evals</div>
+      <h1 class="mt-1 text-[26px] font-bold text-ink">{{ summary.eval_count }} LLM evals</h1>
+      <div class="mt-1.5 max-w-xl text-[15px] text-ink-2">
         LLM-as-a-judge results for every conversation, plus deterministic
         engineering checks for the underlying synthetic job.
       </div>
     </div>
 
     <div class="mt-5 inline-flex items-center gap-1 rounded-[10px] bg-track p-[3px]" aria-label="Eval family">
-      <a class="tab rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if tab != 'deterministic' %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}"
+      <a class="tab rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if tab != 'deterministic' %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}"
          href="{% url 'explorer:evals' run.uuid %}?tab=llm&amp;{{ filter_qs }}"
          hx-get="{% url 'explorer:evals' run.uuid %}?tab=llm&amp;{{ filter_qs }}"
          hx-target="#evals-panel" hx-swap="innerHTML"
          hx-push-url="true"
          data-tab="llm">LLM as a Judge</a>
-      <a class="tab rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if tab == 'deterministic' %}bg-white text-aubergine shadow-tab{% else %}text-muted{% endif %}"
+      <a class="tab rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if tab == 'deterministic' %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}"
          href="{% url 'explorer:evals' run.uuid %}?tab=deterministic{% for gid in goals %}&amp;goal={{ gid }}{% endfor %}"
          hx-get="{% url 'explorer:evals' run.uuid %}?tab=deterministic{% for gid in goals %}&amp;goal={{ gid }}{% endfor %}"
          hx-target="#evals-panel" hx-swap="innerHTML"

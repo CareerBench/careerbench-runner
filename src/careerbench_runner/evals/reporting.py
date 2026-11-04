@@ -78,7 +78,10 @@ def run_judges_label(run: EvalRun) -> str:
     parts = [
         f"{j.get('provider', '?')}/{j.get('model_identifier', '?')}" for j in judges
     ]
-    return ", ".join(parts)
+    panel = ", ".join(parts)
+    if run.eval_judges:
+        return f"each eval's own judges (others: {panel})"
+    return panel
 
 
 def select_runs(run_ids: list[str] | None = None) -> QuerySet[EvalRun]:
@@ -102,42 +105,72 @@ def select_runs(run_ids: list[str] | None = None) -> QuerySet[EvalRun]:
     return qs.filter(Q(pk__in=pks) | Q(uuid__in=uuids)).distinct()
 
 
+# One conversation × eval pair has one row per judge vote (a not-applicable pair has one row
+# and no judge). Counting is per pair: these count the pair's rows, and add_pair turns them
+# into the pair's single verdict.
+PAIR_FIELDS = ("eval_run_id", "transcript_id", "eval_definition_id")
+PAIR_VOTE_ANNOTATIONS = dict(
+    vote_rows=Count("id"),
+    vote_pending=Count(
+        "id", filter=Q(status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS])
+    ),
+    vote_completed=Count("id", filter=Q(status=EvalResultStatus.COMPLETED)),
+    vote_pass=Count("id", filter=Q(applicable=True, passed=True, error=False)),
+    vote_fail=Count("id", filter=Q(applicable=True, passed=False, error=False)),
+    vote_not_applicable=Count("id", filter=Q(applicable=False)),
+)
+
+
+def add_pair(buckets: BucketCounts, votes: dict) -> None:
+    """Count one pair into ``buckets`` by majority vote.
+
+    A pair still waiting on any vote is pending. Every row not applicable: not applicable.
+    Otherwise more passing than failing votes is a pass, anything else (ties included) a fail,
+    and a pair with no valid vote at all (every judge errored) is an error.
+    """
+    buckets.tasks_total += 1
+    if votes["vote_pending"]:
+        buckets.tasks_pending += 1
+        return
+    if votes["vote_completed"]:
+        buckets.tasks_completed += 1
+    if votes["vote_not_applicable"] == votes["vote_rows"]:
+        buckets.not_applicable += 1
+        return
+    passes = votes["vote_pass"]
+    fails = votes["vote_fail"]
+    if passes + fails == 0:
+        buckets.errors += 1
+    elif passes > fails:
+        buckets.passed += 1
+    else:
+        buckets.failed += 1
+
+
+def pair_buckets(qs: QuerySet[EvalResult], group_fields: tuple[str, ...] = ()) -> dict[tuple, BucketCounts]:
+    """Pair-level counts per group. ``group_fields`` must be fixed within a pair
+    (anything reached through the run, the transcript or the eval)."""
+    rows = (
+        qs.order_by()
+        .values(*group_fields, *PAIR_FIELDS)
+        .annotate(**PAIR_VOTE_ANNOTATIONS)
+    )
+    grouped: dict[tuple, BucketCounts] = {}
+    for row in rows:
+        key = tuple(row[name] for name in group_fields)
+        if key not in grouped:
+            grouped[key] = BucketCounts()
+        add_pair(grouped[key], row)
+    return grouped
+
+
+def overall_buckets(qs: QuerySet[EvalResult]) -> BucketCounts:
+    grouped = pair_buckets(qs)
+    return grouped.get((), BucketCounts())
+
+
 def _aggregate_buckets(qs: QuerySet[EvalResult]) -> BucketCounts:
-    agg = qs.aggregate(
-        tasks_total=Count("id"),
-        tasks_pending=Count(
-            "id",
-            filter=Q(
-                status__in=[
-                    EvalResultStatus.PENDING,
-                    EvalResultStatus.IN_PROGRESS,
-                ]
-            ),
-        ),
-        tasks_completed=Count("id", filter=Q(status=EvalResultStatus.COMPLETED)),
-        n_passed=Count(
-            "id",
-            filter=Q(applicable=True, passed=True, error=False),
-        ),
-        n_failed=Count(
-            "id",
-            filter=Q(applicable=True, passed=False, error=False),
-        ),
-        n_not_applicable=Count("id", filter=Q(applicable=False)),
-        n_errors=Count(
-            "id",
-            filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
-        ),
-    )
-    return BucketCounts(
-        passed=agg["n_passed"] or 0,
-        failed=agg["n_failed"] or 0,
-        not_applicable=agg["n_not_applicable"] or 0,
-        errors=agg["n_errors"] or 0,
-        tasks_total=agg["tasks_total"] or 0,
-        tasks_pending=agg["tasks_pending"] or 0,
-        tasks_completed=agg["tasks_completed"] or 0,
-    )
+    return overall_buckets(qs)
 
 
 def _fmt_rate(rate: float | None) -> str:
@@ -157,53 +190,10 @@ def build_run_stats(run: EvalRun, sample_cap: int = SAMPLE_CAP) -> RunStats:
     results = run.results.all()
     buckets = _aggregate_buckets(results)
 
-    by_slug_rows = (
-        results.values("eval_definition__slug")
-        .annotate(
-            tasks_total=Count("id"),
-            tasks_pending=Count(
-                "id",
-                filter=Q(
-                    status__in=[
-                        EvalResultStatus.PENDING,
-                        EvalResultStatus.IN_PROGRESS,
-                    ]
-                ),
-            ),
-            tasks_completed=Count(
-                "id", filter=Q(status=EvalResultStatus.COMPLETED)
-            ),
-            n_passed=Count(
-                "id",
-                filter=Q(applicable=True, passed=True, error=False),
-            ),
-            n_failed=Count(
-                "id",
-                filter=Q(applicable=True, passed=False, error=False),
-            ),
-            n_not_applicable=Count("id", filter=Q(applicable=False)),
-            n_errors=Count(
-                "id",
-                filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
-            ),
-        )
-        .order_by("eval_definition__slug")
-    )
-    by_eval = [
-        EvalSlugStats(
-            slug=row["eval_definition__slug"] or "?",
-            buckets=BucketCounts(
-                passed=row["n_passed"] or 0,
-                failed=row["n_failed"] or 0,
-                not_applicable=row["n_not_applicable"] or 0,
-                errors=row["n_errors"] or 0,
-                tasks_total=row["tasks_total"] or 0,
-                tasks_pending=row["tasks_pending"] or 0,
-                tasks_completed=row["tasks_completed"] or 0,
-            ),
-        )
-        for row in by_slug_rows
-    ]
+    by_slug = pair_buckets(results, ("eval_definition__slug",))
+    by_eval = []
+    for (slug,), slug_buckets in sorted(by_slug.items(), key=lambda item: item[0][0] or ""):
+        by_eval.append(EvalSlugStats(slug=slug or "?", buckets=slug_buckets))
 
     sample_qs = (
         results.filter(

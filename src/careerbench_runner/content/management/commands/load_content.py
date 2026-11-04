@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from careerbench_runner.content.loader import ContentLoader
 
 class Command(BaseCommand):
-    help = "Load published evals, goals, and personas from a content-repo checkout"
+    help = "Load evals, goals and personas (published and draft) and their labels from a content-repo checkout"
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
@@ -23,7 +23,7 @@ class Command(BaseCommand):
             raise CommandError(f"Not a directory: {root}")
         loader = ContentLoader(root)
         result = loader.load()
-        self.stdout.write(self.style.SUCCESS(f"content commit: {result.commit}"))
+        self.stdout.write(self.style.SUCCESS(f"content commit: {result.commit} (branch {result.branch})"))
         for label, counts in (
             ("evals", result.evals),
             ("goals", result.goals),

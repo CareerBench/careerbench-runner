@@ -1,15 +1,15 @@
-<div class="{% if checks %}cb-checks{% endif %}">
+<div class="flex flex-col gap-1.5 {% if checks %}cb-checks{% endif %}">
   {% if checks %}
   <div class="flex flex-wrap items-baseline gap-3">
-    <span class="text-[12.5px] font-semibold text-aubergine">{{ field.label }}</span>
-    <span class="text-[11.5px] text-muted" data-selected-count="{{ field.html_name }}"></span>
-    <button type="button" class="text-[12px] text-peri hover:opacity-80" data-check-all="{{ field.html_name }}">Select all</button>
-    <button type="button" class="text-[12px] text-peri hover:opacity-80" data-check-none="{{ field.html_name }}">Clear</button>
+    <span class="cb-label">{{ field.label }}</span>
+    <span class="cb-help" data-selected-count="{{ field.html_name }}"></span>
+    <button type="button" class="cb-link text-[13px]" data-check-all="{{ field.html_name }}">Select all</button>
+    <button type="button" class="cb-link text-[13px]" data-check-none="{{ field.html_name }}">Clear</button>
   </div>
   {% else %}
-  <label for="{{ field.id_for_label }}" class="block text-[12.5px] font-semibold text-aubergine">{{ field.label }}</label>
+  <label for="{{ field.id_for_label }}" class="cb-label">{{ field.label }}{% if not field.field.required and not hide_optional %} <span class="font-normal text-subtle">(optional)</span>{% endif %}</label>
   {% endif %}
-  <div class="mt-1.5">{{ field }}</div>
-  {% if field.help_text %}<div class="mt-1 text-[11.5px] leading-snug text-muted">{{ field.help_text }}</div>{% endif %}
-  {% for error in field.errors %}<div class="mt-1 text-[12px] text-fail-fg">{{ error }}</div>{% endfor %}
+  <div>{{ field }}</div>
+  {% if field.help_text and not hide_help %}<span class="cb-help">{{ field.help_text }}</span>{% endif %}
+  {% for error in field.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
 </div>

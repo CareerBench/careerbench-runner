@@ -38,5 +38,5 @@ class ProjectNameTests(TestCase):
 
         explorer = self.client.get(reverse("explorer:runs_list"))
         self.assertEqual(explorer.status_code, 200)
-        self.assertContains(explorer, "Acme Bench Explorer")
+        self.assertContains(explorer, "<title>Evaluation runs &middot; Acme Bench</title>")
         self.assertNotContains(explorer, "Synthetic Eval Explorer")

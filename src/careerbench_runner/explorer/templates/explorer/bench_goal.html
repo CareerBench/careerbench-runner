@@ -1,0 +1,53 @@
+{% extends "explorer/base.html" %}
+{% block title %}{{ page.card.name }} · Goals · {{ project_name }}{% endblock %}
+
+{% block body %}
+{% with card=page.card %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
+  <a href="{% url 'explorer:bench_goals' %}" class="cb-link self-start text-[14px]">&larr; All goals</a>
+
+  <section class="flex max-w-[860px] flex-col gap-3">
+    <div class="flex flex-wrap gap-1.5">
+      {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Draft</span>{% endif %}
+      {% for pill in card.pills %}<span class="cb-badge cb-badge-lg bg-accent-tint text-accent">{{ pill }}</span>{% endfor %}
+      {% for topic in card.topic_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ topic }}</span>{% endfor %}
+    </div>
+    <h1 class="m-0 text-[44px] font-bold leading-[1.1] tracking-[-0.02em]">{{ card.name }}</h1>
+    {% if card.description %}<p class="m-0 max-w-[66ch] text-[18px] leading-[1.55] text-ink-3">{{ card.description }}</p>{% endif %}
+    <span class="cb-mono text-[13px] text-subtle">{{ card.slug }}</span>
+  </section>
+
+  <div class="flex flex-wrap items-start gap-7">
+    <article aria-labelledby="prompt-h" class="cb-card min-w-0 flex-[999_1_640px] px-11 pb-11 pt-9">
+      <div class="flex max-w-[72ch] flex-col gap-1.5">
+        <span class="text-[14px] font-semibold text-accent">Goal prompt</span>
+        <h2 id="prompt-h" class="m-0 mb-1.5 text-[26px] font-bold">Exactly what the simulated learner is working toward</h2>
+        <p class="m-0 mb-1 text-[14px] text-subtle">The model playing the learner gets this text as-is, alongside its persona.</p>
+      </div>
+      <div class="cb-prose">{{ page.prompt.html|safe }}</div>
+    </article>
+
+    <aside aria-label="About this goal" class="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+      {% include "explorer/_bench_labels.html" with labels=page.labels %}
+
+      <div class="cb-card flex flex-col gap-3 px-[22px] py-5">
+        <div class="flex items-baseline justify-between gap-3">
+          <h2 class="m-0 text-[15px] font-bold">Evals that apply</h2>
+          <span class="text-[13px] text-subtle">{{ page.eval_count }}</span>
+        </div>
+        <p class="m-0 text-[13px] text-subtle">Evals on these topics, then the general evals that apply to every conversation.</p>
+        {% for eval_card in page.evals %}
+        <a href="{{ eval_card.url }}" class="flex items-center justify-between gap-3 no-underline">
+          <span class="min-w-0 truncate text-[14px] font-semibold">{{ eval_card.name }}</span>
+          {% if eval_card.priority_label %}<span class="cb-badge {{ eval_card.priority_classes }}">{{ eval_card.priority_label }}</span>{% endif %}
+        </a>
+        {% empty %}
+        <span class="text-[14px] text-ink-2">No published eval applies yet.</span>
+        {% endfor %}
+        {% if page.eval_count > page.evals|length %}<a href="{{ page.evals_url }}" class="cb-link text-[14px]">See all {{ page.eval_count }}</a>{% endif %}
+      </div>
+    </aside>
+  </div>
+</main>
+{% endwith %}
+{% endblock %}

@@ -93,6 +93,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "careerbench_runner.core.context_processors.project",
+                "careerbench_runner.explorer.context_processors.navigation",
             ],
         },
     },

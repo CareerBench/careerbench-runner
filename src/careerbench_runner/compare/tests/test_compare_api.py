@@ -16,21 +16,23 @@ from careerbench_runner.targets.services import TargetService
 
 
 def _results(run: EvalRun, transcript: Transcript, definition: EvalDefinition, *, passed=0, failed=0, na=0) -> None:
-    common = dict(
-        eval_run=run,
-        transcript=transcript,
-        eval_definition=definition,
-        eval_tree="h",
-        status=EvalResultStatus.COMPLETED,
-        judge_provider="anthropic",
-        judge_model="m",
-    )
-    for _ in range(passed):
-        EvalResult.objects.create(applicable=True, passed=True, **common)
-    for _ in range(failed):
-        EvalResult.objects.create(applicable=True, passed=False, **common)
-    for _ in range(na):
-        EvalResult.objects.create(applicable=False, passed=None, **common)
+    """One single-judge verdict per conversation, so each outcome counts as its own pair."""
+    outcomes = [(True, True)] * passed + [(True, False)] * failed + [(False, None)] * na
+    for applicable, did_pass in outcomes:
+        conversation = Transcript.objects.create(
+            parent_job=transcript.parent_job, persona=transcript.persona, status=TranscriptStatus.COMPLETED
+        )
+        EvalResult.objects.create(
+            eval_run=run,
+            transcript=conversation,
+            eval_definition=definition,
+            eval_tree="h",
+            status=EvalResultStatus.COMPLETED,
+            judge_provider="anthropic",
+            judge_model="m",
+            applicable=applicable,
+            passed=did_pass,
+        )
 
 
 @override_settings(COMPARE_APPLICABILITY_DRIFT_THRESHOLD=0.10)

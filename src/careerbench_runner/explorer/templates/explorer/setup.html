@@ -1,26 +1,19 @@
-{% extends "explorer/base.html" %}
+{% extends "explorer/auth_base.html" %}
 
-{% block title %}Set up &middot; {{ project_name }}{% endblock %}
+{% block title %}Create your admin account &middot; {{ project_name }}{% endblock %}
 
-{% block body %}
-<div class="mx-auto max-w-[520px] px-[30px] pb-[60px] pt-[34px]">
-  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">Create your admin account</h1>
-  <p class="mt-2 text-[14.5px] leading-normal text-mid">
-    This runner has no admin yet. The account you create here signs in to the Explorer, the docs
-    and /admin/. This page disappears once the account exists.
-  </p>
+{% block eyebrow %}<span class="text-[14px] font-semibold text-accent">Getting started</span>{% endblock %}
+{% block heading %}Create your admin account{% endblock %}
+{% block lede %}This runner has no admin yet. The account you create here signs in to the runner, the docs and /admin/. This page disappears once the account exists.{% endblock %}
 
-  <form method="post" class="cb-form mt-6 rounded-card bg-white p-[22px_24px] shadow-card" novalidate>
-    {% csrf_token %}
-    {% include "explorer/_form_errors.html" %}
-    <div class="grid gap-5">
-      {% include "explorer/_form_field.html" with field=form.email %}
-      {% include "explorer/_form_field.html" with field=form.password %}
-      {% include "explorer/_form_field.html" with field=form.password_again %}
-    </div>
-    <div class="mt-6">
-      <button type="submit" class="inline-flex items-center rounded-full bg-aubergine px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Create account</button>
-    </div>
-  </form>
-</div>
+{% block card %}
+<form method="post" class="cb-form flex flex-col gap-5" novalidate>
+  {% csrf_token %}
+  {% include "explorer/_form_errors.html" %}
+  {% include "explorer/_form_field.html" with field=form.email %}
+  {% include "explorer/_form_field.html" with field=form.password %}
+  {% include "explorer/_form_field.html" with field=form.password_again %}
+  <button type="submit" class="cb-btn-primary cb-btn-block">Create account</button>
+  <span class="cb-help">Next: provider keys, the bench content and API keys, on the Settings page.</span>
+</form>
 {% endblock %}

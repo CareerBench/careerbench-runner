@@ -1,0 +1,26 @@
+{% comment %}
+The browse pages' filter sidebar. Each option is a real checkbox named after its dimension, so the
+form also works as a plain GET; facets.js keeps the counts live and filters without reloading.
+{% endcomment %}
+<aside aria-label="Filter {{ page.kind }}" class="cb-card flex min-w-0 max-w-full flex-[1_1_280px] flex-col gap-5 px-[18px] py-[22px]">
+  <div class="flex min-h-9 items-center justify-between gap-3 px-1">
+    <h2 class="m-0 text-[19px] font-bold">Filter</h2>
+    <button type="button" class="cb-chip-remove" data-clear-all{% if not page.chips %} hidden{% endif %}>Clear all</button>
+  </div>
+  {% for group in page.groups %}
+  <fieldset class="flex min-w-0 flex-col gap-0.5 border-b border-line pb-4" data-facet="{{ group.dimension }}">
+    <legend class="mb-1.5 px-1 text-[14px] font-semibold">{{ group.title }}</legend>
+    {% for option in group.options %}
+    <label class="cb-facet" title="{{ option.description }}" data-empty="{% if option.count %}false{% else %}true{% endif %}">
+      <input type="checkbox" name="{{ group.dimension }}" value="{{ option.value }}" data-label="{{ option.label }}"{% if option.checked %} checked{% endif %}>
+      <span class="cb-facet-box" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span>
+      <span>{{ option.label }}</span>
+      <span class="cb-facet-count" data-facet-count>{{ option.count }}</span>
+    </label>
+    {% endfor %}
+  </fieldset>
+  {% empty %}
+  <p class="m-0 px-1 text-[14px] text-ink-2">These {{ page.kind }} have no labels yet. The content's label file may be missing on this branch.</p>
+  {% endfor %}
+  <p class="m-0 px-1 text-[13px] text-subtle">Within a group, any match counts. Across groups, {{ page.with_article }} must match every group you use.</p>
+</aside>

@@ -24,8 +24,9 @@ src/careerbench_runner/
 ├── evals/              judge panel, applicability, eval runs (sync or batch), reporting, the eval_run_terminal signal
 ├── compare/            GET /api/compare over eval runs, applicability drift
 ├── explorer/           the Eval Explorer UI (Django templates + HTMX): queries.py builds the view models,
-│                       forms.py the New target and New job forms, which call the same services as the API,
-│                       model_suggestions.py the provider model lists behind New target's model field,
+│                       forms.py the target, dataset and evaluate forms, which call the same services as the API,
+│                       pools.py the persona/goal/eval pools, bench_queries.py the Evals/Personas/Goals pages,
+│                       model_suggestions.py the provider model lists behind the target model field,
 │                       setup_views.py first-run setup and Settings (provider keys, Load content, runner API keys)
 ├── docs/               the documentation site (Markdown + Excalidraw viewer, several roots)
 └── llm/                persona and judge LLM clients, the batch client, retry, shared rate-limit cool-down, pricing

@@ -81,9 +81,21 @@ class EvalRunSubmissionSchema(Schema):
     judges: list[JudgeSpecSchema] | None = Field(
         None,
         description=(
-            "One model per provider; must include an anthropic judge, openai is an "
-            "optional additional one."
+            "Override panel for every eval: one model per provider; must include an anthropic "
+            "judge, openai is an optional additional one. Omit = JUDGE_PANEL."
         ),
+    )
+    judge_source: Literal["configured", "override"] | None = Field(
+        None,
+        description=(
+            "configured: an eval with its own judge_config (single, majority vote or panel) is scored "
+            "by it, and evals without one by JUDGE_PANEL. override: `judges` (or JUDGE_PANEL) scores "
+            "every eval. Omit = override when `judges` is set, else configured."
+        ),
+    )
+    include_drafts: bool = Field(
+        False,
+        description="Also run draft evals (with eval_ids omitted), or accept draft ids in eval_ids.",
     )
     applicability_model: str | None = None
     applicability_provider: str | None = Field(None, description="anthropic only")
@@ -109,8 +121,9 @@ class EvalRunAcceptedSchema(Schema):
     created_at: datetime
     transcripts_total: int
     evals_total: int
-    judges_total: int
+    judges_total: int = Field(..., description="The most judge calls any one conversation × eval pair makes.")
     tasks_total: int
+    judge_source: str = "override"
 
 
 class EvalResultItemSchema(Schema):
@@ -121,6 +134,7 @@ class EvalResultItemSchema(Schema):
     eval_tree: str
     judge_provider: str | None = None
     judge_model: str | None = None
+    vote_index: int = 0
     status: str
     applicable: bool
     applicability_reasoning: str | None = None

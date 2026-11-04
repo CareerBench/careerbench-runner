@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import anthropic
 import httpx
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
@@ -16,7 +17,7 @@ from careerbench_runner.content.models import EvalDefinition, GoalDefinition, Pe
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
 from careerbench_runner.jobs.admission import ConcurrencyLimitReached
 from careerbench_runner.jobs.enums import JobStatus, TranscriptStatus
-from careerbench_runner.jobs.models import Message, SyntheticJob, Transcript
+from careerbench_runner.jobs.models import EvalRun, Message, SyntheticJob, Transcript
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.interfaces.anthropic.models import AnthropicAdvisor
 from careerbench_runner.targets.models import Target
@@ -42,7 +43,7 @@ class StaffOnlyTests(TestCase):
     def test_every_action_page_needs_a_staff_login(self) -> None:
         job = SyntheticJob.objects.create(name="j", target=TargetService().default())
         client = Client()
-        for path in ("/targets/", "/targets/new/", "/jobs/new/", f"/jobs/{job.uuid}/resume/", f"/jobs/{job.uuid}/export.json"):
+        for path in ("/targets/", "/jobs/new/", "/evaluations/new/", f"/jobs/{job.uuid}/resume/", f"/jobs/{job.uuid}/export.json"):
             with self.subTest(path=path):
                 response = client.get(path)
                 self.assertEqual(response.status_code, 302)
@@ -79,7 +80,7 @@ class TargetPagesTests(StaffClientMixin, TestCase):
         self.addCleanup(openrouter_patcher.stop)
 
     def test_the_model_field_suggests_each_providers_models(self) -> None:
-        response = self.client.get("/targets/new/")
+        response = self.client.get("/targets/")
         self.assertContains(response, '<datalist id="models-anthropic">')
         self.assertContains(response, '<option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>', html=True)
         self.assertContains(response, '<datalist id="models-openrouter">')
@@ -87,25 +88,37 @@ class TargetPagesTests(StaffClientMixin, TestCase):
         self.assertContains(response, "Suggestions from Anthropic's list of 1 model.")
 
     def test_model_lists_are_cached_between_page_loads(self) -> None:
-        self.client.get("/targets/new/")
-        self.client.get("/targets/new/")
+        self.client.get("/targets/")
+        self.client.get("/targets/")
         self.assertEqual(self.anthropic_sdk.return_value.models.list.call_count, 1)
         self.assertEqual(self.openrouter_get.call_count, 1)
 
     def test_an_unreachable_provider_leaves_a_plain_text_box(self) -> None:
         self.openrouter_get.side_effect = httpx.ConnectError("no route to host")
-        response = self.client.get("/targets/new/")
+        response = self.client.get("/targets/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Couldn&#x27;t load OpenRouter&#x27;s model list (no route to host).")
         self.assertContains(response, '<option value="claude-sonnet-4-6">Claude Sonnet 4.6</option>', html=True)
-        self.client.get("/targets/new/")
+        self.client.get("/targets/")
         self.assertEqual(self.openrouter_get.call_count, 2, "a failed list must not be cached")
 
     @override_settings(ANTHROPIC_API_KEY="")
     def test_without_an_anthropic_key_there_are_no_anthropic_suggestions(self) -> None:
-        response = self.client.get("/targets/new/")
+        response = self.client.get("/targets/")
         self.assertContains(response, "Add an Anthropic key on the Settings page to get model suggestions.")
         self.anthropic_sdk.assert_not_called()
+
+    def test_the_old_new_target_url_redirects_to_the_targets_page(self) -> None:
+        response = self.client.get("/targets/new/")
+        self.assertRedirects(response, "/targets/", fetch_redirect_response=False)
+
+    def test_the_page_offers_each_interface_as_a_tile(self) -> None:
+        response = self.client.get("/targets/")
+        self.assertContains(response, "1 &middot; Interface")
+        self.assertContains(response, 'name="interface" value="anthropic" data-title="Anthropic" checked')
+        self.assertContains(response, 'name="interface" value="echo"')
+        self.assertContains(response, "Send a test message")
+        self.assertContains(response, 'data-testable="')
 
     def test_the_list_shows_targets_with_their_model(self) -> None:
         target = Target.objects.create(name="claude-advisor", interface="anthropic", url="https://anthropic.test", status=TargetStatus.READY)
@@ -116,24 +129,37 @@ class TargetPagesTests(StaffClientMixin, TestCase):
         self.assertContains(response, f"/jobs/new/?target={target.uuid}")
 
     def test_a_static_target_is_created_from_its_url(self) -> None:
-        response = self.client.post("/targets/new/", {"name": "my-echo", "interface": "echo", "url": "http://echo.invalid/"})
-        self.assertRedirects(response, "/targets/", fetch_redirect_response=False)
+        response = self.client.post("/targets/", {"name": "my-echo", "interface": "echo", "url": "http://echo.invalid/"})
         target = Target.objects.get(name="my-echo")
+        self.assertRedirects(response, f"/targets/?saved={target.uuid}", fetch_redirect_response=False)
         self.assertEqual((target.url, target.status), ("http://echo.invalid", TargetStatus.READY))
+
+    def test_a_saved_target_points_to_generating_a_dataset(self) -> None:
+        target = Target.objects.create(name="my-echo", interface="echo", url="http://echo.invalid", status=TargetStatus.READY)
+        response = self.client.get(f"/targets/?saved={target.uuid}")
+        self.assertContains(response, "Generate a dataset with my-echo")
+        self.assertContains(response, f'href="/jobs/new/?target={target.uuid}" class="cb-btn-primary"')
+
+    def test_no_next_step_without_a_ready_saved_target(self) -> None:
+        pending = Target.objects.create(name="booting", interface="echo", url="http://echo.invalid", status=TargetStatus.PROVISIONING)
+        for query in ("", "?saved=not-a-uuid", f"?saved={pending.uuid}"):
+            with self.subTest(query=query):
+                response = self.client.get(f"/targets/{query}")
+                self.assertNotContains(response, "Next step")
 
     def test_an_anthropic_target_is_created_with_its_settings(self) -> None:
         with patch(ANTHROPIC_SDK, return_value=MagicMock()):
             response = self.client.post(
-                "/targets/new/",
+                "/targets/",
                 {"name": "claude", "interface": "anthropic", "model": "claude-sonnet-4-6", "effort": "medium", "max_tokens": "600"},
             )
-        self.assertRedirects(response, "/targets/", fetch_redirect_response=False)
         advisor = AnthropicAdvisor.objects.get(target__name="claude")
+        self.assertRedirects(response, f"/targets/?saved={advisor.target.uuid}", fetch_redirect_response=False)
         self.assertEqual((advisor.model, advisor.effort, advisor.max_tokens), ("claude-sonnet-4-6", "medium", 600))
 
     def test_a_missing_effort_is_shown_on_the_form(self) -> None:
         with patch(ANTHROPIC_SDK, return_value=MagicMock()):
-            response = self.client.post("/targets/new/", {"name": "claude", "interface": "anthropic", "model": "claude-sonnet-4-6"})
+            response = self.client.post("/targets/", {"name": "claude", "interface": "anthropic", "model": "claude-sonnet-4-6"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "effort must be one of none, low, medium, high")
         self.assertFalse(Target.objects.filter(name="claude").exists())
@@ -144,24 +170,56 @@ class TargetPagesTests(StaffClientMixin, TestCase):
         sdk.models.retrieve.side_effect = anthropic.NotFoundError("not found", response=response404, body=None)
         with patch(ANTHROPIC_SDK, return_value=sdk):
             response = self.client.post(
-                "/targets/new/", {"name": "claude", "interface": "anthropic", "model": "claude-typo", "effort": "none"}
+                "/targets/", {"name": "claude", "interface": "anthropic", "model": "claude-typo", "effort": "none"}
             )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Anthropic does not serve a model called")
         self.assertFalse(Target.objects.filter(name="claude").exists())
 
     def test_bad_json_options_are_a_form_error(self) -> None:
-        response = self.client.post("/targets/new/", {"name": "x", "interface": "echo", "url": "http://x", "options_json": "{nope"})
+        response = self.client.post("/targets/", {"name": "x", "interface": "echo", "url": "http://x", "options_json": "{nope"})
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Not valid JSON")
         self.assertFalse(Target.objects.filter(name="x").exists())
+
+    def test_an_echo_test_message_replies_without_saving_anything(self) -> None:
+        response = self.client.post("/targets/test-message/", {"interface": "echo"})
+        self.assertContains(response, "Connected &middot; replied in 0.0s")
+        self.assertContains(response, "You said: Hi!")
+        self.assertFalse(Target.objects.filter(interface="echo").exclude(name="echo").exists())
+
+    def test_a_test_message_reports_bad_options(self) -> None:
+        response = self.client.post("/targets/test-message/", {"interface": "echo", "options_json": '{"prefix": "x"}'})
+        self.assertContains(response, "The test message failed")
+        self.assertContains(response, "echo targets take no options")
+
+    @override_settings(ANTHROPIC_API_KEY="")
+    def test_a_test_message_without_a_provider_key_links_to_settings(self) -> None:
+        response = self.client.post(
+            "/targets/test-message/", {"interface": "anthropic", "model": "claude-sonnet-4-6", "effort": "none"}
+        )
+        self.assertContains(response, "ANTHROPIC_API_KEY is not set in this deployment")
+        self.assertContains(response, 'href="/settings/#step-keys"')
+
+    def test_saved_targets_show_how_often_they_were_used(self) -> None:
+        target = TargetService().default()
+        SyntheticJob.objects.create(name="first", target=target)
+        SyntheticJob.objects.create(name="second", target=target)
+        response = self.client.get("/targets/")
+        self.assertContains(response, "2 datasets · last used")
 
 
 @override_settings(STORAGES=_TEST_STORAGES)
 class NewJobTests(StaffClientMixin, TestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.persona = Persona.objects.create(user_persona="A learner.", slug="learner")
+        cache.clear()
+        openrouter_patcher = patch(OPENROUTER_GET, return_value=openrouter_listing("meta-llama/llama-4-maverick"))
+        openrouter_patcher.start()
+        self.addCleanup(openrouter_patcher.stop)
+        self.persona = Persona.objects.create(
+            user_persona="A learner.", slug="learner", name="Curious learner", labels={"career_stage": "college"}
+        )
         self.goal = GoalDefinition.objects.create(
             content_id=uuid.uuid4(), slug="explore", name="Explore careers", body="Explore.", content_hash="h"
         )
@@ -170,19 +228,37 @@ class NewJobTests(StaffClientMixin, TestCase):
         data = {
             "job_name": "first-job",
             "target": str(target.uuid),
-            "personas": [str(self.persona.pk)],
-            "goals": [str(self.goal.pk)],
+            "persona_mode": "pick",
+            "personas": [str(self.persona.uuid)],
+            "goal_mode": "pick",
+            "goals": [str(self.goal.uuid)],
+            "pair_mode": "all",
             "multiplier": "2",
+            "max_turns": "6",
+            "learner_provider": settings.PERSONA_LLM_PROVIDER,
+            "learner_model": settings.PERSONA_ROLEPLAYING_LLM,
             "action": action,
         }
         data.update(overrides)
         return data
 
-    def test_the_form_lists_content_and_creates_the_default_target(self) -> None:
+    def test_the_form_lists_content_and_preselects_the_default_target(self) -> None:
         response = self.client.get("/jobs/new/")
-        self.assertContains(response, "learner")
+        self.assertContains(response, "Curious learner")
         self.assertContains(response, "Explore careers")
-        self.assertTrue(Target.objects.filter(name="echo").exists())
+        echo = Target.objects.get(name="echo")
+        self.assertContains(response, f'value="{echo.uuid}" data-title="echo" checked')
+        self.assertContains(response, "Personas &middot; <span data-pool-count>1 of 1</span>", html=False)
+
+    def test_the_learner_model_field_suggests_models(self) -> None:
+        response = self.client.get("/jobs/new/")
+        self.assertContains(response, '<datalist id="learner-models-openrouter">')
+        self.assertContains(response, 'value="meta-llama/llama-4-maverick"')
+
+    def test_the_choose_list_links_each_item_to_its_bench_page(self) -> None:
+        response = self.client.get("/jobs/new/")
+        self.assertContains(response, 'href="/bench/personas/learner/"')
+        self.assertContains(response, 'href="/bench/goals/explore/"')
 
     def test_review_names_the_paid_calls_and_starts_nothing(self) -> None:
         target = TargetService().default()
@@ -194,74 +270,13 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertNotContains(response, "Judges")
         self.assertFalse(SyntheticJob.objects.filter(name="first-job").exists())
 
-    def make_eval(self, slug: str, applicability: str = "") -> EvalDefinition:
-        return EvalDefinition.objects.create(
-            content_id=uuid.uuid4(), slug=slug, name=slug, status="published",
-            judge_body="Judge it.", applicability_body=applicability, content_hash="h",
-        )
-
-    def test_every_list_has_select_all_and_clear(self) -> None:
-        self.make_eval("warmth")
-        response = self.client.get("/jobs/new/")
-        for name in ("personas", "goals", "evals"):
-            with self.subTest(name=name):
-                self.assertContains(response, f'data-check-all="{name}"')
-                self.assertContains(response, f'data-check-none="{name}"')
-
     def test_review_of_an_anthropic_target_names_its_model_and_account(self) -> None:
         target = Target.objects.create(name="claude", interface="anthropic", url="https://anthropic.test", status=TargetStatus.READY)
         AnthropicAdvisor.objects.create(target=target, model="claude-sonnet-4-6", effort="high", max_tokens=800)
-        warmth = self.make_eval("warmth")
-        response = self.client.post(
-            "/jobs/new/", self.job_data(target, "review", auto_evaluate="on", evals=[str(warmth.pk)])
-        )
+        response = self.client.post("/jobs/new/", self.job_data(target, "review"))
         self.assertContains(response, "your Anthropic account: claude-sonnet-4-6, thinking at high effort")
-        self.assertContains(response, "Judges")
 
-    @override_settings(
-        JUDGE_PANEL=[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}],
-        APPLICABILITY_LLM="claude-sonnet-4-6",
-    )
-    def test_review_counts_only_the_selected_evals(self) -> None:
-        gated_a = self.make_eval("gated-a", "Applies when...")
-        self.make_eval("gated-b", "Applies when...")
-        always = self.make_eval("always")
-        target = TargetService().default()
-        chosen = [str(gated_a.pk), str(always.pk)]
-        response = self.client.post("/jobs/new/", self.job_data(target, "review", auto_evaluate="on", evals=chosen))
-        self.assertContains(response, "each of the 2 conversations is scored against the 2 selected evals, 2 × 2 = 4 pairs.")
-        self.assertContains(response, "1 of those evals first asks claude-sonnet-4-6 whether it applies (up to 2 calls).")
-        self.assertContains(response, "judged by claude-opus-4-6 (Anthropic) (up to 4 calls)")
-
-    def test_auto_evaluate_needs_at_least_one_eval(self) -> None:
-        self.make_eval("warmth")
-        target = TargetService().default()
-        response = self.client.post("/jobs/new/", self.job_data(target, "review", auto_evaluate="on"))
-        self.assertContains(response, "Choose at least one eval, or turn Auto-evaluate off.")
-        self.assertNotContains(response, "This will incur costs")
-
-    def test_the_job_stores_only_the_selected_evals(self) -> None:
-        warmth = self.make_eval("warmth")
-        self.make_eval("accuracy")
-        target = TargetService().default()
-        with patch(DISPATCH):
-            self.client.post(
-                "/jobs/new/", self.job_data(target, "start", auto_evaluate="on", evals=[str(warmth.pk)])
-            )
-        job = SyntheticJob.objects.get(name="first-job")
-        self.assertTrue(job.auto_evaluate)
-        self.assertEqual(job.eval_spec, {"eval_ids": [str(warmth.content_id)]})
-
-    def test_evals_ticked_while_auto_evaluate_is_off_are_ignored(self) -> None:
-        warmth = self.make_eval("warmth")
-        target = TargetService().default()
-        with patch(DISPATCH):
-            self.client.post("/jobs/new/", self.job_data(target, "start", evals=[str(warmth.pk)]))
-        job = SyntheticJob.objects.get(name="first-job")
-        self.assertFalse(job.auto_evaluate)
-        self.assertIsNone(job.eval_spec)
-
-    def test_confirming_starts_the_job_without_auto_evaluate(self) -> None:
+    def test_confirming_starts_the_job_with_its_max_turns(self) -> None:
         target = TargetService().default()
         with patch(DISPATCH) as dispatch:
             response = self.client.post("/jobs/new/", self.job_data(target, "start"))
@@ -269,7 +284,76 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertRedirects(response, f"/jobs/{job.uuid}/", fetch_redirect_response=False)
         self.assertFalse(job.auto_evaluate)
         self.assertEqual(job.transcripts.count(), 2)
+        self.assertEqual(job.generation_spec, {"max_turns": 6})
         dispatch.assert_called_once()
+
+    def test_all_published_uses_every_published_persona_and_skips_drafts(self) -> None:
+        Persona.objects.create(user_persona="Another.", slug="another", name="Another learner")
+        Persona.objects.create(user_persona="Draft.", slug="draft", name="Draft learner", status="draft")
+        target = TargetService().default()
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", self.job_data(target, "start", persona_mode="all", personas=[]))
+        job = SyntheticJob.objects.get(name="first-job")
+        slugs = set(job.transcripts.values_list("persona__slug", flat=True))
+        self.assertEqual(slugs, {"learner", "another"})
+
+    def test_filter_by_label_resolves_to_the_matching_personas(self) -> None:
+        Persona.objects.create(user_persona="Mid.", slug="mid", name="Mid-career", labels={"career_stage": "mid_career"})
+        target = TargetService().default()
+        data = self.job_data(target, "start", persona_mode="label", persona_label=["career_stage:college"], personas=[])
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", data)
+        job = SyntheticJob.objects.get(name="first-job")
+        slugs = set(job.transcripts.values_list("persona__slug", flat=True))
+        self.assertEqual(slugs, {"learner"})
+
+    def test_labels_that_match_nothing_are_a_form_error(self) -> None:
+        target = TargetService().default()
+        data = self.job_data(target, "review", persona_mode="label", persona_label=["career_stage:retired"])
+        response = self.client.post("/jobs/new/", data)
+        self.assertContains(response, "No published personas match these labels.")
+        self.assertNotContains(response, "This will incur costs")
+
+    def test_a_seeded_sample_is_stored_on_the_job(self) -> None:
+        GoalDefinition.objects.create(content_id=uuid.uuid4(), slug="resume", name="Build a resume", body="R.", content_hash="h")
+        target = TargetService().default()
+        data = self.job_data(target, "start", goal_mode="all", goals=[], pair_mode="sample", sample_size="1", seed="7", multiplier="1")
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", data)
+        job = SyntheticJob.objects.get(name="first-job")
+        self.assertEqual(job.transcripts.count(), 1)
+        self.assertEqual(job.generation_spec["seed"], 7)
+        self.assertEqual(job.generation_spec["pairs_available"], 2)
+
+    def test_a_sample_larger_than_the_pairs_is_a_form_error(self) -> None:
+        target = TargetService().default()
+        response = self.client.post("/jobs/new/", self.job_data(target, "review", pair_mode="sample", sample_size="5"))
+        self.assertContains(response, "Only 1 pairs match the current personas and goals.")
+
+    @override_settings(OPENROUTER_API_KEY="test-key")
+    def test_a_different_learner_model_is_stored_on_the_job(self) -> None:
+        target = TargetService().default()
+        data = self.job_data(target, "start", learner_provider="openrouter", learner_model="meta-llama/llama-4-maverick")
+        with patch(DISPATCH), patch("careerbench_runner.llm.openrouter_client.check_model_exists"):
+            self.client.post("/jobs/new/", data)
+        job = SyntheticJob.objects.get(name="first-job")
+        self.assertEqual((job.persona_llm["provider"], job.persona_llm["model_identifier"]), ("openrouter", "meta-llama/llama-4-maverick"))
+
+    def test_the_review_keeps_every_choice_for_the_start_step(self) -> None:
+        target = TargetService().default()
+        data = self.job_data(target, "review", persona_mode="label", persona_label=["career_stage:college"], personas=[])
+        response = self.client.post("/jobs/new/", data)
+        self.assertContains(response, '<input type="hidden" name="persona_label" value="career_stage:college"', html=False)
+        self.assertContains(response, '<input type="hidden" name="max_turns" value="6"', html=False)
+
+    def test_recent_datasets_show_progress(self) -> None:
+        job = SyntheticJob.objects.create(name="november-pilot", status=JobStatus.IN_PROGRESS, target=TargetService().default())
+        Transcript.objects.create(parent_job=job, persona=self.persona, goal=self.goal, status=TranscriptStatus.COMPLETED)
+        Transcript.objects.create(parent_job=job, persona=self.persona, goal=self.goal, status=TranscriptStatus.PENDING)
+        response = self.client.get("/jobs/new/")
+        self.assertContains(response, "november-pilot")
+        self.assertContains(response, "echo · 1 of 2 done")
+        self.assertContains(response, 'aria-valuenow="50"')
 
     def test_a_full_queue_is_shown_on_the_form(self) -> None:
         target = TargetService().default()
@@ -286,12 +370,170 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertContains(response, 'value="first-job"')
         self.assertContains(response, "Review costs")
 
-    def test_missing_choices_are_form_errors(self) -> None:
+    def test_ticking_nothing_in_choose_mode_is_a_form_error(self) -> None:
         target = TargetService().default()
         response = self.client.post("/jobs/new/", self.job_data(target, "review", personas=[]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "This field is required")
+        self.assertContains(response, "Tick at least one persona.")
         self.assertNotContains(response, "This will incur costs")
+
+
+START_EVAL_RUN = "careerbench_runner.evals.tasks.start_eval_run.delay"
+
+
+@override_settings(
+    STORAGES=_TEST_STORAGES,
+    JUDGE_PANEL=[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}],
+    APPLICABILITY_LLM="claude-sonnet-4-6",
+    JUDGE_MODE="sync",
+)
+class EvaluateDatasetTests(StaffClientMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        persona = Persona.objects.create(user_persona="A learner.", slug="learner")
+        goal = GoalDefinition.objects.create(
+            content_id=uuid.uuid4(), slug="explore", name="Explore", body="Explore.", content_hash="h"
+        )
+        self.job = SyntheticJob.objects.create(name="coach-baseline", status=JobStatus.COMPLETED, target=TargetService().default())
+        for _ in range(2):
+            Transcript.objects.create(parent_job=self.job, persona=persona, goal=goal, status=TranscriptStatus.COMPLETED)
+        self.critical = self.make_eval("safety", labels={"priority": "critical"})
+        self.core = self.make_eval("warmth", labels={"priority": "core"}, applicability="Applies when...")
+        self.draft = self.make_eval("draft-eval", labels={"priority": "critical"}, status="draft")
+
+    def make_eval(self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None) -> EvalDefinition:
+        return EvalDefinition.objects.create(
+            content_id=uuid.uuid4(), slug=slug, name=slug, status=status, labels=labels,
+            judge_body="Judge it.", applicability_body=applicability, content_hash="h", judge_config=judge_config,
+        )
+
+    def eval_data(self, action: str, **overrides) -> dict:
+        data = {
+            "dataset": str(self.job.uuid),
+            "eval_mode": "all",
+            "judge_source": "configured",
+            "judge_model": "claude-opus-4-6",
+            "judge_effort": "",
+            "run_name": "",
+            "action": action,
+        }
+        data.update(overrides)
+        return data
+
+    def start(self, data: dict) -> tuple:
+        with patch(ADMISSION_CHECK), patch(START_EVAL_RUN) as delay:
+            response = self.client.post("/evaluations/new/", data)
+        return response, delay
+
+    def test_the_page_lists_datasets_and_disables_ones_still_generating(self) -> None:
+        SyntheticJob.objects.create(name="still-going", status=JobStatus.IN_PROGRESS, target=TargetService().default())
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, "Evaluate a dataset")
+        self.assertContains(response, f'value="{self.job.uuid}" data-title="coach-baseline" data-conversations="2" checked')
+        self.assertContains(response, "Still generating")
+        self.assertContains(response, "(1 draft)")
+        self.assertContains(response, "Evals <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
+
+    def test_review_spells_out_the_pairs_and_starts_nothing(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "This will incur costs")
+        self.assertContains(response, "2 finished conversations × 2 evals = 4 pairs.")
+        self.assertContains(response, "1 of those evals first ask claude-sonnet-4-6 (Anthropic) whether they apply, up to 2 calls.")
+        self.assertContains(response, "2 evals by the deployment&#x27;s JUDGE_PANEL: claude-opus-4-6 (Anthropic)")
+        self.assertFalse(EvalRun.objects.exists())
+
+    def test_an_evals_own_judge_config_is_named_in_the_review(self) -> None:
+        self.make_eval("voted", labels={}, judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3})
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "1 eval by their own judges: Majority vote of 3 · claude-opus-4-6")
+        self.assertContains(response, "up to 10 calls")
+
+    def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
+        response, delay = self.start(self.eval_data("start"))
+        run = EvalRun.objects.get()
+        self.assertRedirects(response, f"/runs/{run.uuid}/evals/", fetch_redirect_response=False)
+        self.assertEqual(run.judge_source, "configured")
+        self.assertTrue(run.name.startswith("coach-baseline · "))
+        eval_ids = set(delay.call_args.args[2])
+        self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.core.content_id)})
+
+    def test_filter_by_label_and_include_drafts(self) -> None:
+        data = self.eval_data("start", eval_mode="label", eval_label=["priority:critical"], include_drafts="on")
+        _response, delay = self.start(data)
+        eval_ids = set(delay.call_args.args[2])
+        self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.draft.content_id)})
+
+    def test_the_page_offers_choosing_evals_one_by_one(self) -> None:
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, 'name="eval_mode" value="pick"')
+        self.assertContains(response, "Pick specific evals")
+        self.assertContains(response, f'name="evals" value="{self.core.uuid}"')
+
+    def test_choosing_runs_only_the_ticked_evals(self) -> None:
+        data = self.eval_data("start", eval_mode="pick", evals=[str(self.core.uuid)])
+        _response, delay = self.start(data)
+        self.assertEqual(delay.call_args.args[2], [str(self.core.content_id)])
+
+    def test_a_ticked_draft_only_runs_with_drafts_included(self) -> None:
+        picked = [str(self.core.uuid), str(self.draft.uuid)]
+        _response, delay = self.start(self.eval_data("start", eval_mode="pick", evals=picked, run_name="without"))
+        self.assertEqual(set(delay.call_args.args[2]), {str(self.core.content_id)})
+        _response, delay = self.start(self.eval_data("start", eval_mode="pick", evals=picked, include_drafts="on", run_name="with"))
+        self.assertEqual(set(delay.call_args.args[2]), {str(self.core.content_id), str(self.draft.content_id)})
+
+    def test_choosing_nothing_is_a_form_error(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="pick"))
+        self.assertContains(response, "Tick at least one eval.")
+        self.assertNotContains(response, "This will incur costs")
+
+    def test_an_override_scores_every_eval_with_one_model(self) -> None:
+        data = self.eval_data("start", judge_source="override", judge_model="claude-sonnet-4-6", judge_effort="low", run_name="quick look")
+        self.start(data)
+        run = EvalRun.objects.get(name="quick look")
+        self.assertEqual(run.judge_source, "override")
+        self.assertEqual(run.judges, [{"provider": "anthropic", "model_identifier": "claude-sonnet-4-6", "effort": "low"}])
+
+    def test_the_override_review_warns_that_validation_does_not_cover_it(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))
+        self.assertContains(response, "Results from an override aren&#x27;t covered by them.")
+
+    def test_an_override_needs_a_model(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override", judge_model=""))
+        self.assertContains(response, "Name the model that judges every eval")
+        self.assertNotContains(response, "This will incur costs")
+
+    def test_a_dataset_still_generating_cannot_be_evaluated(self) -> None:
+        self.job.status = JobStatus.IN_PROGRESS
+        self.job.save()
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "This dataset is still generating.")
+
+    def test_labels_that_match_nothing_are_a_form_error(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="label", eval_label=["priority:nice_to_have"]))
+        self.assertContains(response, "No published evals match these labels.")
+
+    def test_recent_runs_are_listed(self) -> None:
+        EvalRun.objects.create(name="first look", synthetic_job=self.job, status=JobStatus.COMPLETED)
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, "first look")
+        self.assertContains(response, "0 evals · 0 judgements")
+
+    def test_a_finished_dataset_points_to_evaluating_it(self) -> None:
+        response = self.client.get(f"/jobs/{self.job.uuid}/")
+        self.assertContains(response, "2 finished conversations are ready to be scored against the evals.")
+        self.assertContains(response, f'href="/evaluations/new/?dataset={self.job.uuid}" class="cb-btn-primary"')
+
+    def test_a_dataset_still_generating_says_evaluation_comes_later(self) -> None:
+        self.job.status = JobStatus.IN_PROGRESS
+        self.job.save()
+        response = self.client.get(f"/jobs/{self.job.uuid}/")
+        self.assertContains(response, "Once every conversation finishes")
+        self.assertNotContains(response, "/evaluations/new/?dataset=")
+
+    def test_an_evaluated_dataset_has_no_next_step(self) -> None:
+        EvalRun.objects.create(name="first look", synthetic_job=self.job, status=JobStatus.COMPLETED)
+        response = self.client.get(f"/jobs/{self.job.uuid}/")
+        self.assertNotContains(response, "Next step")
 
 
 @override_settings(STORAGES=_TEST_STORAGES)

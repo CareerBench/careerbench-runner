@@ -164,9 +164,9 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         )
         self.client = Client()
 
-    def test_home_is_the_jobs_list(self) -> None:
+    def test_home_is_synthetic_data(self) -> None:
         response = self.client.get("/")
-        self.assertRedirects(response, "/jobs/", fetch_redirect_response=False)
+        self.assertRedirects(response, "/jobs/new/", fetch_redirect_response=False)
 
     def test_staff_required(self) -> None:
         response = self.client.get("/runs/")
@@ -214,6 +214,49 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(det_partial, "Fake ratio")
         self.assertContains(det_partial, "Fake ratio")
         self.assertNotContains(det_partial, "Sycophancy")
+
+    def test_run_details_is_a_modal_and_a_plain_visit_goes_to_the_run(self) -> None:
+        self.client.force_login(self.staff)
+        modal = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
+        self.assertContains(modal, "Run details")
+        plain = self.client.get(f"/runs/{self.run.uuid}/")
+        self.assertRedirects(plain, f"/runs/{self.run.uuid}/evals/", fetch_redirect_response=False)
+
+    def start_judging(self) -> None:
+        """Put the fixture run back in progress with a second pair still waiting on its judge."""
+        self.run.status = JobStatus.IN_PROGRESS
+        self.run.save()
+        other_eval = EvalDefinition.objects.create(
+            content_id=uuid.uuid4(), slug="warmth", name="Warmth", judge_body="Warm?", content_hash="h2"
+        )
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=self.transcript, eval_definition=other_eval,
+            eval_tree="tree", applicable=True, status=EvalResultStatus.PENDING,
+        )
+
+    def test_a_running_evaluation_shows_its_progress(self) -> None:
+        self.start_judging()
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/evals/")
+        self.assertContains(response, "1 of 2 conversation &times; eval pairs judged")
+        self.assertContains(response, f'hx-get="/runs/{self.run.uuid}/progress/"')
+
+    def test_a_finished_evaluation_has_no_progress_bar(self) -> None:
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/evals/")
+        self.assertNotContains(response, "run-progress")
+
+    def test_progress_polls_until_the_run_finishes_then_reloads(self) -> None:
+        self.start_judging()
+        self.client.force_login(self.staff)
+        running = self.client.get(f"/runs/{self.run.uuid}/progress/", HTTP_HX_REQUEST="true")
+        self.assertContains(running, "50%")
+        self.assertNotIn("HX-Refresh", running.headers)
+
+        self.run.status = JobStatus.COMPLETED
+        self.run.save()
+        finished = self.client.get(f"/runs/{self.run.uuid}/progress/", HTTP_HX_REQUEST="true")
+        self.assertEqual(finished.headers["HX-Refresh"], "true")
 
     def test_conversation_shows_advisor_events_for_mcp_turns(self) -> None:
         from careerbench_runner.jobs.models import TranscriptEvent
@@ -307,7 +350,7 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         response = self.client.get("/jobs/")
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "live-job")
-        self.assertContains(response, "in progress")
+        self.assertContains(response, "In progress")
         self.assertContains(response, 'title="Target interface"')
         self.assertContains(response, self.live_job.target.interface)
         self.assertContains(response, self.live_job.target.name)
@@ -341,7 +384,7 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         )
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Hello, I am mid-conversation.")
-        self.assertContains(response, "in progress")
+        self.assertContains(response, "In progress")
         self.assertContains(response, self.persona.user_persona)
 
     def test_job_conversation_404s_for_a_foreign_transcript(self) -> None:
@@ -355,11 +398,37 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, "1 job generating")
         self.assertContains(response, 'href="/jobs/"')
 
+    def test_a_generating_dataset_polls_its_progress(self) -> None:
+        response = self.client.get(f"/jobs/{self.live_job.uuid}/")
+        self.assertContains(response, f'hx-get="/jobs/{self.live_job.uuid}/progress/"')
+        finished = self.client.get(f"/jobs/{self.job.uuid}/")
+        self.assertNotContains(finished, "/progress/")
+
+    def test_dataset_progress_updates_until_generation_stops_then_reloads(self) -> None:
+        running = self.client.get(f"/jobs/{self.live_job.uuid}/progress/", HTTP_HX_REQUEST="true")
+        self.assertContains(running, "1 generating")
+        self.assertContains(running, "50%")
+        self.assertNotIn("HX-Refresh", running.headers)
+
+        self.live_job.status = JobStatus.COMPLETED
+        self.live_job.save()
+        finished = self.client.get(f"/jobs/{self.live_job.uuid}/progress/", HTTP_HX_REQUEST="true")
+        self.assertEqual(finished.headers["HX-Refresh"], "true")
+
+    def test_the_datasets_list_refreshes_only_while_something_generates(self) -> None:
+        response = self.client.get("/jobs/")
+        self.assertContains(response, 'hx-select="#jobs-grid"')
+        self.live_job.status = JobStatus.COMPLETED
+        self.live_job.save()
+        response = self.client.get("/jobs/")
+        self.assertNotContains(response, 'hx-select="#jobs-grid"')
+
     def test_cost_is_not_shown(self) -> None:
         """Cost is admin-only: recorded on the rows, never rendered in the Explorer."""
         Transcript.objects.filter(pk=self.transcript.pk).update(total_cost=1.23)
         for url in ("/runs/", "/jobs/", f"/jobs/{self.job.uuid}/", f"/runs/{self.run.uuid}/"):
-            response = self.client.get(url)
+            # The run details modal only renders for htmx; the other pages ignore the header.
+            response = self.client.get(url, HTTP_HX_REQUEST="true")
             self.assertEqual(response.status_code, 200, url)
             self.assertNotContains(response, "$1.23")
             self.assertNotIn("cost", response.content.decode().lower(), url)

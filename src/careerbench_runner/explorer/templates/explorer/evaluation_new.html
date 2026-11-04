@@ -1,0 +1,171 @@
+{% extends "explorer/base.html" %}
+{% load static %}
+
+{% block title %}Evaluate a dataset &middot; {{ project_name }}{% endblock %}
+
+{% block body %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  {% include "explorer/_page_intro.html" with title="Evaluate a dataset" lede="Run a set of evals over every conversation in a finished dataset. Each eval’s applicability gate runs first, and the judge only scores conversations the gate lets through." %}
+
+  <form method="post" class="cb-form flex flex-wrap items-start gap-7" novalidate data-evaluate-form>
+    {% csrf_token %}
+    <div class="cb-card flex min-w-0 flex-[999_1_640px] flex-col gap-7 p-8">
+      {% include "explorer/_form_errors.html" %}
+
+      <fieldset class="cb-section">
+        <legend>1 &middot; Dataset</legend>
+        {% for tile in dataset_tiles %}
+        <label class="cb-pick">
+          <input type="radio" name="{{ form.dataset.html_name }}" value="{{ tile.uuid }}" data-title="{{ tile.name }}" data-conversations="{{ tile.conversations }}"{% if tile.uuid|stringformat:"s" == chosen_dataset and not tile.disabled %} checked{% endif %}{% if tile.disabled %} disabled{% endif %}>
+          <span class="cb-pick-dot" aria-hidden="true"></span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="cb-pick-title cb-mono truncate text-[14px] font-medium">{{ tile.name }}</span>
+            <span class="cb-pick-detail">{{ tile.meta }}</span>
+          </span>
+          <span class="whitespace-nowrap text-[13px] font-semibold {% if tile.disabled %}text-faint{% else %}text-accent{% endif %}">{{ tile.status_text }}</span>
+        </label>
+        {% empty %}
+        <span class="cb-help">No datasets yet. <a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a> first.</span>
+        {% endfor %}
+        {% for error in form.dataset.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        <a href="{% url 'explorer:jobs_list' %}" class="cb-link inline-flex min-h-8 items-center self-start text-[14px]">All datasets &rarr;</a>
+      </fieldset>
+
+      <fieldset class="cb-section" data-pool="{{ pool.kind }}">
+        <legend>2 &middot; Evals <span class="text-[15px] font-normal text-subtle">&middot; <span data-pool-count>{{ pool.count }} of {{ pool.total }}</span></span></legend>
+        {{ pool.script_entries|json_script }}
+        <div role="radiogroup" aria-label="Which evals" class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
+          {% for mode in pool.modes %}
+          <label class="cb-pick">
+            <input type="radio" name="{{ form.eval_mode.html_name }}" value="{{ mode.value }}" data-pool-mode{% if mode.checked %} checked{% endif %}>
+            <span class="cb-pick-dot" aria-hidden="true"></span>
+            <span class="flex min-w-0 flex-col gap-0.5">
+              <span class="cb-pick-title">{{ mode.label }}</span>
+              <span class="cb-pick-detail">{% if mode.value == "all" %}Every eval in the content repo{% else %}{{ mode.detail }}{% endif %}</span>
+            </span>
+            <span></span>
+          </label>
+          {% endfor %}
+        </div>
+        <div data-mode-panel="label"{% if pool.mode != "label" %} hidden{% endif %}>
+          {% if pool.groups %}
+          {% include "explorer/_label_filter.html" with prefix=pool.prefix groups=pool.groups note="Leave a group empty to include everything in it. Same matching rules as the Evals explorer." %}
+          {% else %}
+          <div class="rounded-tile bg-tint px-[18px] py-4 text-[14px] text-ink-2">No eval labels are loaded yet. Load content that includes evals/eval_labels.yml.</div>
+          {% endif %}
+        </div>
+        {% include "explorer/_pool_pick.html" %}
+        <label class="flex min-h-10 items-center gap-2.5">
+          <input type="checkbox" name="{{ form.include_drafts.html_name }}" data-pool-drafts{% if form.include_drafts.value is True %} checked{% endif %}>
+          <span class="text-[14px]">{{ form.include_drafts.label }} <span class="text-subtle">({{ draft_count }} draft{{ draft_count|pluralize }})</span></span>
+        </label>
+        {% for error in pool.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>3 &middot; Judges</legend>
+        {% for value, label in form.fields.judge_source.choices %}
+        <label class="cb-pick">
+          <input type="radio" name="{{ form.judge_source.html_name }}" value="{{ value }}"{% if form.judge_source.value == value %} checked{% endif %}>
+          <span class="cb-pick-dot" aria-hidden="true"></span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="cb-pick-title">{{ label }}</span>
+            {% if value == "configured" %}
+            <span class="cb-pick-detail">Recommended. Single judges, majority votes and panels run as each eval defines them; evals without a judge config use the deployment&rsquo;s panel.</span>
+            {% else %}
+            <span class="cb-pick-detail">For quick comparisons. Not comparable with validated results.</span>
+            {% endif %}
+          </span>
+          <span></span>
+        </label>
+        {% endfor %}
+        <div class="flex flex-col gap-1.5 pl-1" data-override-only>
+          <span class="cb-label">{{ form.judge_model.label }}</span>
+          <div class="grid max-w-[620px] grid-cols-[minmax(0,1fr)_200px] gap-2.5">
+            <input type="text" name="{{ form.judge_model.html_name }}" id="{{ form.judge_model.id_for_label }}" class="cb-mono" value="{{ form.judge_model.value|default_if_none:'' }}" autocomplete="off" aria-label="Judge model id">
+            <select name="{{ form.judge_effort.html_name }}" aria-label="{{ form.judge_effort.label }}">
+              {% for value, label in form.fields.judge_effort.choices %}
+              <option value="{{ value }}"{% if form.judge_effort.value == value %} selected{% endif %}>{% if value %}{{ label }} effort{% else %}{{ label }}{% endif %}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <span class="cb-help">{{ form.judge_model.help_text }}</span>
+          <span class="text-[13px] text-danger">Validation stats only describe each eval&rsquo;s configured judge. Results from an override aren&rsquo;t covered by them.</span>
+          {% for error in form.judge_model.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        </div>
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>4 &middot; Name this run <span class="text-[15px] font-normal text-subtle">(optional)</span></legend>
+        <input type="text" name="{{ form.run_name.html_name }}" value="{{ form.run_name.value|default_if_none:'' }}" aria-label="Run name" class="max-w-[520px]" data-run-name data-today="{{ today_label }}">
+        <span class="cb-help">Left empty, it&rsquo;s named after the dataset and today&rsquo;s date.</span>
+        {% for error in form.run_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+      </fieldset>
+    </div>
+
+    <aside aria-label="Summary" class="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
+      {% include "explorer/_summary_aside.html" with button_label="Review costs" %}
+
+      <div class="flex flex-col gap-2.5">
+        <h2 class="m-0 px-1 text-[19px] font-bold">Recent evaluation runs</h2>
+        {% for run in recent_runs %}
+        {% url 'explorer:evals' run.uuid as run_href %}
+        {% include "explorer/_recent_item.html" with href=run_href name=run.name status_bg=run.status_bg status_fg=run.status_fg status_label=run.status_label meta=run.recent_meta running=run.is_active progress_pct=run.progress_pct %}
+        {% empty %}
+        <div class="cb-card rounded-tile px-[18px] py-4 text-[14px] text-ink-2">No evaluation runs yet.</div>
+        {% endfor %}
+        {% if recent_runs %}<a class="cb-link self-start px-1 text-[14px]" href="{% url 'explorer:runs_list' %}">All evaluation runs &rarr;</a>{% endif %}
+      </div>
+    </aside>
+  </form>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'explorer/label_pools.js' %}"></script>
+<script>
+  (function () {
+    var form = document.querySelector('[data-evaluate-form]');
+    if (!form) return;
+    var launch = form.querySelector('[data-summary-launch]');
+    var runName = form.querySelector('[data-run-name]');
+    var drafts = form.querySelector('input[data-pool-drafts]');
+
+    function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+    function setSummary(key, text) {
+      form.querySelectorAll('[data-summary="' + key + '"]').forEach(function (el) { el.textContent = text; });
+    }
+
+    function sync() {
+      var dataset = form.querySelector('input[name="{{ form.dataset.html_name }}"]:checked');
+      var conversations = dataset ? parseInt(dataset.getAttribute('data-conversations'), 10) || 0 : 0;
+      var override = form.querySelector('input[name="{{ form.judge_source.html_name }}"]:checked');
+      var isOverride = override !== null && override.value === 'override';
+      form.querySelectorAll('[data-override-only]').forEach(function (el) { el.hidden = !isOverride; });
+
+      var evals = window.CBPools.selected('evals');
+      var slots = 0;
+      evals.forEach(function (entry) { slots += isOverride ? 1 : (entry.slots || 1); });
+
+      runName.placeholder = dataset ? dataset.getAttribute('data-title') + ' \u00b7 ' + runName.getAttribute('data-today') : '';
+      setSummary('total', fmt(conversations * evals.length));
+      setSummary('caption', 'conversation \u00d7 eval pairs (' + fmt(conversations) + ' conversations \u00d7 ' + evals.length + ' evals)');
+      setSummary('dataset', dataset ? dataset.getAttribute('data-title') : '\u2014');
+      setSummary('evals', evals.length + (drafts && drafts.checked ? ' (with drafts)' : ''));
+      setSummary('judges', isOverride ? 'Override' : 'As configured');
+      setSummary('calls', fmt(conversations * slots));
+
+      var ready = conversations > 0 && evals.length > 0;
+      launch.disabled = !ready;
+      setSummary('note', ready
+        ? 'Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower.'
+        : 'Choose a finished dataset and at least one eval.');
+    }
+
+    form.addEventListener('change', sync);
+    form.addEventListener('input', sync);
+    document.addEventListener('pools:change', sync);
+    sync();
+  })();
+</script>
+{% endblock %}

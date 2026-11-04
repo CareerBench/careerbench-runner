@@ -1,16 +1,16 @@
-<div class="modal-overlay fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-[rgba(65,58,83,.4)] p-6">
+<div class="modal-overlay fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-[rgba(31,42,46,.42)] p-6">
   <div class="relative my-6 flex max-h-[86vh] w-full max-w-[560px] flex-col overflow-hidden rounded-modal bg-white shadow-modal">
     <div class="sticky top-0 z-10 flex flex-none items-start justify-between gap-4 border-b border-line bg-white px-7 pb-4 pt-[22px]">
       <div class="min-w-0">
-        <div class="text-[11px] font-semibold uppercase tracking-[.06em] text-peri">{{ prompt.kind }} prompt</div>
-        <div class="mt-1.5 font-display text-[22px] font-semibold leading-tight text-aubergine">{{ prompt.label }}</div>
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-accent">{{ prompt.kind }} prompt</div>
+        <div class="mt-1.5 text-[22px] font-bold leading-tight text-ink">{{ prompt.label }}</div>
       </div>
       <button type="button" data-close aria-label="Close"
-              class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg bg-track text-[17px] leading-none text-aubergine hover:opacity-80">&times;</button>
+              class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg bg-track text-[17px] leading-none text-ink hover:opacity-80">&times;</button>
     </div>
     <div class="min-h-0 flex-1 overflow-auto px-7 pb-6 pt-4">
-      <div class="max-h-[420px] overflow-auto whitespace-pre-wrap text-sm font-light leading-relaxed text-aubergine">{{ prompt.body }}</div>
-      <p class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-muted">
+      <div class="max-h-[420px] overflow-auto whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ prompt.body }}</div>
+      <p class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
         This prompt seeds every synthetic conversation along this
         {{ prompt.kind }}'s {% if prompt.kind == "persona" %}row{% else %}column{% endif %} of the cube.
       </p>

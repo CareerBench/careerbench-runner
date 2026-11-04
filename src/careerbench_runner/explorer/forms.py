@@ -1,6 +1,6 @@
-"""Forms behind the Explorer's setup, Settings, New target and New job pages.
+"""Forms behind the Explorer's setup, Settings, Create a target and Generate a synthetic dataset pages.
 
-The New target and New job forms only collect input: they build the same schemas the API accepts and
+The target and dataset forms only collect input: they build the same schemas the API accepts and
 hand them to the same services (``TargetService().create``,
 ``JobSubmissionService().submit``), so a target or job made here is
 indistinguishable from one made through the API.
@@ -8,13 +8,29 @@ indistinguishable from one made through the API.
 from __future__ import annotations
 
 import json
-import uuid
+from dataclasses import dataclass
 from typing import Any
 
 from django import forms
+from django.conf import settings
+from django.utils import timezone
 
-from careerbench_runner.content.models import EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
 from careerbench_runner.core.models import ProviderKey
+from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED, JUDGE_SOURCE_OVERRIDE
+from careerbench_runner.evals.schemas import EvalRunSubmissionSchema
+from careerbench_runner.explorer.evaluate_queries import judge_slot_counts
+from careerbench_runner.explorer.pools import (
+    MODE_ALL,
+    MODE_LABEL,
+    MODE_PICK,
+    POOL_MODE_CHOICES,
+    ContentPool,
+    build_pool,
+    resolve_pool,
+)
+from careerbench_runner.jobs.enums import JobStatus, TranscriptStatus
+from careerbench_runner.jobs.models import SyntheticJob
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
@@ -34,8 +50,61 @@ EFFORT_CHOICES = [
 ]
 
 
+@dataclass
+class InterfaceTile:
+    key: str
+    title: str
+    detail: str
+    options_summary: str
+    can_test: bool
+
+
+# The form fields each LLM interface shows; any other interface shows the url and raw JSON options.
+LLM_OPTION_FIELDS = {
+    "anthropic": ["model", "effort", "max_tokens", "system_prompt"],
+    "openrouter": ["model", "temperature", "max_tokens", "system_prompt"],
+}
+
+
+def first_sentence(text: str) -> str:
+    plain = text.replace("``", "")
+    sentence, separator, _rest = plain.partition(". ")
+    if separator:
+        return sentence + "."
+    return sentence
+
+
+def interface_tiles() -> list[InterfaceTile]:
+    tiles = []
+    for interface in registry.all():
+        option_fields = LLM_OPTION_FIELDS.get(interface.key)
+        if option_fields is None:
+            summary = "url and options"
+        else:
+            summary = f"{len(option_fields)} options"
+        tiles.append(
+            InterfaceTile(
+                key=interface.key,
+                title=interface.display_name,
+                detail=first_sentence(interface.description),
+                options_summary=summary,
+                can_test=interface.can_send_test_message,
+            )
+        )
+    return tiles
+
+
+def default_interface_key() -> str:
+    keys = [interface.key for interface in registry.all()]
+    if "anthropic" in keys:
+        return "anthropic"
+    if keys:
+        return keys[0]
+    return ""
+
+
 class TargetForm(forms.Form):
-    name = forms.CharField(max_length=255, help_text="Unique; shows on every job and run that uses this target.")
+    name = forms.CharField(max_length=255, help_text="Shown on datasets and evaluation runs. Must be unique.")
     interface = forms.ChoiceField(choices=())
     model = forms.CharField(
         required=False,
@@ -66,9 +135,13 @@ class TargetForm(forms.Form):
         help_text="Other interfaces: their creation options as a JSON object (GET /api/targets/interfaces describes them).",
     )
 
-    def __init__(self, *args: Any, **kwargs: Any) -> None:
+    def __init__(self, *args: Any, for_test_message: bool = False, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["interface"].choices = registry.choices()
+        self.fields["interface"].initial = default_interface_key()
+        # A test message checks the advisor's configuration; the name only matters when saving.
+        if for_test_message:
+            self.fields["name"].required = False
 
     def clean_options_json(self) -> dict[str, Any]:
         raw = self.cleaned_data.get("options_json", "").strip()
@@ -82,13 +155,12 @@ class TargetForm(forms.Form):
             raise forms.ValidationError("Options must be a JSON object")
         return options
 
-    def to_schema(self) -> TargetCreateSchema:
+    def creation_options(self) -> dict[str, Any]:
+        """The interface's creation options, as ``POST /api/targets`` takes them."""
         data = self.cleaned_data
         interface = data["interface"]
         if interface not in LLM_INTERFACES:
-            return TargetCreateSchema(
-                name=data["name"], interface=interface, url=data["url"] or None, options=data["options_json"]
-            )
+            return data["options_json"]
         options: dict[str, Any] = {"model": data["model"]}
         if data["system_prompt"].strip():
             options["system_prompt"] = data["system_prompt"]
@@ -98,6 +170,14 @@ class TargetForm(forms.Form):
             options["effort"] = data["effort"]
         if interface == "openrouter" and data["temperature"] is not None:
             options["temperature"] = data["temperature"]
+        return options
+
+    def to_schema(self) -> TargetCreateSchema:
+        data = self.cleaned_data
+        interface = data["interface"]
+        options = self.creation_options()
+        if interface not in LLM_INTERFACES:
+            return TargetCreateSchema(name=data["name"], interface=interface, url=data["url"] or None, options=options)
         return TargetCreateSchema(name=data["name"], interface=interface, options=options)
 
 
@@ -137,7 +217,7 @@ class TargetChoiceField(forms.ModelChoiceField):
 
 class PersonaChoiceField(forms.ModelMultipleChoiceField):
     def label_from_instance(self, persona: Persona) -> str:
-        return persona.slug or str(persona.uuid)[:8]
+        return persona.name or persona.slug or str(persona.uuid)[:8]
 
 
 class GoalChoiceField(forms.ModelMultipleChoiceField):
@@ -150,63 +230,366 @@ class EvalChoiceField(forms.ModelMultipleChoiceField):
         return eval_definition.name or eval_definition.slug
 
 
+class LabelTokenField(forms.MultipleChoiceField):
+    """Label chips posted as ``dimension:value``. Any well-formed token is accepted; unknown ones match nothing."""
+
+    def valid_value(self, value: Any) -> bool:
+        dimension, separator, label_value = str(value).partition(":")
+        return separator != "" and dimension != "" and label_value != ""
+
+
+PAIR_MODE_SAMPLE = "sample"
+PAIR_MODE_ALL = "all"
+PAIR_MODE_CHOICES = [
+    (PAIR_MODE_SAMPLE, "Random sample"),
+    (PAIR_MODE_ALL, "Every persona × every goal"),
+]
+
+LEARNER_PROVIDER_CHOICES = [("anthropic", "Anthropic"), ("openrouter", "OpenRouter")]
+
+
+def empty_pool_error(prefix: str, items_field: str, mode: str, noun: str) -> tuple[str, str]:
+    """The field to flag and the message when a pool's mode selects nothing."""
+    if mode == MODE_PICK:
+        return items_field, f"Tick at least one {noun}."
+    if mode == MODE_LABEL:
+        return f"{prefix}_label", f"No published {noun}s match these labels."
+    return f"{prefix}_mode", f"No published {noun}s are loaded. Use Load content on the Settings page first."
+
+
+def today_seed() -> int:
+    """Today as 20261103: a readable default seed that changes daily."""
+    today = timezone.localdate()
+    return int(today.strftime("%Y%m%d"))
+
+
 class JobForm(forms.Form):
-    job_name = forms.CharField(max_length=255)
-    target = TargetChoiceField(queryset=Target.objects.none(), empty_label=None, to_field_name="uuid")
-    personas = PersonaChoiceField(queryset=Persona.objects.none(), widget=forms.CheckboxSelectMultiple)
-    goals = GoalChoiceField(queryset=GoalDefinition.objects.none(), widget=forms.CheckboxSelectMultiple)
-    multiplier = forms.IntegerField(min_value=1, initial=1, help_text="Conversations per persona and goal pair.")
-    auto_evaluate = forms.BooleanField(
-        required=False,
-        initial=False,
-        help_text="Score the job with the judge panel when generation finishes. The judges are paid calls too.",
+    """The Generate a synthetic dataset form.
+
+    Each pool (personas, goals) is narrowed by its mode and resolved to ids on the server, so the job
+    sent to ``JobSubmissionService`` lists exactly the personas and goals the page showed.
+    """
+
+    job_name = forms.CharField(
+        max_length=255,
+        label="Dataset name",
+        widget=forms.TextInput(attrs={"placeholder": "e.g. Coach November baseline", "autocomplete": "off"}),
     )
-    evals = EvalChoiceField(
-        queryset=EvalDefinition.objects.none(),
-        widget=forms.CheckboxSelectMultiple,
+    target = TargetChoiceField(
+        queryset=Target.objects.none(), empty_label=None, to_field_name="uuid", widget=forms.RadioSelect
+    )
+    persona_mode = forms.ChoiceField(choices=POOL_MODE_CHOICES, initial=MODE_ALL, widget=forms.RadioSelect)
+    persona_label = LabelTokenField(required=False)
+    personas = PersonaChoiceField(
+        queryset=Persona.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
+    )
+    goal_mode = forms.ChoiceField(choices=POOL_MODE_CHOICES, initial=MODE_ALL, widget=forms.RadioSelect)
+    goal_label = LabelTokenField(required=False)
+    goals = GoalChoiceField(
+        queryset=GoalDefinition.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
+    )
+    pair_mode = forms.ChoiceField(choices=PAIR_MODE_CHOICES, initial=PAIR_MODE_SAMPLE, widget=forms.RadioSelect)
+    sample_size = forms.IntegerField(required=False, min_value=1, initial=50, label="Persona × goal pairs to sample")
+    seed = forms.IntegerField(
         required=False,
-        help_text="Every conversation is scored against each eval you pick; each pair is a paid judge call.",
+        label="Random seed",
+        help_text="Random seed: the same seed and pools pick the same pairs; empty picks a random seed and saves it on the dataset.",
+    )
+    multiplier = forms.IntegerField(min_value=1, initial=1, label="Runs per pair")
+    max_turns = forms.IntegerField(
+        min_value=1,
+        max_value=50,
+        label="Max turns",
+        help_text="Max turns: learner messages before a conversation stops, each answered by the advisor.",
+    )
+    learner_provider = forms.ChoiceField(choices=LEARNER_PROVIDER_CHOICES, label="Learner provider")
+    learner_model = forms.CharField(
+        max_length=255,
+        label="Model playing the learner",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        help_text="Keep this fixed across datasets you plan to compare.",
     )
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        ready_targets = Target.objects.filter(status=TargetStatus.READY).order_by("name")
-        self.fields["target"].queryset = ready_targets
-        self.fields["personas"].queryset = Persona.objects.order_by("slug")
-        self.fields["goals"].queryset = GoalDefinition.objects.filter(status="published").order_by("slug")
-        self.fields["evals"].queryset = EvalDefinition.objects.filter(status="published").order_by("slug")
+        self.fields["target"].queryset = Target.objects.filter(status=TargetStatus.READY).order_by("name")
+        self.persona_rows = list(Persona.objects.filter(status=ContentStatus.PUBLISHED).order_by("name", "slug"))
+        self.goal_rows = list(GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED).order_by("name", "slug"))
+        self.fields["personas"].queryset = Persona.objects.filter(status=ContentStatus.PUBLISHED)
+        self.fields["goals"].queryset = GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED)
+        self.fields["seed"].initial = today_seed()
+        self.fields["max_turns"].initial = settings.MAX_MESSAGES_PER_TRANSCRIPT // 2
+        self.fields["learner_provider"].initial = settings.PERSONA_LLM_PROVIDER
+        self.fields["learner_model"].initial = settings.PERSONA_ROLEPLAYING_LLM
+        self.chosen_personas: list[Persona] = []
+        self.chosen_goals: list[GoalDefinition] = []
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
-        # An empty eval_ids list means "all published evals" to the API, so the form never
-        # sends one: a job scores exactly the evals that were ticked.
-        if cleaned.get("auto_evaluate") and not cleaned.get("evals"):
-            self.add_error("evals", "Choose at least one eval, or turn Auto-evaluate off.")
+        self.chosen_personas = resolve_pool(
+            cleaned.get("persona_mode", MODE_ALL),
+            self.persona_rows,
+            cleaned.get("persona_label", []),
+            cleaned.get("personas", []),
+        )
+        if not self.chosen_personas:
+            field_name, message = empty_pool_error("persona", "personas", cleaned.get("persona_mode", MODE_ALL), "persona")
+            self.add_error(field_name, message)
+
+        self.chosen_goals = resolve_pool(
+            cleaned.get("goal_mode", MODE_ALL),
+            self.goal_rows,
+            cleaned.get("goal_label", []),
+            cleaned.get("goals", []),
+        )
+        if not self.chosen_goals:
+            field_name, message = empty_pool_error("goal", "goals", cleaned.get("goal_mode", MODE_ALL), "goal")
+            self.add_error(field_name, message)
+
+        if cleaned.get("pair_mode") == PAIR_MODE_SAMPLE:
+            self.check_sample_size(cleaned.get("sample_size"))
         return cleaned
 
+    def check_sample_size(self, sample_size: int | None) -> None:
+        if sample_size is None:
+            if "sample_size" not in self.errors:
+                self.add_error("sample_size", "Say how many pairs to sample, or run every pair.")
+            return
+        every_pair = len(self.chosen_personas) * len(self.chosen_goals)
+        if every_pair and sample_size > every_pair:
+            self.add_error("sample_size", f"Only {every_pair} pairs match the current personas and goals.")
+
     @property
-    def chosen_eval_ids(self) -> list[uuid.UUID] | None:
-        """Content ids of the ticked evals, or None when Auto-evaluate is off."""
-        if not self.cleaned_data["auto_evaluate"]:
-            return None
-        return [eval_definition.content_id for eval_definition in self.cleaned_data["evals"]]
+    def is_sampled(self) -> bool:
+        return self.cleaned_data["pair_mode"] == PAIR_MODE_SAMPLE
+
+    @property
+    def pair_count(self) -> int:
+        if self.is_sampled:
+            return self.cleaned_data["sample_size"]
+        return len(self.chosen_personas) * len(self.chosen_goals)
 
     @property
     def conversation_count(self) -> int:
-        data = self.cleaned_data
-        pairs = len(data["personas"]) * len(data["goals"])
-        return pairs * data["multiplier"]
+        return self.pair_count * self.cleaned_data["multiplier"]
+
+    @property
+    def persona_llm(self) -> dict[str, Any] | None:
+        """The learner override in the API's shape, or None when it matches the deployment's PERSONA_* settings."""
+        provider = self.cleaned_data["learner_provider"]
+        model = self.cleaned_data["learner_model"]
+        if provider == settings.PERSONA_LLM_PROVIDER and model == settings.PERSONA_ROLEPLAYING_LLM:
+            return None
+        return {"provider": provider, "model_identifier": model, "temperature": settings.PERSONA_TEMPERATURE}
+
+    def pools(self) -> list[ContentPool]:
+        persona_pool = build_pool(
+            "personas",
+            "persona",
+            "Personas",
+            self.persona_rows,
+            self["persona_mode"].value() or MODE_ALL,
+            self["persona_label"].value() or [],
+            pool_values(self["personas"].value()),
+        )
+        goal_pool = build_pool(
+            "goals",
+            "goal",
+            "Goals",
+            self.goal_rows,
+            self["goal_mode"].value() or MODE_ALL,
+            self["goal_label"].value() or [],
+            pool_values(self["goals"].value()),
+        )
+        persona_pool.errors = field_errors(self, ["persona_mode", "persona_label", "personas"])
+        goal_pool.errors = field_errors(self, ["goal_mode", "goal_label", "goals"])
+        return [persona_pool, goal_pool]
 
     def to_schema(self) -> JobSubmissionSchema:
         data = self.cleaned_data
-        persona_ids = [persona.uuid for persona in data["personas"]]
-        goal_ids = [goal.content_id for goal in data["goals"]]
+        persona_ids = [persona.uuid for persona in self.chosen_personas]
+        goal_ids = [goal.content_id for goal in self.chosen_goals]
+        sample_size = None
+        seed = None
+        if self.is_sampled:
+            sample_size = data["sample_size"]
+            seed = data["seed"]
         return JobSubmissionSchema(
             job_name=data["job_name"],
             persona_ids=persona_ids,
             goal_ids=goal_ids,
             multiplier=data["multiplier"],
+            sample_size=sample_size,
+            seed=seed,
+            max_turns=data["max_turns"],
             target_id=data["target"].uuid,
-            auto_evaluate=data["auto_evaluate"],
-            eval_ids=self.chosen_eval_ids,
+            persona_llm=self.persona_llm,
+            auto_evaluate=False,
         )
+
+
+JUDGE_SOURCE_CHOICES = [
+    (JUDGE_SOURCE_CONFIGURED, "Use each eval's configured judge"),
+    (JUDGE_SOURCE_OVERRIDE, "Override with one model"),
+]
+
+# The override panel must include an Anthropic judge, so the one override model is an Anthropic one.
+JUDGE_EFFORT_CHOICES = [
+    ("", "Deployment default"),
+    ("low", "low"),
+    ("medium", "medium"),
+    ("high", "high"),
+]
+
+
+def default_override_model() -> str:
+    for judge in settings.JUDGE_PANEL:
+        if judge["provider"] == "anthropic":
+            return judge["model_identifier"]
+    return ""
+
+
+def default_run_name(job: SyntheticJob) -> str:
+    """"coach-v031-baseline · Nov 3": the dataset and today's date."""
+    today = timezone.localdate()
+    return f"{job.name or str(job.uuid)[:8]} · {today:%b} {today.day}"
+
+
+class DatasetChoiceField(forms.ModelChoiceField):
+    def label_from_instance(self, job: SyntheticJob) -> str:
+        return job.name or str(job.uuid)[:8]
+
+
+class EvaluateForm(forms.Form):
+    """The Evaluate a dataset form; ``to_schema`` builds the payload ``POST /api/evaluate-job`` takes."""
+
+    dataset = DatasetChoiceField(
+        queryset=SyntheticJob.objects.none(), empty_label=None, to_field_name="uuid", widget=forms.RadioSelect
+    )
+    eval_mode = forms.ChoiceField(choices=POOL_MODE_CHOICES, initial=MODE_ALL, widget=forms.RadioSelect)
+    eval_label = LabelTokenField(required=False)
+    evals = EvalChoiceField(
+        queryset=EvalDefinition.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
+    )
+    include_drafts = forms.BooleanField(required=False, label="Include draft evals")
+    judge_source = forms.ChoiceField(
+        choices=JUDGE_SOURCE_CHOICES, initial=JUDGE_SOURCE_CONFIGURED, widget=forms.RadioSelect
+    )
+    judge_model = forms.CharField(
+        required=False,
+        max_length=255,
+        label="Judge model for every eval",
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
+        help_text="An Anthropic model id, such as claude-opus-4-6.",
+    )
+    judge_effort = forms.ChoiceField(required=False, choices=JUDGE_EFFORT_CHOICES, label="Thinking effort")
+    run_name = forms.CharField(required=False, max_length=255, label="Run name")
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["dataset"].queryset = SyntheticJob.objects.all()
+        self.eval_rows = list(EvalDefinition.objects.order_by("name", "slug"))
+        self.fields["evals"].queryset = EvalDefinition.objects.all()
+        self.fields["judge_model"].initial = default_override_model()
+        self.chosen_evals: list[EvalDefinition] = []
+
+    def clean_dataset(self) -> SyntheticJob:
+        job = self.cleaned_data["dataset"]
+        if job.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS):
+            raise forms.ValidationError("This dataset is still generating. Evaluate it once it finishes.")
+        if not job.transcripts.filter(status=TranscriptStatus.COMPLETED).exists():
+            raise forms.ValidationError("This dataset has no finished conversations to evaluate.")
+        return job
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        candidates = []
+        for eval_definition in self.eval_rows:
+            if cleaned.get("include_drafts") or eval_definition.status == ContentStatus.PUBLISHED:
+                candidates.append(eval_definition)
+        # A ticked draft stays hidden, and isn't sent, while Include draft evals is off.
+        ticked = set(cleaned.get("evals", []))
+        picked = [eval_definition for eval_definition in candidates if eval_definition in ticked]
+        mode = cleaned.get("eval_mode", MODE_ALL)
+        self.chosen_evals = resolve_pool(mode, candidates, cleaned.get("eval_label", []), picked)
+        if not self.chosen_evals:
+            field_name, message = empty_pool_error("eval", "evals", mode, "eval")
+            self.add_error(field_name, message)
+        if cleaned.get("judge_source") == JUDGE_SOURCE_OVERRIDE and not cleaned.get("judge_model"):
+            self.add_error("judge_model", "Name the model that judges every eval, or use the configured judges.")
+        return cleaned
+
+    @property
+    def is_override(self) -> bool:
+        return self.cleaned_data["judge_source"] == JUDGE_SOURCE_OVERRIDE
+
+    @property
+    def conversation_count(self) -> int:
+        return self.cleaned_data["dataset"].transcripts.filter(status=TranscriptStatus.COMPLETED).count()
+
+    @property
+    def chosen_run_name(self) -> str:
+        return self.cleaned_data["run_name"].strip() or default_run_name(self.cleaned_data["dataset"])
+
+    def override_judges(self) -> list[dict[str, Any]]:
+        judge = {"provider": "anthropic", "model_identifier": self.cleaned_data["judge_model"].strip()}
+        if self.cleaned_data["judge_effort"]:
+            judge["effort"] = self.cleaned_data["judge_effort"]
+        return [judge]
+
+    def judge_panel(self) -> list[dict[str, Any]]:
+        """The panel that scores evals without their own judge: the override, or JUDGE_PANEL."""
+        if self.is_override:
+            return self.override_judges()
+        return list(settings.JUDGE_PANEL)
+
+    def pool(self) -> ContentPool:
+        include_drafts = self["include_drafts"].value() is True
+        eval_pool = build_pool(
+            "evals",
+            "eval",
+            "Evals",
+            self.eval_rows,
+            self["eval_mode"].value() or MODE_ALL,
+            self["eval_label"].value() or [],
+            pool_values(self["evals"].value()),
+            include_drafts=include_drafts,
+            extras=judge_slot_counts(self.eval_rows, list(settings.JUDGE_PANEL)),
+        )
+        eval_pool.errors = field_errors(self, ["eval_mode", "eval_label", "evals"])
+        return eval_pool
+
+    def to_schema(self) -> EvalRunSubmissionSchema:
+        data = self.cleaned_data
+        eval_ids = [eval_definition.content_id for eval_definition in self.chosen_evals]
+        judges = None
+        if self.is_override:
+            judges = self.override_judges()
+        return EvalRunSubmissionSchema(
+            eval_run_name=self.chosen_run_name,
+            synthetic_job_id=data["dataset"].uuid,
+            eval_ids=eval_ids,
+            judges=judges,
+            judge_source=data["judge_source"],
+            include_drafts=data["include_drafts"],
+        )
+
+
+def field_errors(form: forms.Form, field_names: list[str]) -> list[str]:
+    """Errors on several fields, for a pool that shows them in one place."""
+    if not form.is_bound:
+        return []
+    messages = []
+    for field_name in field_names:
+        messages.extend(form.errors.get(field_name, []))
+    return messages
+
+
+def pool_values(raw: Any) -> list[str]:
+    """A checkbox field's bound or initial value as strings (initial values may be model rows)."""
+    if not raw:
+        return []
+    values = []
+    for value in raw:
+        values.append(str(getattr(value, "uuid", value)))
+    return values

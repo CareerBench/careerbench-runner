@@ -10,8 +10,8 @@ Full request/response schemas: **Swagger** at `/api/docs`. In Swagger, paste the
 `-H "Authorization: Api-Key $RUNNER_API_KEY"`. `RUNNER_API_KEY` is only a shell variable:
 the runner never reads it, it only sees the header.
 
-The Explorer's Targets, New target and New job pages do the same things as the target and
-job endpoints, behind the staff login and with no API key ([Your first job](../operations/first-job.md)).
+The Explorer's Targets, Synthetic data and Evaluations pages do the same things as the target,
+job and evaluate-job endpoints, behind the staff login and with no API key ([Your first job](../operations/first-job.md)).
 
 ## Personas
 
@@ -69,7 +69,7 @@ The default target is created on first use from the default interface's `default
 This starts paid work at once: every learner turn calls the persona model, every advisor
 reply calls the target's model (except `echo`), and `auto_evaluate`, `true` by default here,
 calls the judges when the job finishes. The API cannot ask for confirmation; the Explorer's
-New job page shows who will bill you before anything runs.
+Generate a synthetic dataset page shows who will bill you before anything runs.
 
 ```json
 {

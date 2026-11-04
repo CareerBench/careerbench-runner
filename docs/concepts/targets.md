@@ -26,7 +26,7 @@ CareerBench Runner:
 
 The interface ships with the runner, but a target is one advisor configuration you
 choose: a model, a prompt, a reply ceiling. Create one target per configuration you
-want to compare, on the Explorer's **New target** page (`/targets/new/`) or with
+want to compare, on the Explorer's **Create a target** page (`/targets/`) or with
 `POST /api/targets`. Targets can't be edited, so every run says exactly which
 advisor it scored; to change something, create another target.
 

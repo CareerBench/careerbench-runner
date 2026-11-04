@@ -1,25 +1,31 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Review costs &middot; {{ project_name }} Explorer{% endblock %}
+{% block title %}Review costs &middot; {{ project_name }}{% endblock %}
 
 {% block body %}
-<div class="mx-auto max-w-[900px] px-[30px] pb-[60px] pt-[34px]">
-  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-    <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
-    <span class="text-line">/</span>
-    <span class="text-aubergine">New job</span>
-    <span class="text-line">/</span>
-    <span class="text-aubergine">Review costs</span>
+<main class="mx-auto flex max-w-[900px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  {% include "explorer/_page_intro.html" with eyebrow="Generate a synthetic dataset" title="Review and start" lede=form.cleaned_data.job_name %}
+
+  <div class="cb-card flex flex-col gap-2 p-6">
+    <h2 class="m-0 text-[19px] font-bold">What will run</h2>
+    <dl class="m-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-5 gap-y-2 text-[14px]">
+      <dt class="text-subtle">Target</dt><dd class="m-0 font-semibold">{{ form.cleaned_data.target.name }}</dd>
+      <dt class="text-subtle">Personas</dt><dd class="m-0 font-semibold">{{ form.chosen_personas|length }}</dd>
+      <dt class="text-subtle">Goals</dt><dd class="m-0 font-semibold">{{ form.chosen_goals|length }}</dd>
+      <dt class="text-subtle">Pairs</dt><dd class="m-0 font-semibold">{{ form.pair_count }}{% if form.is_sampled %} sampled{% if form.cleaned_data.seed is not None %} with seed <span class="cb-mono">{{ form.cleaned_data.seed }}</span>{% else %} with a random seed{% endif %}{% endif %}</dd>
+      <dt class="text-subtle">Runs per pair</dt><dd class="m-0 font-semibold">{{ form.cleaned_data.multiplier }}</dd>
+      <dt class="text-subtle">Max turns</dt><dd class="m-0 font-semibold">{{ form.cleaned_data.max_turns }}</dd>
+      <dt class="text-subtle">Conversations</dt><dd class="m-0 font-semibold text-accent">{{ form.conversation_count }}</dd>
+    </dl>
   </div>
-  <h1 class="font-display text-[30px] font-semibold leading-tight text-aubergine">Review and start: {{ form.cleaned_data.job_name }}</h1>
 
-  <div class="mt-6">{% include "explorer/_cost_review.html" %}</div>
+  {% include "explorer/_cost_review.html" %}
 
-  <form method="post" class="mt-6 flex flex-wrap items-center gap-3">
+  <form method="post" class="flex flex-wrap items-center gap-2.5">
     {% csrf_token %}
     {% for field in form %}{{ field.as_hidden }}{% endfor %}
-    <button type="submit" name="action" value="start" class="inline-flex items-center rounded-full bg-orange px-4 py-2 text-[13px] font-semibold text-white hover:opacity-90">Start job (incurs costs)</button>
-    <button type="submit" name="action" value="edit" class="inline-flex items-center rounded-full border border-line bg-white px-4 py-2 text-[13px] font-semibold text-aubergine hover:bg-offwhite">Back</button>
+    <button type="submit" name="action" value="start" class="cb-btn-primary">Start generating (incurs costs)</button>
+    <button type="submit" name="action" value="edit" class="cb-btn-secondary">Back</button>
   </form>
-</div>
+</main>
 {% endblock %}

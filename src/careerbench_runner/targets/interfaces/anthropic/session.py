@@ -18,6 +18,7 @@ from careerbench_runner.targets.protocol import AdvisorError, AdvisorTurn, Sessi
 
 if TYPE_CHECKING:
     from careerbench_runner.jobs.models import Transcript
+    from careerbench_runner.targets.interfaces.anthropic.models import AnthropicAdvisor
 
 PROVIDER = "anthropic"
 
@@ -38,6 +39,21 @@ def reply_text(content: list[Any]) -> str:
         if getattr(block, "type", None) == "text" and getattr(block, "text", None):
             parts.append(block.text)
     return " ".join(parts).strip()
+
+
+def request_kwargs(advisor: AnthropicAdvisor, messages: list[dict[str, str]]) -> dict[str, Any]:
+    """With thinking on, the ceiling adds the thinking allowance to the reply's ``max_tokens``."""
+    kwargs: dict[str, Any] = {
+        "model": advisor.model,
+        "system": advisor.system_prompt,
+        "messages": messages,
+        "max_tokens": advisor.max_tokens,
+    }
+    if advisor.effort != "none":
+        kwargs["max_tokens"] = advisor.max_tokens + THINKING_MAX_TOKENS
+        kwargs["thinking"] = {"type": "adaptive"}
+        kwargs["output_config"] = {"effort": advisor.effort}
+    return kwargs
 
 
 class AnthropicSession(TargetSession):
@@ -122,18 +138,7 @@ class AnthropicSession(TargetSession):
         )
 
     def request_kwargs(self, messages: list[dict[str, str]]) -> dict[str, Any]:
-        """With thinking on, the ceiling adds the thinking allowance to the reply's ``max_tokens``."""
-        kwargs: dict[str, Any] = {
-            "model": self.advisor.model,
-            "system": self.advisor.system_prompt,
-            "messages": messages,
-            "max_tokens": self.advisor.max_tokens,
-        }
-        if self.advisor.effort != "none":
-            kwargs["max_tokens"] = self.advisor.max_tokens + THINKING_MAX_TOKENS
-            kwargs["thinking"] = {"type": "adaptive"}
-            kwargs["output_config"] = {"effort": self.advisor.effort}
-        return kwargs
+        return request_kwargs(self.advisor, messages)
 
     async def _complete(self, messages: list[dict[str, str]]) -> Any:
         """One Messages API call, retrying what can succeed on a second try.

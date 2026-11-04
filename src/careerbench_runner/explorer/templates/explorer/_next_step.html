@@ -1,0 +1,8 @@
+<section aria-label="Next step" class="flex flex-wrap items-center justify-between gap-4 rounded-card bg-accent-soft px-7 py-5 shadow-pill">
+  <div class="flex min-w-0 flex-col gap-1">
+    <span class="text-[13px] font-semibold text-accent">Next step</span>
+    <span class="text-[18px] font-bold text-ink">{{ step.title }}</span>
+    <span class="max-w-[64ch] text-[14px] text-ink-2">{{ step.text }}</span>
+  </div>
+  {% if step.url %}<a href="{{ step.url }}" class="cb-btn-primary">{{ step.label }} &rarr;</a>{% endif %}
+</section>

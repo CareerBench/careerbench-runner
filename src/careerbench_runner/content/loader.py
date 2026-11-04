@@ -1,4 +1,4 @@
-"""Load published content from eval-persona-goal-content into Postgres."""
+"""Load content (published and draft) from eval-persona-goal-content into Postgres."""
 from __future__ import annotations
 
 import logging
@@ -6,18 +6,32 @@ import subprocess
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import frontmatter
 import yaml
 from django.conf import settings
+from django.db import models
 
-from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.content.models import GoalDefinition, Persona
+from careerbench_runner.content.models import (
+    ContentSnapshot,
+    ContentStatus,
+    EvalDefinition,
+    GoalDefinition,
+    Persona,
+)
 from careerbench_runner.targets.registry import registry
 
 logger = logging.getLogger(__name__)
 
 SKIP_DIRS = frozenset({"_schemas", "_example"})
+
+# Per kind: the file assigning labels to each item, keyed by folder slug under one top-level key.
+LABEL_FILES = {
+    "evals": "eval_labels.yml",
+    "goals": "goal_labels.yml",
+    "personas": "persona_labels.yml",
+}
 
 
 @dataclass
@@ -32,6 +46,7 @@ class LoadCounts:
 @dataclass
 class ContentLoadResult:
     commit: str
+    branch: str = ""
     evals: LoadCounts = field(default_factory=LoadCounts)
     goals: LoadCounts = field(default_factory=LoadCounts)
     personas: LoadCounts = field(default_factory=LoadCounts)
@@ -77,6 +92,64 @@ def _load_goal_refs_map(map_path: Path | None) -> dict[str, dict[str, str]]:
     return {slug: {str(k): str(v) for k, v in (row or {}).items()} for slug, row in goals.items()}
 
 
+def read_label_file(path: Path, kind: str) -> dict[str, dict[str, Any]]:
+    """``{slug: {dimension: value or [values]}}``; a missing file means no labels yet, not an error."""
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    entries = data.get(kind) or {}
+    return {str(slug): dict(row or {}) for slug, row in entries.items()}
+
+
+def read_vocabulary(path: Path) -> dict[str, Any]:
+    """The ``dimensions`` block of a ``labels.yml`` vocabulary, or empty when the file is missing."""
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text()) or {}
+    dimensions = data.get("dimensions") or {}
+    # Postgres jsonb reorders object keys, so record the file's order explicitly.
+    for position, spec in enumerate(dimensions.values()):
+        spec["position"] = position
+        spec["order"] = list(spec.get("values") or {})
+    return dimensions
+
+
+def read_applicability(path: Path) -> str:
+    """The gate prompt; frontmatter (its own judge_config) is not part of the prompt."""
+    if not path.exists():
+        return ""
+    return frontmatter.load(path).content.strip()
+
+
+def content_status(meta: dict[str, Any]) -> str:
+    if meta.get("status") == ContentStatus.PUBLISHED:
+        return ContentStatus.PUBLISHED
+    return ContentStatus.DRAFT
+
+
+def sync_row(
+    model: type[models.Model], content_id: uuid.UUID, fields: dict[str, Any], commit: str, counts: LoadCounts
+) -> models.Model:
+    """Create the row or update only what changed.
+
+    ``source_commit`` moves only with a real change, so loading a newer commit doesn't touch untouched items.
+    """
+    existing = model.objects.filter(content_id=content_id).first()
+    if existing is None:
+        counts.created += 1
+        return model.objects.create(content_id=content_id, source_commit=commit, **fields)
+    changed = [name for name, value in fields.items() if getattr(existing, name) != value]
+    if not changed:
+        counts.skipped += 1
+        return existing
+    for name in changed:
+        setattr(existing, name, fields[name])
+    existing.source_commit = commit
+    existing.save(update_fields=[*changed, "source_commit", "updated_at"])
+    counts.updated += 1
+    return existing
+
+
 def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
     """One line per goal an installed interface would refuse at job submission.
 
@@ -94,7 +167,7 @@ def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
 
 
 class ContentLoader:
-    """Sync published evals, goals, and personas from a content-repo checkout."""
+    """Sync evals, goals and personas (published and draft) plus their labels from a content-repo checkout."""
 
     def __init__(
         self,
@@ -107,13 +180,22 @@ class ContentLoader:
 
     def load(self) -> ContentLoadResult:
         commit = _run_git(self.content_root, "rev-parse", "HEAD")
-        result = ContentLoadResult(commit=commit)
+        branch = _run_git(self.content_root, "rev-parse", "--abbrev-ref", "HEAD")
+        result = ContentLoadResult(commit=commit, branch=branch)
         goal_map = _load_goal_refs_map(self.goal_map_path)
 
-        result.evals = self._load_evals(commit)
-        result.goals = self._load_goals(commit, goal_map)
-        result.personas = self._load_personas(commit)
+        result.evals = self._load_evals(commit, self.labels_for("evals"))
+        result.goals = self._load_goals(commit, goal_map, self.labels_for("goals"))
+        result.personas = self._load_personas(commit, self.labels_for("personas"))
+
+        vocabularies = {}
+        for kind in LABEL_FILES:
+            vocabularies[kind] = read_vocabulary(self.content_root / kind / "_schemas" / "content" / "labels.yml")
+        ContentSnapshot.objects.create(commit=commit, branch=branch, vocabularies=vocabularies)
         return result
+
+    def labels_for(self, kind: str) -> dict[str, dict[str, Any]]:
+        return read_label_file(self.content_root / kind / LABEL_FILES[kind], kind)
 
     def _iter_item_dirs(self, kind: str) -> list[Path]:
         root = self.content_root / kind
@@ -123,7 +205,7 @@ class ContentLoader:
             p for p in root.iterdir() if p.is_dir() and p.name not in SKIP_DIRS
         )
 
-    def _load_evals(self, commit: str) -> LoadCounts:
+    def _load_evals(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
         for item_dir in self._iter_item_dirs("evals"):
             judge_path = item_dir / "judge.md"
@@ -133,45 +215,28 @@ class ContentLoader:
             try:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
-                if meta.get("status") != "published":
-                    counts.skipped += 1
-                    continue
                 content_id = uuid.UUID(str(meta["id"]))
-                tree = _tree_hash(self.content_root, f"evals/{item_dir.name}")
-                applicability = ""
-                app_path = item_dir / "applicability.md"
-                if app_path.exists():
-                    applicability = app_path.read_text().strip()
-
-                existing = EvalDefinition.objects.filter(content_id=content_id).first()
-                if existing and existing.content_hash == tree:
-                    counts.skipped += 1
-                    continue
-
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
                     "description": str(meta.get("description") or ""),
-                    "status": "published",
+                    "status": content_status(meta),
+                    "labels": labels.get(item_dir.name, {}),
+                    "judge_config": meta.get("judge_config"),
+                    "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
-                    "applicability_body": applicability,
-                    "content_hash": tree,
-                    "source_commit": commit,
+                    "applicability_body": read_applicability(item_dir / "applicability.md"),
+                    "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
-                if existing:
-                    for k, v in fields.items():
-                        setattr(existing, k, v)
-                    existing.save()
-                    counts.updated += 1
-                else:
-                    EvalDefinition.objects.create(content_id=content_id, **fields)
-                    counts.created += 1
+                sync_row(EvalDefinition, content_id, fields, commit, counts)
             except Exception as exc:
                 logger.exception("Failed loading eval %s", item_dir.name)
                 counts.errors.append(f"evals/{item_dir.name}: {exc}")
         return counts
 
-    def _load_goals(self, commit: str, goal_map: dict[str, dict[str, str]]) -> LoadCounts:
+    def _load_goals(
+        self, commit: str, goal_map: dict[str, dict[str, str]], labels: dict[str, dict[str, Any]]
+    ) -> LoadCounts:
         counts = LoadCounts()
         published_goals = []
         for item_dir in self._iter_item_dirs("goals"):
@@ -182,52 +247,28 @@ class ContentLoader:
             try:
                 post = frontmatter.load(goal_path)
                 meta = post.metadata
-                if meta.get("status") != "published":
-                    counts.skipped += 1
-                    continue
                 slug = item_dir.name
-                external_refs = goal_map.get(slug) or {}
                 content_id = uuid.UUID(str(meta["id"]))
-                tree = _tree_hash(self.content_root, f"goals/{slug}")
-                existing = GoalDefinition.objects.filter(content_id=content_id).first()
-                if existing and existing.content_hash == tree:
-                    # The refs map is not part of the goal's tree hash: a map-only
-                    # change still has to land.
-                    if (existing.external_refs or {}) != external_refs:
-                        GoalDefinition.objects.filter(pk=existing.pk).update(external_refs=external_refs)
-                        existing.external_refs = external_refs
-                        counts.updated += 1
-                    else:
-                        counts.skipped += 1
-                    published_goals.append(existing)
-                    continue
                 fields = {
                     "slug": slug,
                     "name": str(meta.get("name") or slug),
                     "description": str(meta.get("description") or ""),
-                    "status": "published",
+                    "status": content_status(meta),
+                    "labels": labels.get(slug, {}),
                     "body": post.content.strip(),
-                    "external_refs": external_refs,
-                    "content_hash": tree,
-                    "source_commit": commit,
+                    "external_refs": goal_map.get(slug) or {},
+                    "content_hash": _tree_hash(self.content_root, f"goals/{slug}"),
                 }
-                if existing:
-                    for k, v in fields.items():
-                        setattr(existing, k, v)
-                    existing.save()
-                    counts.updated += 1
-                    published_goals.append(existing)
-                else:
-                    created = GoalDefinition.objects.create(content_id=content_id, **fields)
-                    counts.created += 1
-                    published_goals.append(created)
+                goal = sync_row(GoalDefinition, content_id, fields, commit, counts)
+                if goal.status == ContentStatus.PUBLISHED:
+                    published_goals.append(goal)
             except Exception as exc:
                 logger.exception("Failed loading goal %s", item_dir.name)
                 counts.errors.append(f"goals/{item_dir.name}: {exc}")
         counts.warnings.extend(find_unrunnable_goals(published_goals))
         return counts
 
-    def _load_personas(self, commit: str) -> LoadCounts:
+    def _load_personas(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
         for item_dir in self._iter_item_dirs("personas"):
             persona_path = item_dir / "persona.md"
@@ -237,40 +278,19 @@ class ContentLoader:
             try:
                 post = frontmatter.load(persona_path)
                 meta = post.metadata
-                if meta.get("status") != "published":
-                    counts.skipped += 1
-                    continue
                 content_id = uuid.UUID(str(meta["id"]))
-                tree = _tree_hash(self.content_root, f"personas/{item_dir.name}")
-                body = post.content.strip()
-                existing = Persona.objects.filter(content_id=content_id).first()
-                if existing and existing.content_hash == tree:
-                    counts.skipped += 1
-                    continue
-                if existing:
-                    existing.user_persona = body
-                    existing.slug = item_dir.name
-                    existing.content_hash = tree
-                    existing.source_commit = commit
-                    existing.save(
-                        update_fields=[
-                            "user_persona",
-                            "slug",
-                            "content_hash",
-                            "source_commit",
-                            "updated_at",
-                        ]
-                    )
-                    counts.updated += 1
-                else:
-                    Persona.objects.create(
-                        user_persona=body,
-                        content_id=content_id,
-                        slug=item_dir.name,
-                        content_hash=tree,
-                        source_commit=commit,
-                    )
-                    counts.created += 1
+                fields = {
+                    "slug": item_dir.name,
+                    "name": str(meta.get("name") or ""),
+                    "description": str(meta.get("description") or ""),
+                    "status": content_status(meta),
+                    "labels": labels.get(item_dir.name, {}),
+                    "persona_config": meta.get("persona_config"),
+                    "validation_stats": meta.get("validation_stats"),
+                    "user_persona": post.content.strip(),
+                    "content_hash": _tree_hash(self.content_root, f"personas/{item_dir.name}"),
+                }
+                sync_row(Persona, content_id, fields, commit, counts)
             except Exception as exc:
                 logger.exception("Failed loading persona %s", item_dir.name)
                 counts.errors.append(f"personas/{item_dir.name}: {exc}")

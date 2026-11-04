@@ -3,19 +3,19 @@
 {% block title %}Conversation comparison{% endblock %}
 
 {% block body %}
-<div class="mx-auto w-full max-w-[1500px] px-[26px] pb-16 pt-6">
-  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-    <a class="text-peri hover:opacity-80" href="{% url 'explorer:runs_list' %}">Runs</a>
-    <span class="text-line">/</span>
-    <a class="text-peri hover:opacity-80"
+<div class="mx-auto w-full max-w-[1440px] px-10 pb-16 pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:runs_list' %}">All runs</a>
+    <span class="text-field">/</span>
+    <a class="cb-link"
        href="{% url 'explorer:compare' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}">Compare</a>
-    <span class="text-line">/</span>
-    <span class="text-aubergine">Conversation</span>
+    <span class="text-field">/</span>
+    <span class="text-ink">Conversation</span>
   </div>
 
-  <h1 class="font-display text-[26px] font-semibold leading-none text-aubergine">Conversation comparison</h1>
-  <p class="mt-1.5 text-[13.5px] font-light text-mid">
-    <span class="font-medium text-aubergine">{{ conv.run_names }}</span>
+  <h1 class="text-[26px] font-bold leading-none text-ink">Conversation comparison</h1>
+  <p class="mt-1.5 text-[13.5px] text-ink-2">
+    <span class="font-medium text-ink">{{ conv.run_names }}</span>
     &mdash; the same persona &times; goal shown side by side wherever these runs disagree on an eval.
   </p>
 

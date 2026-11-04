@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  {% include "explorer/_head.html" %}
+  <title>{% block title %}{{ project_name }}{% endblock %}</title>
+</head>
+<body class="min-h-screen bg-canvas font-sans text-[15px] leading-[1.55] text-ink antialiased">
+  <main class="mx-auto flex min-h-screen max-w-[480px] flex-col justify-center gap-6 px-6 py-12">
+    <div class="flex items-center gap-2.5">
+      <span class="text-[21px] font-bold tracking-[-0.01em]">CareerBench</span>
+      <span class="cb-badge bg-ink text-white">Runner</span>
+    </div>
+
+    {% if messages %}
+    <div class="flex flex-col gap-2">
+      {% for message in messages %}
+      <div class="rounded-tile px-4 py-3 text-[14px] {% if message.level_tag == 'error' %}bg-danger-soft text-danger{% elif message.level_tag == 'success' %}bg-accent-soft text-accent{% else %}bg-white text-ink-2 shadow-pill{% endif %}" role="status">{{ message }}</div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    <div class="cb-card flex flex-col gap-6 p-8">
+      <div class="flex flex-col gap-2">
+        {% block eyebrow %}{% endblock %}
+        <h1 class="m-0 text-[30px] font-bold leading-[1.15] tracking-[-0.02em]">{% block heading %}{% endblock %}</h1>
+        <p class="m-0 text-[15px] text-ink-2">{% block lede %}{% endblock %}</p>
+      </div>
+      {% block card %}{% endblock %}
+    </div>
+  </main>
+</body>
+</html>

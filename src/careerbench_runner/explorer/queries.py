@@ -14,48 +14,35 @@ from dataclasses import dataclass, field
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Count, Q
+from django.db.models import Count, Max
+from django.utils import timezone
 
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, TranscriptStatus
-from careerbench_runner.llm.config import persona_llm_or_default, persona_snapshot_from_settings
+from careerbench_runner.llm.config import (
+    persona_llm_or_default,
+    persona_snapshot_from_override,
+    persona_snapshot_from_settings,
+)
 from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.evals.reporting import BucketCounts, run_judges_label
+from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_judges_label
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
 from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
 
-# Count expressions mirroring evals.reporting._aggregate_buckets, reusable for
-# both overall aggregates and values().annotate() group-bys.
-_BUCKET_ANNOTATIONS = dict(
-    tasks_total=Count("id"),
-    tasks_pending=Count(
-        "id",
-        filter=Q(
-            status__in=[
-                EvalResultStatus.PENDING,
-                EvalResultStatus.IN_PROGRESS,
-            ]
-        ),
-    ),
-    tasks_completed=Count("id", filter=Q(status=EvalResultStatus.COMPLETED)),
-    n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
-    n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
-    n_not_applicable=Count("id", filter=Q(applicable=False)),
-    n_errors=Count(
-        "id",
-        filter=Q(error=True) | Q(status=EvalResultStatus.FAILED),
-    ),
-)
 
 
-# Cell/badge coloring: saturated fail→pass endpoints (V2 base, boosted so
-# mid-rate cells don't read as muddy gray-green on cream).
+# Cell/badge coloring: the theme's fail and pass dot colors, with an explicit
+# 50% stop because a straight red→green blend passes through brown. Grid cells
+# fade through a light neutral (their text color adapts); rates drawn as text
+# or bars on white go through amber so a 50% stays legible.
 _PALETTE = {
-    "pass": (16, 168, 90),
-    "fail": (228, 46, 40),
-    "na": (203, 198, 210),
+    "pass": (46, 154, 98),
+    "mid_cell": (228, 222, 206),
+    "mid_rate": (176, 120, 30),
+    "fail": (201, 74, 58),
+    "na": (195, 201, 196),
 }
 
 
@@ -67,20 +54,15 @@ def _lerp(a: tuple, b: tuple, t: float) -> tuple[int, int, int]:
     )
 
 
-def _boost_chroma(rgb: tuple[int, int, int], amount: float = 0.22) -> tuple[int, int, int]:
-    """Pull midtones away from gray after RGB lerp (which desaturates)."""
-    r, g, b = rgb
-    avg = (r + g + b) / 3.0
-    return (
-        max(0, min(255, round(r + (r - avg) * amount))),
-        max(0, min(255, round(g + (g - avg) * amount))),
-        max(0, min(255, round(b + (b - avg) * amount))),
-    )
+def _rate_rgb(rate: float, midpoint: tuple[int, int, int]) -> tuple[int, int, int]:
+    if rate < 0.5:
+        return _lerp(_PALETTE["fail"], midpoint, rate * 2)
+    return _lerp(midpoint, _PALETTE["pass"], (rate - 0.5) * 2)
 
 
 def _fg_for(rgb: tuple[int, int, int]) -> str:
     lum = (rgb[0] * 299 + rgb[1] * 587 + rgb[2] * 114) / 1000
-    return "#3a2f2f" if lum > 150 else "#ffffff"
+    return "#1F2A2E" if lum > 150 else "#ffffff"
 
 
 def _rgb_css(rgb: tuple[int, int, int]) -> str:
@@ -90,8 +72,8 @@ def _rgb_css(rgb: tuple[int, int, int]) -> str:
 def _rate_colors(rate: float | None) -> tuple[str, str]:
     """Solid badge color for a 0..1 pass rate (red -> green)."""
     if rate is None:
-        return "var(--grey-line)", "var(--grey-mid)"
-    rgb = _boost_chroma(_lerp(_PALETTE["fail"], _PALETTE["pass"], rate))
+        return "var(--line)", "var(--ink-2)"
+    rgb = _rate_rgb(rate, _PALETTE["mid_rate"])
     return _rgb_css(rgb), _fg_for(rgb)
 
 
@@ -99,25 +81,13 @@ def _cell_colors(passed: int, failed: int, na: int) -> tuple[str, str]:
     app = passed + failed
     tot = passed + failed + na
     if tot == 0:
-        return "var(--cream)", "var(--grey-muted)"
+        return "var(--canvas)", "var(--subtle)"
     pf = (passed / app) if app else 0.0
-    base = _boost_chroma(_lerp(_PALETTE["fail"], _PALETTE["pass"], pf))
+    base = _rate_rgb(pf, _PALETTE["mid_cell"])
     na_frac = (na / tot) if tot else 0.0
     # Light N/A wash only — heavy dimming made the matrix look dead.
     base = _lerp(base, _PALETTE["na"], na_frac * 0.32)
     return _rgb_css(base), _fg_for(base)
-
-
-def _row_to_bucket(row: dict) -> BucketCounts:
-    return BucketCounts(
-        passed=row.get("n_passed") or 0,
-        failed=row.get("n_failed") or 0,
-        not_applicable=row.get("n_not_applicable") or 0,
-        errors=row.get("n_errors") or 0,
-        tasks_total=row.get("tasks_total") or 0,
-        tasks_pending=row.get("tasks_pending") or 0,
-        tasks_completed=row.get("tasks_completed") or 0,
-    )
 
 
 def _pct(rate: float | None) -> int | None:
@@ -253,6 +223,35 @@ class DeterministicPanel:
 
 
 @dataclass
+class RunProgress:
+    """How far an eval run's judging has got, counted in conversation × eval pairs."""
+
+    run_uuid: uuid.UUID
+    status: str
+    pairs_total: int
+    pairs_pending: int
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
+
+    @property
+    def pairs_done(self) -> int:
+        return self.pairs_total - self.pairs_pending
+
+    @property
+    def pct(self) -> int:
+        if not self.pairs_total:
+            return 0
+        return round(self.pairs_done / self.pairs_total * 100)
+
+
+def build_run_progress(run: EvalRun) -> RunProgress:
+    buckets = overall_buckets(run.results.all())
+    return RunProgress(run.uuid, run.status, buckets.tasks_total, buckets.tasks_pending)
+
+
+@dataclass
 class RunSummary:
     uuid: uuid.UUID
     name: str
@@ -281,6 +280,10 @@ class RunSummary:
         return _pct(self.buckets.applicability_rate)
 
     @property
+    def progress(self) -> RunProgress:
+        return RunProgress(self.uuid, self.status, self.buckets.tasks_total, self.buckets.tasks_pending)
+
+    @property
     def pass_bg(self) -> str:
         return _rate_colors(self.buckets.pass_rate)[0]
 
@@ -302,25 +305,18 @@ def _per_eval_stats(
     goals: list[uuid.UUID] | None = None,
 ) -> list[EvalStat]:
     qs = _apply_compare_scope(run.results.all(), goals=goals)
-    rows = (
-        qs.values(
-            "eval_definition__content_id",
-            "eval_definition__slug",
-            "eval_definition__name",
-        )
-        .annotate(**_BUCKET_ANNOTATIONS)
-        .order_by("eval_definition__slug")
-    )
+    grouped = pair_buckets(qs, ("eval_definition__content_id", "eval_definition__slug", "eval_definition__name"))
     stats: list[EvalStat] = []
-    for row in rows:
+    for (content_id, slug, name), buckets in grouped.items():
         stats.append(
             EvalStat(
-                content_id=row["eval_definition__content_id"],
-                slug=row["eval_definition__slug"] or "?",
-                name=row["eval_definition__name"] or row["eval_definition__slug"] or "?",
-                buckets=_row_to_bucket(row),
+                content_id=content_id,
+                slug=slug or "?",
+                name=name or slug or "?",
+                buckets=buckets,
             )
         )
+    stats.sort(key=lambda stat: stat.slug)
     return stats
 
 
@@ -551,8 +547,7 @@ def build_deterministic_panel(
 
 
 def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary:
-    overall = run.results.aggregate(**_BUCKET_ANNOTATIONS)
-    buckets = _row_to_bucket(overall)
+    buckets = overall_buckets(run.results.all())
     conv_count = (
         run.results.aggregate(n=Count("transcript_id", distinct=True))["n"] or 0
     )
@@ -642,10 +637,10 @@ def build_run_detail(run: EvalRun) -> RunDetail:
 # TranscriptStatus value; rendered classes reach the DOM so the CDN builds them.
 _STATUS_BADGES = {
     "pending": ("bg-na-bg", "text-na-fg"),
-    "in_progress": ("bg-peri-200", "text-aubergine"),
-    "completed": ("bg-pass-bg", "text-pass-fg"),
+    "in_progress": ("bg-accent-tint", "text-accent"),
+    "completed": ("bg-chip", "text-ink-2"),
     "failed": ("bg-fail-bg", "text-fail-fg"),
-    "partial": ("bg-[#fff3e6]", "text-orange"),
+    "partial": ("bg-warn-bg", "text-warn-fg"),
 }
 
 
@@ -704,6 +699,15 @@ class JobSummary(_StatusBadgeMixin):
             return 0
         return round(self.transcripts_done / self.transcripts_total * 100)
 
+    @property
+    def recent_meta(self) -> str:
+        """"Coach · 212 of 500 done" while running, else "Coach · 500 conversations · Oct 30"."""
+        if self.is_active:
+            return f"{self.advisor_label} · {self.transcripts_done} of {self.transcripts_total} done"
+        noun = "conversation" if self.transcripts_total == 1 else "conversations"
+        created = timezone.localtime(self.date)
+        return f"{self.advisor_label} · {self.transcripts_total} {noun} · {created:%b} {created.day}"
+
 
 def build_job_summary(job: SyntheticJob) -> JobSummary:
     counts = job.transcripts.values("status").annotate(c=Count("id"))
@@ -735,12 +739,14 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
     )
 
 
-def list_job_summaries() -> list[JobSummary]:
+def list_job_summaries(limit: int | None = None) -> list[JobSummary]:
     jobs = (
         SyntheticJob.objects.select_related("target")
         .annotate(n_eval_runs=Count("eval_runs", distinct=True))
         .order_by("-created_at")
     )
+    if limit is not None:
+        jobs = jobs[:limit]
     return [build_job_summary(job) for job in jobs]
 
 
@@ -905,8 +911,8 @@ class GridCell:
     transcript_uuid: uuid.UUID | None
     persona_label: str
     goal_label: str
-    bg: str = "var(--cream)"
-    fg: str = "var(--grey-muted)"
+    bg: str = "var(--canvas)"
+    fg: str = "var(--subtle)"
 
 
 @dataclass
@@ -939,14 +945,9 @@ def build_grid(run: EvalRun, sort: str = "catalog") -> Grid:
     summary = build_run_summary(run, with_extremes=False)
 
     # Per-transcript bucket counts.
-    tx_rows = run.results.values("transcript_id").annotate(
-        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
-        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
-        n_na=Count("id", filter=Q(applicable=False)),
-    )
-    tx_counts = {
-        r["transcript_id"]: (r["n_passed"], r["n_failed"], r["n_na"]) for r in tx_rows
-    }
+    tx_counts = {}
+    for (transcript_id,), buckets in pair_buckets(run.results.all(), ("transcript_id",)).items():
+        tx_counts[transcript_id] = (buckets.passed, buckets.failed, buckets.not_applicable)
 
     transcripts = (
         Transcript.objects.filter(pk__in=tx_counts.keys())
@@ -1034,17 +1035,12 @@ def build_grid(run: EvalRun, sort: str = "catalog") -> Grid:
 
 
 def _axis_pass_rates(run: EvalRun, group_field: str) -> dict[uuid.UUID, float | None]:
-    rows = run.results.values(group_field).annotate(
-        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
-        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
-    )
     out: dict[uuid.UUID, float | None] = {}
-    for r in rows:
-        key = r[group_field]
+    for (key,), buckets in pair_buckets(run.results.all(), (group_field,)).items():
         if key is None:
             continue
         # group_field is a *_id (integer PK); resolve to the model's uuid below.
-        out[key] = _rate(r["n_passed"], r["n_failed"])
+        out[key] = _rate(buckets.passed, buckets.failed)
     # Map integer PKs -> uuids for persona/goal.
     return _remap_pk_to_uuid(group_field, out)
 
@@ -1214,15 +1210,11 @@ FAIL_SAMPLE_CAP = 25
 
 def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionView:
     definition = EvalDefinition.objects.get(content_id=eval_id)
-    row = (
-        run.results.filter(eval_definition=definition)
-        .aggregate(**_BUCKET_ANNOTATIONS)
-    )
     stat = EvalStat(
         content_id=definition.content_id,
         slug=definition.slug,
         name=definition.name or definition.slug,
-        buckets=_row_to_bucket(row),
+        buckets=overall_buckets(run.results.filter(eval_definition=definition)),
     )
 
     fail_qs = (
@@ -1641,9 +1633,7 @@ def _overall_pass_pct(
     goals: list[uuid.UUID] | None = None,
 ) -> int | None:
     qs = _apply_compare_scope(run.results.all(), goals=goals)
-    overall = qs.aggregate(**_BUCKET_ANNOTATIONS)
-    buckets = _row_to_bucket(overall)
-    return _pct(buckets.pass_rate)
+    return _pct(overall_buckets(qs).pass_rate)
 
 
 def _build_compare_rows(
@@ -1951,7 +1941,7 @@ def _run_cell_statuses(
     Stays DB-side; yields roughly (cells x evals) rows, not raw EvalResult rows.
     """
     qs = _apply_compare_scope(run.results.all(), goals=goals)
-    rows = qs.values(
+    compare_fields = (
         "transcript__persona__content_id",
         "transcript__persona__slug",
         "transcript__goal__content_id",
@@ -1960,11 +1950,12 @@ def _run_cell_statuses(
         "eval_definition__content_id",
         "eval_definition__name",
         "eval_definition__slug",
-    ).annotate(
-        n_passed=Count("id", filter=Q(applicable=True, passed=True, error=False)),
-        n_failed=Count("id", filter=Q(applicable=True, passed=False, error=False)),
-        n_na=Count("id", filter=Q(applicable=False)),
     )
+    rows = []
+    for key, buckets in pair_buckets(qs, compare_fields).items():
+        row = dict(zip(compare_fields, key, strict=True))
+        row.update(n_passed=buckets.passed, n_failed=buckets.failed, n_na=buckets.not_applicable)
+        rows.append(row)
 
     statuses: dict[tuple, dict[uuid.UUID, str]] = {}
     cell_labels: dict[tuple, tuple[str, str]] = {}
@@ -2135,10 +2126,7 @@ def _eval_pass_pct(
     goals: list[uuid.UUID] | None = None,
 ) -> int | None:
     qs = _apply_compare_scope(run.results.all(), goals=goals)
-    row = qs.filter(eval_definition__content_id=eval_cid).aggregate(
-        **_BUCKET_ANNOTATIONS
-    )
-    return _pct(_row_to_bucket(row).pass_rate)
+    return _pct(overall_buckets(qs.filter(eval_definition__content_id=eval_cid)).pass_rate)
 
 
 def _compare_conv_column(
@@ -2308,10 +2296,29 @@ class TargetRow:
     status: str
     url: str
     created_at: object
+    job_count: int = 0
+    last_used: object = None
 
     @property
     def is_ready(self) -> bool:
         return self.status == TargetStatus.READY
+
+    @property
+    def usage(self) -> str:
+        """"3 datasets · last used Oct 28", or "Not used yet"."""
+        if not self.job_count:
+            return "Not used yet"
+        noun = "dataset" if self.job_count == 1 else "datasets"
+        return f"{self.job_count} {noun} · last used {self.last_used:%b} {self.last_used.day}"
+
+    @property
+    def detail(self) -> str:
+        """"Anthropic · model=claude-sonnet-4-6", for a target picker tile."""
+        if self.model:
+            return f"{self.interface_label} · model={self.model}"
+        if self.url:
+            return f"{self.interface_label} · {self.url}"
+        return f"{self.interface_label} · no options"
 
 
 def describe_target(target: Target) -> dict:
@@ -2323,7 +2330,8 @@ def describe_target(target: Target) -> dict:
 
 def list_target_rows() -> list[TargetRow]:
     rows = []
-    for target in Target.objects.order_by("-created_at"):
+    targets = Target.objects.annotate(job_count=Count("jobs"), last_used=Max("jobs__created_at"))
+    for target in targets.order_by("-created_at"):
         interface_label = target.interface
         if target.interface in registry:
             interface_label = registry.get(target.interface).display_name
@@ -2338,6 +2346,8 @@ def list_target_rows() -> list[TargetRow]:
                 status=target.status,
                 url=target.url,
                 created_at=target.created_at,
+                job_count=target.job_count,
+                last_used=target.last_used,
             )
         )
     return rows
@@ -2357,6 +2367,8 @@ class CostReview:
     target_name: str
     lines: list[CostLine]
     warnings: list[str] = field(default_factory=list)
+    # Replaces the "N conversations against <target>" sentence, for an evaluation run.
+    intro: str = ""
 
 
 PROVIDER_ACCOUNTS = {"anthropic": "Anthropic", "openrouter": "OpenRouter", "openai": "OpenAI"}
@@ -2443,6 +2455,7 @@ def build_job_cost_review(
     persona_llm: dict,
     judged_conversations: int | None,
     eval_ids: list | None = None,
+    max_messages: int | None = None,
 ) -> CostReview:
     """The calls a job will make, by model and the account they bill.
 
@@ -2466,11 +2479,13 @@ def build_job_cost_review(
             lines.append(CostLine("Judges", judges_text))
         else:
             lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
+    if max_messages is None:
+        max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     lines.append(
         CostLine(
             "Size",
             f"{conversations} conversation{'s' if conversations != 1 else ''}, each up to "
-            f"{settings.MAX_MESSAGES_PER_TRANSCRIPT} messages across both sides. Retries after empty replies, "
+            f"{max_messages} messages across both sides ({max_messages // 2} learner turns). Retries after empty replies, "
             "rate limits or server errors are billed too.",
         )
     )
@@ -2483,12 +2498,19 @@ def build_job_cost_review(
     return CostReview(conversations=conversations, target_name=target.name, lines=lines)
 
 
-def build_new_job_cost_review(target: Target, conversations: int, eval_ids: list | None) -> CostReview:
-    """``eval_ids`` is None when Auto-evaluate is off."""
-    judged_conversations = conversations if eval_ids is not None else None
-    return build_job_cost_review(
-        target, conversations, persona_snapshot_from_settings(), judged_conversations, eval_ids
-    )
+def build_new_job_cost_review(
+    target: Target, conversations: int, persona_llm: dict | None, max_turns: int | None
+) -> CostReview:
+    """A dataset started from the Explorer doesn't auto-evaluate (evaluations start from their own page).
+
+    ``persona_llm`` is the learner override in the API's shape, or None for the deployment's PERSONA_* settings.
+    """
+    if persona_llm:
+        persona_snapshot = persona_snapshot_from_override(persona_llm)
+    else:
+        persona_snapshot = persona_snapshot_from_settings()
+    max_messages = 2 * max_turns if max_turns else None
+    return build_job_cost_review(target, conversations, persona_snapshot, None, None, max_messages)
 
 
 def build_resume_cost_review(job: SyntheticJob) -> CostReview:
@@ -2503,7 +2525,12 @@ def build_resume_cost_review(job: SyntheticJob) -> CostReview:
         judged_conversations = sum(by_status.values())
     stored_eval_ids = (job.eval_spec or {}).get("eval_ids")
     review = build_job_cost_review(
-        job.target, failed + unfinished, persona_llm_or_default(job.persona_llm), judged_conversations, stored_eval_ids
+        job.target,
+        failed + unfinished,
+        persona_llm_or_default(job.persona_llm),
+        judged_conversations,
+        stored_eval_ids,
+        job.max_messages,
     )
     if unfinished:
         review.warnings.append(
