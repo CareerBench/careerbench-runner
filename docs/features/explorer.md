@@ -17,8 +17,8 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   spend provider money also need a Django model permission, and use Django's CSRF protection instead of an API key
   (see [Who can launch](#who-can-launch)). Settings needs an admin (superuser).
 - **Header:** Evals, Personas and Goals browse the bench; Targets, Synthetic data and
-  Evaluations run it (shown only to staff who may launch; others get a Datasets link
-  under Explore results); Settings is shown to admins. Methodology, Leaderboard and About are
+  Evaluations run it (shown only to staff who may launch; others get Datasets and
+  Targets links under Explore results); Settings is shown to admins. Methodology, Leaderboard and About are
   locked placeholders for pages of the public site.
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py` and `bench_views.py`, the
   view-model logic in `queries.py`, `bench_queries.py` and `evaluate_queries.py`, the
@@ -39,6 +39,10 @@ hidden. Superusers hold every permission, so admins launch without further setup
 | Generate or resume a dataset (`/jobs/new/`, `/jobs/<id>/resume/`) | `jobs.add_syntheticjob` |
 | Evaluate a dataset (`/evaluations/new/`) | `jobs.add_evalrun` |
 | Create a target or send a test message (`/targets/`) | `targets.add_target` |
+
+The saved targets on `/targets/` stay visible to every staff login; only the form needs the
+permission. Resuming a dataset whose auto-eval has not run yet (one submitted through the
+API with `auto_evaluate`) also starts the judges, so it needs `jobs.add_evalrun` as well.
 
 Product people get a staff account without superuser rights and can browse everything
 else. Create it under **Users** in `/admin/` (tick *Staff status*) and grant the permissions

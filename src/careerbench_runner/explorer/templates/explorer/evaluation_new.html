@@ -25,7 +25,7 @@
           <span class="whitespace-nowrap text-[13px] font-semibold {% if tile.disabled %}text-faint{% else %}text-accent{% endif %}">{{ tile.status_text }}</span>
         </label>
         {% empty %}
-        <span class="cb-help">No datasets yet. <a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a> first.</span>
+        <span class="cb-help">No datasets yet.{% if perms.jobs.add_syntheticjob %} <a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a> first.{% endif %}</span>
         {% endfor %}
         {% for error in form.dataset.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
         <a href="{% url 'explorer:jobs_list' %}" class="cb-link inline-flex min-h-8 items-center self-start text-[14px]">All datasets &rarr;</a>

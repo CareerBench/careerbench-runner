@@ -50,7 +50,7 @@ class LaunchPermissionTests(TestCase):
         self.viewer = client_for("viewer@example.com")
 
     def launch_pages(self) -> list[str]:
-        return ["/targets/", "/jobs/new/", "/evaluations/new/", f"/jobs/{self.job.uuid}/resume/"]
+        return ["/jobs/new/", "/evaluations/new/", f"/jobs/{self.job.uuid}/resume/"]
 
     def test_a_staff_user_without_permissions_cannot_open_any_launch_page(self) -> None:
         for path in self.launch_pages():
@@ -76,19 +76,45 @@ class LaunchPermissionTests(TestCase):
         self.assertEqual(self.job.status, JobStatus.PARTIAL)
 
     def test_a_staff_user_without_permissions_can_still_browse(self) -> None:
-        for path in ("/jobs/", f"/jobs/{self.job.uuid}/", "/runs/", "/bench/evals/", "/bench/personas/", "/bench/goals/"):
+        paths = ("/jobs/", f"/jobs/{self.job.uuid}/", "/runs/", "/targets/", "/bench/evals/", "/bench/personas/", "/bench/goals/")
+        for path in paths:
             with self.subTest(path=path):
                 self.assertEqual(self.viewer.get(path).status_code, 200)
 
+    def test_a_staff_user_without_permissions_sees_saved_targets_but_no_form(self) -> None:
+        response = self.viewer.get("/targets/")
+        self.assertContains(response, "Saved targets")
+        self.assertNotContains(response, "Save target")
+        self.assertNotContains(response, "Send a test message")
+
+    def test_the_targets_permission_saves_a_target(self) -> None:
+        launcher = client_for("targets@example.com", "targets.add_target")
+        response = launcher.post("/targets/", {"name": "my-echo", "interface": "echo", "url": "http://echo.invalid/"})
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(Target.objects.filter(name="my-echo").exists())
+
     def test_launch_controls_are_hidden_from_a_staff_user_without_permissions(self) -> None:
-        for path in ("/jobs/", f"/jobs/{self.job.uuid}/", "/runs/"):
+        for path in ("/jobs/", f"/jobs/{self.job.uuid}/", "/runs/", "/targets/"):
             with self.subTest(path=path):
                 response = self.viewer.get(path)
-                for hidden in ("/targets/", "/jobs/new/", "/evaluations/new/", "/resume/"):
+                for hidden in ("/jobs/new/", "/evaluations/new/", "/resume/"):
                     self.assertNotContains(response, f'href="{hidden}')
                     self.assertNotContains(response, hidden + '"')
-                self.assertContains(response, "Datasets")
+                self.assertContains(response, 'href="/jobs/" class="cb-nav-link"')
+                self.assertContains(response, 'href="/targets/" class="cb-nav-link"')
                 self.assertNotContains(response, "Run a benchmark")
+
+    def test_resuming_into_a_pending_auto_eval_also_needs_the_evaluate_permission(self) -> None:
+        self.job.auto_evaluate = True
+        self.job.save(update_fields=["auto_evaluate"])
+        resume = f"/jobs/{self.job.uuid}/resume/"
+        generator = client_for("generator@example.com", "jobs.add_syntheticjob")
+        self.assertEqual(generator.get(resume).status_code, 403)
+        self.assertEqual(generator.post(resume).status_code, 403)
+        self.assertNotContains(generator.get(f"/jobs/{self.job.uuid}/"), "/resume/")
+        both = client_for("both@example.com", "jobs.add_syntheticjob", "jobs.add_evalrun")
+        self.assertEqual(both.get(resume).status_code, 200)
+        self.assertContains(both.get(f"/jobs/{self.job.uuid}/"), "/resume/")
 
     def test_launch_controls_are_shown_to_a_superuser(self) -> None:
         superuser = client_for("shown@example.com", superuser=True)
@@ -113,20 +139,16 @@ class LaunchPermissionTests(TestCase):
         allowed = {
             "jobs.add_syntheticjob": {"/jobs/new/", f"/jobs/{self.job.uuid}/resume/"},
             "jobs.add_evalrun": {"/evaluations/new/"},
-            "targets.add_target": {"/targets/"},
+            "targets.add_target": set(),
         }
         for permission, open_paths in allowed.items():
             client = client_for(f"{permission}@example.com", permission)
             for path in self.launch_pages():
                 with self.subTest(permission=permission, path=path):
-                    status = client.get(path, follow=False).status_code
-                    if path in open_paths:
-                        self.assertIn(status, (200, 302))
-                    else:
-                        self.assertEqual(status, 403)
+                    self.assertEqual(client.get(path).status_code, 200 if path in open_paths else 403)
 
     def test_a_superuser_opens_every_launch_page(self) -> None:
         superuser = client_for("root@example.com", superuser=True)
         for path in self.launch_pages():
             with self.subTest(path=path):
-                self.assertIn(superuser.get(path).status_code, (200, 302))
+                self.assertEqual(superuser.get(path).status_code, 200)
