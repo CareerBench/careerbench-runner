@@ -1,4 +1,9 @@
-"""Staff-gated, server-rendered Synthetic Eval Explorer views."""
+"""Staff-gated, server-rendered Synthetic Eval Explorer views.
+
+Browsing needs only a staff login. Everything that spends provider money needs the matching
+Django model permission as well (superusers have them all): ``jobs.add_syntheticjob`` for
+datasets, ``jobs.add_evalrun`` for evaluations, ``targets.add_target`` for targets.
+"""
 from __future__ import annotations
 
 import uuid
@@ -6,6 +11,8 @@ from dataclasses import dataclass
 
 from django.contrib import messages
 from django.contrib.admin.views.decorators import staff_member_required
+from django.contrib.auth.decorators import permission_required
+from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -101,6 +108,13 @@ def _load_compare_runs(request: HttpRequest) -> list[EvalRun] | None:
     return runs
 
 
+def home(request: HttpRequest) -> HttpResponse:
+    """Staff who can't launch land on the dataset list; everyone else on the dataset form (or its login)."""
+    if request.user.is_staff and not request.user.has_perm("jobs.add_syntheticjob"):
+        return redirect("explorer:jobs_list")
+    return redirect("explorer:job_new")
+
+
 @staff_member_required
 def runs_list(request: HttpRequest) -> HttpResponse:
     summaries = queries.list_run_summaries()
@@ -131,7 +145,8 @@ def job_detail(request: HttpRequest, job_uuid: uuid.UUID) -> HttpResponse:
     detail = queries.build_job_detail(
         job, status=request.GET.get("status", ""), page=page
     )
-    context = {"detail": detail, "next_step": evaluate_next_step(detail.summary)}
+    next_step = evaluate_next_step(detail.summary) if request.user.has_perm("jobs.add_evalrun") else None
+    context = {"detail": detail, "next_step": next_step, "can_resume": can_resume(request.user, job)}
     return render(request, "explorer/job_detail.html", context)
 
 
@@ -410,7 +425,9 @@ def concurrency_message(exc: ConcurrencyLimitReached) -> str:
 @staff_member_required
 @require_http_methods(["GET", "POST"])
 def targets_list(request: HttpRequest) -> HttpResponse:
-    """Create a target, with the saved targets alongside."""
+    """Create a target, with the saved targets alongside. Any staff login sees the saved targets."""
+    if request.method == "POST" and not request.user.has_perm("targets.add_target"):
+        raise PermissionDenied
     form = TargetForm(request.POST or None)
     if request.method == "POST" and form.is_valid():
         try:
@@ -423,7 +440,9 @@ def targets_list(request: HttpRequest) -> HttpResponse:
             return redirect(f"{reverse('explorer:targets_list')}?saved={target.uuid}")
     chosen_interface = form["interface"].value() or default_interface_key()
     context = {
-        "next_step": generate_next_step(request.GET.get("saved", "")),
+        "next_step": generate_next_step(request.GET.get("saved", ""))
+        if request.user.has_perm("jobs.add_syntheticjob")
+        else None,
         "form": form,
         "chosen_interface": chosen_interface,
         "llm_interfaces": " ".join(LLM_INTERFACES),
@@ -457,6 +476,7 @@ TEST_MESSAGE = "Hi! I'm a student thinking about my career. Can you help me figu
 
 
 @staff_member_required
+@permission_required("targets.add_target", raise_exception=True)
 @require_POST
 def target_test_message(request: HttpRequest) -> HttpResponse:
     """One real message to the advisor the unsaved form describes; returns the status block (htmx)."""
@@ -584,6 +604,7 @@ def default_job_target(requested: str) -> str:
 
 
 @staff_member_required
+@permission_required("jobs.add_syntheticjob", raise_exception=True)
 @require_http_methods(["GET", "POST"])
 def job_new(request: HttpRequest) -> HttpResponse:
     """Two steps: the form, then a cost review that must be confirmed before anything runs."""
@@ -693,6 +714,7 @@ def default_dataset(requested: str, tiles: list[DatasetTile]) -> str:
 
 
 @staff_member_required
+@permission_required("jobs.add_evalrun", raise_exception=True)
 @require_http_methods(["GET", "POST"])
 def evaluation_new(request: HttpRequest) -> HttpResponse:
     """Like job_new: the form, then a cost review that must be confirmed before any judge runs."""
@@ -728,10 +750,20 @@ def evaluation_new(request: HttpRequest) -> HttpResponse:
     return render_evaluation_new(request, form)
 
 
+def can_resume(user, job: SyntheticJob) -> bool:
+    """Resuming a job whose auto-eval has not run yet also starts the judges, so it needs both permissions."""
+    if not user.has_perm("jobs.add_syntheticjob"):
+        return False
+    starts_auto_eval = job.auto_evaluate and not job.eval_runs.exists()
+    return not starts_auto_eval or user.has_perm("jobs.add_evalrun")
+
+
 @staff_member_required
 @require_http_methods(["GET", "POST"])
 def job_resume(request: HttpRequest, job_uuid: uuid.UUID) -> HttpResponse:
     job = get_object_or_404(SyntheticJob.objects.select_related("target"), uuid=job_uuid)
+    if not can_resume(request.user, job):
+        raise PermissionDenied
     if request.method == "GET":
         review = queries.build_resume_cost_review(job)
         if review.conversations == 0:

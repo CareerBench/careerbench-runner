@@ -22,7 +22,7 @@ JudgeBatch ──> EvalRun (batch-mode runs)
 
 | Model | App | Holds |
 |---|---|---|
-| `User` | `core` | The project's own user model (Django `AbstractUser`); staff users see the Explorer, the docs and the admin |
+| `User` | `core` | The project's own user model (Django `AbstractUser`); staff users see the Explorer, the docs and the admin, and launch from the Explorer only with the matching `add_` permission (superusers always) |
 | `Persona`, `GoalDefinition`, `EvalDefinition` | `content` | The bench content, upserted from the content repository by `content_id`; each row keeps `content_hash` (git tree hash) and `source_commit`. Goals also carry `external_refs`, advisor-side ids from the goal refs map, keyed the way the interface that reads them documents |
 | `Target` | `targets` | An advisor: `interface` (a registered `TargetInterface` key), `status`, `url`. A static target is only this row; an interface that provisions keeps its runtime in a model of its own, one-to-one with this row, and returns it as the target's `details` |
 | `SyntheticJob` | `jobs` | One generation request: name, status, the target, `target_options` (per-job knobs the interface validated), the persona LLM snapshot, aggregated metrics |

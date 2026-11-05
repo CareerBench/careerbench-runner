@@ -1,13 +1,18 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Create a target &middot; {{ project_name }}{% endblock %}
+{% block title %}{% if perms.targets.add_target %}Create a target{% else %}Targets{% endif %} &middot; {{ project_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  {% if perms.targets.add_target %}
   {% include "explorer/_page_intro.html" with title="Create a target" lede="A target is the advisor being tested: an interface plus the options you set on it. Save it once and reuse it across datasets." %}
+  {% else %}
+  {% include "explorer/_page_intro.html" with title="Targets" lede="A target is the advisor being tested: an interface plus the options set on it." %}
+  {% endif %}
   {% if next_step %}{% include "explorer/_next_step.html" with step=next_step %}{% endif %}
 
   <div class="flex flex-wrap items-start gap-7">
+    {% if perms.targets.add_target %}
     <form method="post" class="cb-form cb-card flex min-w-0 flex-[999_1_640px] flex-col gap-7 p-8" novalidate
           data-target-form data-testable="{% for tile in interface_tiles %}{% if tile.can_test %}{{ tile.key }} {% endif %}{% endfor %}">
       {% csrf_token %}
@@ -73,6 +78,7 @@
         </div>
       </div>
     </form>
+    {% endif %}
 
     <aside aria-labelledby="saved-targets-h" class="flex min-w-0 flex-[1_1_320px] flex-col gap-3">
       <h2 id="saved-targets-h" class="m-0 px-1 text-[19px] font-bold">Saved targets</h2>
@@ -85,11 +91,11 @@
         {% if target.model %}<span class="cb-mono truncate text-[12px] text-subtle">model={{ target.model }}</span>{% elif target.url %}<span class="cb-mono truncate text-[12px] text-subtle">{{ target.url }}</span>{% endif %}
         <div class="flex flex-wrap items-center justify-between gap-2">
           <span class="text-[13px] text-ink-2">{% if target.is_ready %}{{ target.usage }}{% else %}{{ target.status|capfirst }}{% endif %}</span>
-          {% if target.is_ready %}<a class="cb-link text-[13px]" href="{% url 'explorer:job_new' %}?target={{ target.uuid }}">Generate a dataset &rarr;</a>{% endif %}
+          {% if target.is_ready and perms.jobs.add_syntheticjob %}<a class="cb-link text-[13px]" href="{% url 'explorer:job_new' %}?target={{ target.uuid }}">Generate a dataset &rarr;</a>{% endif %}
         </div>
       </div>
       {% empty %}
-      <div class="cb-card rounded-tile px-5 py-[18px] text-[14px] text-ink-2">No targets yet. Opening <a class="cb-link" href="{% url 'explorer:job_new' %}">Synthetic data</a> also creates the free echo target.</div>
+      <div class="cb-card rounded-tile px-5 py-[18px] text-[14px] text-ink-2">No targets yet.{% if perms.jobs.add_syntheticjob %} Opening <a class="cb-link" href="{% url 'explorer:job_new' %}">Synthetic data</a> also creates the free echo target.{% endif %}</div>
       {% endfor %}
     </aside>
   </div>

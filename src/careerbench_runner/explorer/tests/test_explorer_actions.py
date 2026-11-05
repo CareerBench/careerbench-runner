@@ -33,7 +33,7 @@ class StaffClientMixin:
     def setUp(self) -> None:
         super().setUp()
         User = get_user_model()
-        self.staff = User.objects.create_user(email=f"{uuid.uuid4().hex[:8]}@example.com", password="pw", is_staff=True)
+        self.staff = User.objects.create_superuser(email=f"{uuid.uuid4().hex[:8]}@example.com", password="pw")
         self.client = Client()
         self.client.force_login(self.staff)
 

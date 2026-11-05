@@ -6,7 +6,7 @@
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
     {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="All runs" lede="Each run grades one dataset's conversations with a panel of evals. Open one to explore the persona × goal grid and the eval breakdown." %}
-    <a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>
+    {% if perms.jobs.add_evalrun %}<a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>{% endif %}
   </div>
 
   {% if active_jobs %}
@@ -104,8 +104,8 @@
   </div>
   {% else %}
   <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
-    No evaluation runs yet. <a class="cb-link" href="{% url 'explorer:evaluation_new' %}">Evaluate a dataset</a>,
-    or submit through <span class="cb-mono">POST /api/evaluate-job</span>.
+    No evaluation runs yet. {% if perms.jobs.add_evalrun %}<a class="cb-link" href="{% url 'explorer:evaluation_new' %}">Evaluate a dataset</a>,
+    or {% endif %}submit through <span class="cb-mono">POST /api/evaluate-job</span>.
     Datasets, including in-progress ones, live under
     <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>.
   </div>

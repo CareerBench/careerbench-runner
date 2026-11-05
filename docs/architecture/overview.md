@@ -116,7 +116,7 @@ lists the settings expose. [Code structure](code-structure.md) names them.
 | Surface | Path | Auth |
 |---|---|---|
 | REST API and Swagger | `/api/`, `/api/docs` | `Authorization: Api-Key <key>` |
-| Eval Explorer | `/` | staff login |
+| Eval Explorer | `/` | staff login; launching also needs a model permission ([Who can launch](../features/explorer.md#who-can-launch)) |
 | This documentation | `/docs/` | staff login, or `DOCS_PUBLIC` |
 | Admin | `/admin/` | staff login |
 | Health | `/healthz` | none; answered before host validation so load-balancer checks pass |

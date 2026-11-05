@@ -14,14 +14,18 @@
       <span class="cb-badge bg-ink text-white">Runner</span>
     </a>
     <nav aria-label="Primary" class="flex flex-1 flex-col gap-6">
+      {% if perms.targets.add_target or perms.jobs.add_syntheticjob or perms.jobs.add_evalrun %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-run">
         <span id="nav-run" class="cb-nav-group-label">Run a benchmark</span>
-        <a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">1</span>Targets</a>
-        <a href="{% url 'explorer:job_new' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">2</span>Synthetic data</a>
-        <a href="{% url 'explorer:evaluation_new' %}" class="cb-nav-link" {% if nav_section == "evaluations" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">3</span>Evaluations</a>
+        {% if perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">1</span>Targets</a>{% endif %}
+        {% if perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:job_new' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">2</span>Synthetic data</a>{% endif %}
+        {% if perms.jobs.add_evalrun %}<a href="{% url 'explorer:evaluation_new' %}" class="cb-nav-link" {% if nav_section == "evaluations" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">3</span>Evaluations</a>{% endif %}
       </div>
+      {% endif %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-results">
         <span id="nav-results" class="cb-nav-group-label">Explore results</span>
+        {% if not perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}>Datasets</a>{% endif %}
+        {% if not perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}>Targets</a>{% endif %}
         <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
       </div>
       <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">

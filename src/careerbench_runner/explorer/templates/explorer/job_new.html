@@ -38,7 +38,7 @@
         <span class="cb-help">No ready targets yet.</span>
         {% endfor %}
         {% for error in form.target.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
-        <a href="{% url 'explorer:targets_list' %}" class="cb-link inline-flex min-h-8 items-center self-start text-[14px]">+ Create a new target</a>
+        {% if perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-link inline-flex min-h-8 items-center self-start text-[14px]">+ Create a new target</a>{% endif %}
       </fieldset>
 
       <fieldset class="cb-section">
