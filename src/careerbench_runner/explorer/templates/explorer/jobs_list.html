@@ -6,7 +6,7 @@
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
     {% include "explorer/_page_intro.html" with eyebrow="Synthetic data" title="All datasets" lede="Every dataset is one batch of synthetic conversations. Datasets appear here the moment they are submitted, so a running batch can be browsed while it generates." %}
-    <a href="{% url 'explorer:job_new' %}" class="cb-btn-primary">+ Generate a dataset</a>
+    {% if perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:job_new' %}" class="cb-btn-primary">+ Generate a dataset</a>{% endif %}
   </div>
 
   {% if jobs %}
@@ -60,8 +60,8 @@
   </div>
   {% else %}
   <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
-    No datasets yet. <a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a>,
-    or submit through <span class="cb-mono">POST /api/generate-synthetic-data</span>.
+    No datasets yet. {% if perms.jobs.add_syntheticjob %}<a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a>,
+    or {% endif %}submit through <span class="cb-mono">POST /api/generate-synthetic-data</span>.
   </div>
   {% endif %}
 </main>

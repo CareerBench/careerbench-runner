@@ -4,7 +4,7 @@ The CareerBench Runner web UI, staff-gated: create targets, generate synthetic
 datasets, evaluate them, browse the bench content (evals, personas and goals), and read
 what the runs produce: datasets (in-progress ones included), eval runs, their
 persona × goal grids, per-eval pass rates, and individual synthetic conversations. It
-is served at the site root (`/` redirects to Synthetic data) and reads directly from the
+is served at the site root (`/` redirects to Synthetic data, or to All datasets for staff who can't launch) and reads directly from the
 `SyntheticJob` / `EvalRun` / `Transcript` / `EvalResult` and content schema; there are
 no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls it a job.
 
@@ -13,10 +13,12 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   built-in admin with no password (`core/local_login.py`; only with `DEBUG` on, the ports on
   a loopback `CAREERBENCH_BIND_HOST`, and the page opened at `localhost` or a loopback IP;
   `LOCAL_NO_LOGIN=0` turns it off). Otherwise a fresh install sends you to `/setup/` to
-  create the first admin account; after that, sign in at `/admin/login/`. The pages that change things use the staff login
-  and Django's CSRF protection; they need no API key. Settings needs an admin (superuser).
+  create the first admin account; after that, sign in at `/admin/login/`. Any staff login can browse. The pages that
+  spend provider money also need a Django model permission, and use Django's CSRF protection instead of an API key
+  (see [Who can launch](#who-can-launch)). Settings needs an admin (superuser).
 - **Header:** Evals, Personas and Goals browse the bench; Targets, Synthetic data and
-  Evaluations run it; Settings is shown to admins. Methodology, Leaderboard and About are
+  Evaluations run it (shown only to staff who may launch; others get a Datasets link
+  under Explore results); Settings is shown to admins. Methodology, Leaderboard and About are
   locked placeholders for pages of the public site.
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py` and `bench_views.py`, the
   view-model logic in `queries.py`, `bench_queries.py` and `evaluate_queries.py`, the
@@ -25,6 +27,24 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   lives in the Tailwind theme in `_head.html` and the `cb-*` component classes in
   `static/explorer/explorer.css`; the design exports it follows are kept in
   `docs/design/` as references (open them in a browser).
+
+## Who can launch
+
+Launching costs money, so a staff login alone is not enough. A staff user who lacks the
+permission gets a 403 on the page and on its POST, and the matching buttons and links are
+hidden. Superusers hold every permission, so admins launch without further setup.
+
+| To do this | Grant this permission |
+|---|---|
+| Generate or resume a dataset (`/jobs/new/`, `/jobs/<id>/resume/`) | `jobs.add_syntheticjob` |
+| Evaluate a dataset (`/evaluations/new/`) | `jobs.add_evalrun` |
+| Create a target or send a test message (`/targets/`) | `targets.add_target` |
+
+Product people get a staff account without superuser rights and can browse everything
+else. Create it under **Users** in `/admin/` (tick *Staff status*) and grant the permissions
+above to anyone who should launch, directly or through a group. The API and the shared
+provider keys are separate: an API key can still submit jobs, and every launcher spends the
+same provider keys.
 
 ## Starting work
 

@@ -200,7 +200,7 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
             )
 
     def test_new_evaluation_form_highlights_evaluations_not_runs(self) -> None:
-        self.client.force_login(self.staff)
+        self.client.force_login(get_user_model().objects.create_superuser("launcher@example.com", password="pw"))
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, 'href="/evaluations/new/" class="cb-nav-link" aria-current="page"')
         self.assertContains(response, 'href="/runs/" class="cb-nav-link"')

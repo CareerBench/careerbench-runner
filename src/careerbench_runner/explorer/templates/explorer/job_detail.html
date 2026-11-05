@@ -28,9 +28,11 @@
     <div class="min-w-[260px] flex-1 sm:max-w-[380px]">
       {% include "explorer/_job_progress.html" with summary=detail.summary %}
       <div class="mt-3 flex flex-wrap justify-end gap-2">
+        {% if perms.jobs.add_syntheticjob %}
         {% if detail.summary.transcripts_failed or detail.summary.transcripts_pending or detail.summary.transcripts_in_progress %}
         <a href="{% url 'explorer:job_resume' detail.summary.uuid %}"
            class="cb-btn-secondary cb-btn-sm">Resume failed conversations</a>
+        {% endif %}
         {% endif %}
         <a href="{% url 'explorer:job_export' detail.summary.uuid %}"
            class="cb-btn-secondary cb-btn-sm"
