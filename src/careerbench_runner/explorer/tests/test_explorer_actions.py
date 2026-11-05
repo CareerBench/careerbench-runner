@@ -438,14 +438,18 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 finished conversations × 2 evals = 4 pairs.")
-        self.assertContains(response, "1 of those evals first ask claude-sonnet-4-6 (Anthropic) whether they apply, up to 2 calls.")
-        self.assertContains(response, "2 evals by the deployment&#x27;s JUDGE_PANEL: claude-opus-4-6 (Anthropic)")
+        self.assertContains(
+            response,
+            "1 of the 2 evals first asks claude-sonnet-4-6 (Anthropic) whether it applies to each conversation, up to 2 calls.",
+        )
+        self.assertContains(response, "2 evals use the default judges: claude-opus-4-6 (Anthropic)")
+        self.assertContains(response, "Estimated cost")
         self.assertFalse(EvalRun.objects.exists())
 
     def test_an_evals_own_judge_config_is_named_in_the_review(self) -> None:
         self.make_eval("voted", labels={}, judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3})
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
-        self.assertContains(response, "1 eval by their own judges: Majority vote of 3 · claude-opus-4-6")
+        self.assertContains(response, "1 eval uses its own judges: Majority vote of 3 · claude-opus-4-6")
         self.assertContains(response, "up to 10 calls")
 
     def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
@@ -573,7 +577,7 @@ class ResumeAndExportTests(StaffClientMixin, TestCase):
             auto_evaluate=True, eval_spec={"eval_ids": [str(chosen.content_id)]}
         )
         response = self.client.get(f"/jobs/{self.job.uuid}/resume/")
-        self.assertContains(response, "scored against the 1 selected eval, 2 × 1 = 2 pairs.")
+        self.assertContains(response, "scored against the 1 selected eval (2 × 1 = 2 pairs).")
 
     def test_confirming_resets_and_redispatches_the_failed_conversation(self) -> None:
         with patch(DISPATCH) as dispatch:

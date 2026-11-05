@@ -18,14 +18,15 @@ from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
     describe_slots,
-    number_votes,
-    slots_from_judge_config,
+    eval_judge_slots,
 )
+from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text
 from careerbench_runner.explorer.queries import (
     CostLine,
     CostReview,
     _StatusBadgeMixin,
     account_name,
+    applicability_cost_text,
     list_job_summaries,
 )
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode
@@ -71,13 +72,6 @@ def list_dataset_tiles() -> list[DatasetTile]:
     return tiles
 
 
-def eval_judge_slots(eval_definition: EvalDefinition, judge_source: str, panel: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """The judge calls one conversation × eval pair makes, matching what ``EvalRunSubmissionService`` stores."""
-    if judge_source == JUDGE_SOURCE_CONFIGURED and eval_definition.judge_config:
-        return slots_from_judge_config(eval_definition.judge_config)
-    return number_votes(panel)
-
-
 def judge_slot_counts(evals: list[EvalDefinition], panel: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
     """Per eval uuid, the judge calls per pair under configured judges (an override always makes one)."""
     counts = {}
@@ -110,15 +104,20 @@ def judges_cost_line(
 
     parts = []
     for description, eval_count in configured_groups.items():
-        parts.append(f"{eval_count} eval{'s' if eval_count != 1 else ''} by their own judges: {description}")
+        if eval_count == 1:
+            parts.append(f"1 eval uses its own judges: {description}")
+        else:
+            parts.append(f"{eval_count} evals use their own judges: {description}")
     if panel_eval_count:
         if judge_source == JUDGE_SOURCE_OVERRIDE:
-            source = "the override"
+            source = "the judges you picked"
         else:
-            source = "the deployment's JUDGE_PANEL"
-        noun = "eval" if panel_eval_count == 1 else "evals"
-        parts.append(f"{panel_eval_count} {noun} by {source}: {panel_text(panel)}")
-    text = "; ".join(parts) + f". Every pair that applies is judged, up to {judge_calls} calls."
+            source = "the default judges"
+        if panel_eval_count == 1:
+            parts.append(f"1 eval uses {source}: {panel_text(panel)}")
+        else:
+            parts.append(f"{panel_eval_count} evals use {source}: {panel_text(panel)}")
+    text = "; ".join(parts) + f". Each judge scores every conversation an eval applies to, up to {judge_calls} calls."
     return CostLine("Judges", text)
 
 
@@ -148,21 +147,20 @@ def build_eval_run_cost_review(
         )
     ]
     if gated_count:
-        app_provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
-        lines.append(
-            CostLine(
-                "Applicability",
-                f"{gated_count} of those evals first ask {settings.APPLICABILITY_LLM} ({app_provider}) whether they "
-                f"apply, up to {conversations * gated_count} calls. A pair that doesn't apply is never judged.",
-            )
-        )
+        lines.append(CostLine("Applicability", applicability_cost_text(conversations, gated_count, eval_count)))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
-    if settings.JUDGE_MODE == JudgeMode.BATCH:
-        mode_text = "Batch: the providers' Batch APIs, half price, usually done within an hour and at most a day."
+    batch = settings.JUDGE_MODE == JudgeMode.BATCH
+    if batch:
+        mode_text = (
+            "Batch: calls go through the providers' Batch APIs at half price. "
+            "Results usually arrive within an hour, and at most a day."
+        )
     else:
-        mode_text = "Sync: one call per pair as soon as it is dispatched, at full price."
+        mode_text = "Sync: calls run right away, at full price."
     lines.append(CostLine("Judge mode", mode_text))
-    lines.append(CostLine("Where to check", "The Explorer doesn't price judge calls. Your providers' consoles show the spend."))
+    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch)
+    estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles show what you're actually billed."
+    lines.insert(0, CostLine("Estimated cost", estimate_text))
 
     warnings = []
     if judge_source == JUDGE_SOURCE_OVERRIDE:

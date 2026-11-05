@@ -94,6 +94,13 @@ def slots_for(run: Any, eval_definition: EvalDefinition) -> list[dict[str, Any]]
     return number_votes(run.judges or [])
 
 
+def eval_judge_slots(eval_definition: EvalDefinition, judge_source: str, panel: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The judge calls one conversation × eval pair makes, matching what ``EvalRunSubmissionService`` stores."""
+    if judge_source == JUDGE_SOURCE_CONFIGURED and eval_definition.judge_config:
+        return slots_from_judge_config(eval_definition.judge_config)
+    return number_votes(panel)
+
+
 def describe_slots(slots: list[dict[str, Any]], config: dict[str, Any] | None = None) -> str:
     """"Majority vote of 3 · claude-opus-4-6 (high)" and the like, for the UI."""
     if not slots:

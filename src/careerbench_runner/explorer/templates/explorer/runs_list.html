@@ -5,7 +5,7 @@
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Evaluations" title="All runs" lede="Each run grades one dataset's conversations with a panel of evals. Open one to explore the persona × goal grid and the eval breakdown." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="All runs" lede="Each run grades one dataset's conversations with a panel of evals. Open one to explore the persona × goal grid and the eval breakdown." %}
     <a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>
   </div>
 

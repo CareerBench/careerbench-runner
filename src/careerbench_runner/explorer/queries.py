@@ -17,14 +17,24 @@ from django.core.cache import cache
 from django.db.models import Count, Max
 from django.utils import timezone
 
-from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, TranscriptStatus
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.llm.config import (
     persona_llm_or_default,
     persona_snapshot_from_override,
     persona_snapshot_from_settings,
 )
 from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
 from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_judges_label
+from careerbench_runner.explorer.cost_estimate import (
+    EvalRunEstimate,
+    estimate_eval_run,
+    estimate_persona,
+    format_usd,
+    judging_amount_text,
+    judging_caveats,
+    unpriced_text,
+)
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
@@ -2410,6 +2420,26 @@ def persona_cost_text(persona_llm: dict) -> str:
     )
 
 
+def applicability_cost_text(conversations: int, gated_count: int, eval_count: int) -> str:
+    """The applicability check's model and call count, for evals that have one."""
+    provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
+    model = f"{settings.APPLICABILITY_LLM} ({provider})"
+    if gated_count == 1 and eval_count == 1:
+        subject = "The eval first asks"
+    elif gated_count == eval_count:
+        subject = f"All {eval_count} evals first ask"
+    elif gated_count == 1:
+        subject = f"1 of the {eval_count} evals first asks"
+    else:
+        subject = f"{gated_count} of the {eval_count} evals first ask"
+    applies = "it applies" if gated_count == 1 else "they apply"
+    calls = conversations * gated_count
+    return (
+        f"{subject} {model} whether {applies} to each conversation, up to {calls} calls. "
+        "A conversation isn't judged on an eval that doesn't apply to it."
+    )
+
+
 def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int, chosen: bool) -> str:
     """Spells out the multiplication, because pairs = conversations × every published eval
     and a small job can still make hundreds of judge calls."""
@@ -2418,7 +2448,6 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
         judge_models.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
     pairs = conversations * eval_count
     judge_calls = pairs * len(settings.JUDGE_PANEL)
-    applicability_calls = conversations * gated_eval_count
 
     if conversations == 1:
         scored = "the conversation is"
@@ -2428,25 +2457,48 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
         evals = f"the {eval_count} selected eval{'s' if eval_count != 1 else ''}"
     else:
         evals = f"all {eval_count} published eval{'s' if eval_count != 1 else ''}"
-    text = (
-        f"Auto-evaluate is on: {scored} scored against {evals}, "
-        f"{conversations} × {eval_count} = {pairs} pairs. "
-    )
-    if gated_eval_count == 1:
-        text += (
-            f"1 of those evals first asks {settings.APPLICABILITY_LLM} whether it applies "
-            f"(up to {applicability_calls} calls). "
+    sentences = [
+        f"Auto-evaluate is on: {scored} scored against {evals} ({conversations} × {eval_count} = {pairs} pairs)."
+    ]
+    if gated_eval_count:
+        sentences.append(applicability_cost_text(conversations, gated_eval_count, eval_count))
+    judges = ", ".join(judge_models)
+    verb = "judges" if len(judge_models) == 1 else "judge"
+    sentences.append(f"{judges} {verb} every conversation an eval applies to, up to {judge_calls} calls.")
+    return " ".join(sentences)
+
+
+def job_estimate_text(
+    target: Target, conversations: int, persona_llm: dict, judge_estimate: EvalRunEstimate | None
+) -> str:
+    """The learner side, plus the auto-evaluate run when there is one; the advisor's cost depends on the target."""
+    persona_model = persona_llm.get("model_identifier", "")
+    persona_usd = estimate_persona(conversations, persona_model)
+    judging_priced = judge_estimate is not None and judge_estimate.is_priced
+
+    sentences = []
+    if persona_usd is None:
+        sentences.append(f"{unpriced_text([persona_model])}, so the learner (persona) isn't counted.")
+        if judging_priced:
+            sentences.append(f"About {judging_amount_text(judge_estimate)} for auto-evaluate.")
+    elif judging_priced:
+        sentences.append(
+            f"About {format_usd(persona_usd)} for the learner (persona), "
+            f"plus about {judging_amount_text(judge_estimate)} for auto-evaluate."
         )
-    elif gated_eval_count:
-        text += (
-            f"{gated_eval_count} of those evals first ask {settings.APPLICABILITY_LLM} whether they apply "
-            f"(up to {applicability_calls} calls). "
-        )
-    text += (
-        f"Every pair that applies is judged by {', '.join(judge_models)} (up to {judge_calls} calls). "
-        "Each call is billed."
-    )
-    return text
+    else:
+        sentences.append(f"About {format_usd(persona_usd)} for the learner (persona).")
+
+    if judge_estimate is None:
+        sentences.append("This is a rough estimate based on typical conversation lengths.")
+    else:
+        sentences.append("This is a rough estimate based on typical conversation and prompt lengths.")
+        sentences.extend(judging_caveats(judge_estimate))
+    if (persona_llm.get("effort") or "none") != "none":
+        sentences.append("A learner that uses thinking will cost more.")
+    if target.interface != "echo":
+        sentences.append("Advisor replies aren't counted, because their cost depends on the target.")
+    return " ".join(sentences)
 
 
 def build_job_cost_review(
@@ -2468,6 +2520,7 @@ def build_job_cost_review(
         CostLine("Advisor", advisor_cost_text(target)),
         CostLine("Persona", persona_cost_text(persona_llm)),
     ]
+    judge_estimate = None
     if judged_conversations is not None:
         judged_evals = EvalDefinition.objects.filter(status="published")
         if eval_ids:
@@ -2477,22 +2530,31 @@ def build_job_cost_review(
         if eval_count:
             judges_text = judges_cost_text(judged_conversations, eval_count, gated_eval_count, chosen=bool(eval_ids))
             lines.append(CostLine("Judges", judges_text))
+            batch = settings.JUDGE_MODE == JudgeMode.BATCH
+            judge_estimate = estimate_eval_run(
+                judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+            )
         else:
             lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
     if max_messages is None:
         max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
+    if conversations == 1:
+        count_text = "1 conversation, up to"
+    else:
+        count_text = f"{conversations} conversations, each up to"
     lines.append(
         CostLine(
             "Size",
-            f"{conversations} conversation{'s' if conversations != 1 else ''}, each up to "
-            f"{max_messages} messages across both sides ({max_messages // 2} learner turns). Retries after empty replies, "
-            "rate limits or server errors are billed too.",
+            f"{count_text} {max_messages} messages across both sides ({max_messages // 2} learner turns). "
+            "Retries after empty replies, rate limits or server errors are billed too.",
         )
     )
+    estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate)
+    lines.insert(0, CostLine("Estimated cost", estimate_text))
     lines.append(
         CostLine(
             "Where to check",
-            "The job's cost in the Explorer covers the advisor only. Your providers' consoles show the full spend.",
+            "The Explorer records only the advisor's cost for a job. Your providers' consoles show the full spend.",
         )
     )
     return CostReview(conversations=conversations, target_name=target.name, lines=lines)

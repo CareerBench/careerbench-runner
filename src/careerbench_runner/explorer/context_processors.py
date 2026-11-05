@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from django.http import HttpRequest
 
-# A run's grid and evals tabs belong to Evaluations, not to the Evals explorer.
+# A run's grid and evals tabs belong to Runs, not to the Evals explorer; only the
+# new-evaluation form stays under Evaluations.
 NAV_SECTIONS = {
     "bench_evals": "evals",
     "bench_eval": "evals",
@@ -19,13 +20,13 @@ NAV_SECTIONS = {
     "job_conversation": "synthetic",
     "job_resume": "synthetic",
     "evaluation_new": "evaluations",
-    "runs_list": "evaluations",
-    "run_detail": "evaluations",
-    "grid": "evaluations",
-    "evals": "evaluations",
-    "conversation": "evaluations",
-    "compare": "evaluations",
-    "compare_conversation": "evaluations",
+    "runs_list": "runs",
+    "run_detail": "runs",
+    "grid": "runs",
+    "evals": "runs",
+    "conversation": "runs",
+    "compare": "runs",
+    "compare_conversation": "runs",
     "settings": "settings",
 }
 

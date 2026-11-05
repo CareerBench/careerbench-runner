@@ -9,6 +9,21 @@ from careerbench_runner.llm.pricing import MODEL_PRICING
 logger = logging.getLogger(__name__)
 
 
+def pricing_for(model_identifier: str) -> dict[str, float | str] | None:
+    """The table row for a model; a dated identifier (``claude-haiku-4-5-20251001``) prices as its longest family key.
+
+    None when the model has no price on file.
+    """
+    exact = MODEL_PRICING.get(model_identifier)
+    if exact:
+        return exact
+    families = [key for key in MODEL_PRICING if model_identifier.startswith(key + "-")]
+    if not families:
+        return None
+    longest_family = max(families, key=len)
+    return MODEL_PRICING[longest_family]
+
+
 class CostCalculator:
     """Computes USD cost from token usage and model identifier."""
 
@@ -37,7 +52,7 @@ class CostCalculator:
             logger.warning("No model_identifier for cost calculation")
             return 0.0
 
-        pricing = MODEL_PRICING.get(model_identifier) or self._family_pricing(model_identifier)
+        pricing = pricing_for(model_identifier)
         if not pricing:
             logger.warning("No pricing for model %s", model_identifier)
             return 0.0
@@ -53,9 +68,3 @@ class CostCalculator:
         return float(
             Decimal(str(prompt_cost + cached_cost + completion_cost + reasoning_cost))
         )
-
-    @staticmethod
-    def _family_pricing(model_identifier: str) -> dict[str, float | str] | None:
-        """A dated identifier (``claude-haiku-4-5-20251001``) prices as its longest family key."""
-        families = [key for key in MODEL_PRICING if model_identifier.startswith(key + "-")]
-        return MODEL_PRICING[max(families, key=len)] if families else None

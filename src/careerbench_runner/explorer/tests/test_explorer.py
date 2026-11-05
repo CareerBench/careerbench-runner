@@ -189,6 +189,23 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, 'title="Target interface"')
         self.assertContains(response, self.job.target.interface)
 
+    def test_runs_pages_highlight_the_runs_nav_link(self) -> None:
+        self.client.force_login(self.staff)
+        current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Runs</a>'
+        for path in ["/runs/", f"/runs/{self.run.uuid}/evals/", f"/runs/{self.run.uuid}/grid/"]:
+            response = self.client.get(path)
+            self.assertContains(response, current_runs_link, msg_prefix=path)
+            self.assertNotContains(
+                response, 'href="/evaluations/new/" class="cb-nav-link" aria-current="page"', msg_prefix=path
+            )
+
+    def test_new_evaluation_form_highlights_evaluations_not_runs(self) -> None:
+        self.client.force_login(self.staff)
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, 'href="/evaluations/new/" class="cb-nav-link" aria-current="page"')
+        self.assertContains(response, 'href="/runs/" class="cb-nav-link"')
+        self.assertNotContains(response, '<a href="/runs/" class="cb-nav-link" aria-current="page">')
+
     def test_evals_full_page_and_htmx_partials(self) -> None:
         self._seed_engineering()
         self.client.force_login(self.staff)

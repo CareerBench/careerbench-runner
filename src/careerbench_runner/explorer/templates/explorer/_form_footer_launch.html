@@ -1,0 +1,11 @@
+{% comment %}
+A second copy of the summary card's button at the bottom of a long form, so it is reachable without scrolling back up.
+The data-summary values and data-summary-launch are kept in step with the summary card by the page script.
+{% endcomment %}
+<div class="flex flex-wrap items-center justify-between gap-4 border-t border-divider pt-6">
+  <div class="flex min-w-0 flex-[1_1_280px] flex-col gap-0.5">
+    <span class="text-[15px] text-ink-2"><strong class="font-semibold text-ink" data-summary="total">{{ summary.total }}</strong> <span data-summary="caption">{{ summary.caption }}</span></span>
+    <span class="cb-help" data-summary="note">{{ summary.note }}</span>
+  </div>
+  <button type="submit" name="action" value="review" class="cb-btn-primary" data-summary-launch>{{ button_label }}</button>
+</div>

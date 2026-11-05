@@ -20,6 +20,10 @@
         <a href="{% url 'explorer:job_new' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">2</span>Synthetic data</a>
         <a href="{% url 'explorer:evaluation_new' %}" class="cb-nav-link" {% if nav_section == "evaluations" %}aria-current="page"{% endif %}><span class="cb-nav-step" aria-hidden="true">3</span>Evaluations</a>
       </div>
+      <div class="cb-nav-group" role="group" aria-labelledby="nav-results">
+        <span id="nav-results" class="cb-nav-group-label">Explore results</span>
+        <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
+      </div>
       <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
         <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
         <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Evals</a>

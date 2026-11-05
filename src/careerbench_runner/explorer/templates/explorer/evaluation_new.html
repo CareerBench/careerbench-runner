@@ -101,6 +101,8 @@
         <span class="cb-help">Left empty, it&rsquo;s named after the dataset and today&rsquo;s date.</span>
         {% for error in form.run_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
       </fieldset>
+
+      {% include "explorer/_form_footer_launch.html" with button_label="Review costs" %}
     </div>
 
     <aside aria-label="Summary" class="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
@@ -127,7 +129,7 @@
   (function () {
     var form = document.querySelector('[data-evaluate-form]');
     if (!form) return;
-    var launch = form.querySelector('[data-summary-launch]');
+    var launchButtons = form.querySelectorAll('[data-summary-launch]');
     var runName = form.querySelector('[data-run-name]');
     var drafts = form.querySelector('input[data-pool-drafts]');
 
@@ -156,7 +158,7 @@
       setSummary('calls', fmt(conversations * slots));
 
       var ready = conversations > 0 && evals.length > 0;
-      launch.disabled = !ready;
+      launchButtons.forEach(function (button) { button.disabled = !ready; });
       setSummary('note', ready
         ? 'Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower.'
         : 'Choose a finished dataset and at least one eval.');

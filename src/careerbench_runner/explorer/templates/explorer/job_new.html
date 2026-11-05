@@ -128,6 +128,8 @@
           {% for error in form.learner_model.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
         </div>
       </fieldset>
+
+      {% include "explorer/_form_footer_launch.html" with button_label="Review costs" %}
     </div>
 
     <aside aria-label="Summary" class="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
@@ -160,7 +162,7 @@
     var nameHint = form.querySelector('[data-name-hint]');
     var providerSelect = form.querySelector('[data-learner-provider]');
     var modelInput = form.querySelector('[data-learner-model]');
-    var launch = form.querySelector('[data-summary-launch]');
+    var launchButtons = form.querySelectorAll('[data-summary-launch]');
 
     function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
     function number(name) {
@@ -231,7 +233,7 @@
 
       var oversampled = sampled && number('{{ form.sample_size.html_name }}') > everyPair && everyPair > 0;
       var ready = slug !== '' && conversations > 0 && target !== null && !oversampled;
-      launch.disabled = !ready;
+      launchButtons.forEach(function (button) { button.disabled = !ready; });
       var note = 'Conversations save as they finish. You can evaluate the dataset once it completes.';
       if (oversampled) {
         note = 'Only ' + fmt(everyPair) + ' pairs match the current personas and goals. Lower Persona × goal pairs to sample, or run every pair.';
