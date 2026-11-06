@@ -30,7 +30,7 @@ import inspect
 from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from careerbench_runner.targets.protocol import TargetSession
+from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
 
 if TYPE_CHECKING:
     from django.contrib.admin.options import InlineModelAdmin
@@ -135,6 +135,22 @@ class TargetInterface:
     def describe_target_options(self, options: Mapping[str, Any] | None) -> str:
         """A short label for a job's options, for the Explorer (empty when there is nothing to say)."""
         return ""
+
+    # ── checking a configuration before it is saved ──────────────────────────
+
+    def send_test_message(self, options: Mapping[str, Any], text: str) -> AdvisorTurn:
+        """Send one learner message to the advisor that these creation ``options`` describe.
+
+        Optional. It runs before any target, job or transcript exists, so it can't reuse a
+        session. The Explorer shows its "Send a test message" button only for interfaces that
+        override this. Raise ``ValueError`` with a readable reason when the options are invalid
+        or the call fails. For a paid advisor this is one real, billed call.
+        """
+        raise NotImplementedError(f"{type(self).__name__} has no test message")
+
+    @property
+    def can_send_test_message(self) -> bool:
+        return type(self).send_test_message is not TargetInterface.send_test_message
 
     # ── introspection ────────────────────────────────────────────────────────
 

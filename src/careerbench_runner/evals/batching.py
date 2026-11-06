@@ -26,7 +26,8 @@ from django.db.models import F
 from django.utils import timezone
 from pydantic import ValidationError
 
-from careerbench_runner.evals.executor import judge_effort, run_applicability
+from careerbench_runner.evals.executor import row_effort, run_applicability
+from careerbench_runner.evals.judges import slots_for
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
 from careerbench_runner.evals.transcript import format_transcript, inject_transcript
 from careerbench_runner.jobs.enums import EvalResultStatus, JudgeBatchStage, JudgeBatchStatus
@@ -51,7 +52,7 @@ JUDGE_MAX_TOKENS = 2000
 
 
 def _judge_batch_request(run: EvalRun, row: EvalResult, prompt: str, model: str) -> BatchRequest:
-    effort = judge_effort(run, row.judge_provider)
+    effort = row_effort(row)
     return BatchRequest(
         custom_id=custom_id(JudgeBatchStage.JUDGE, row),
         prompt=prompt,
@@ -210,7 +211,6 @@ class JudgeBatchService:
         """
         from careerbench_runner.evals.services import EvalRunReconciler, materialize_judge_rows
 
-        judges = list(run.judges or [])
         last_pk = 0
         qs = (
             EvalResult.objects.filter(
@@ -242,6 +242,7 @@ class JudgeBatchService:
             last_pk = page[-1].pk
             for stub in page:
                 text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
+                judges = slots_for(run, stub.eval_definition)
                 for row in materialize_judge_rows(stub, judges, stub.applicability_reasoning):
                     client = self.client_for(row.judge_provider)
                     if client is None:
@@ -426,7 +427,7 @@ class JudgeBatchService:
             )
 
     def _applicability_failed(self, row: EvalResult, reason: str, usage: dict | None = None) -> None:
-        judges = list(row.eval_run.judges or [{}])
+        judges = slots_for(row.eval_run, row.eval_definition) or [{}]
         EvalResult.objects.filter(pk=row.pk).update(
             applicable=True, applicability_reasoning=reason,
             judge_provider=judges[0].get("provider", ""), judge_model=judges[0].get("model_identifier", ""),

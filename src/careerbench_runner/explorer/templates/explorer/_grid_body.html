@@ -3,7 +3,7 @@
   <thead>
     <tr>
       <th class="corner">
-        <span class="block px-2.5 py-2 font-mono text-[10px] leading-tight text-muted">personas &darr;<br>goals &rarr;</span>
+        <span class="block px-2.5 py-2 font-mono text-[10px] leading-tight text-subtle">personas &darr;<br>goals &rarr;</span>
       </th>
       {% for col in grid.cols %}
       <th class="colhead">
@@ -12,8 +12,8 @@
                 hx-get="{% url 'explorer:axis_prompt' grid.run.uuid 'goal' col.id %}"
                 hx-target="#modal-root" hx-swap="innerHTML"
                 title="{{ col.label }}{% if col.pass_pct is not None %} — {{ col.pass_pct }}% pass{% endif %}">
-          <span class="name block text-[11px] font-semibold text-aubergine">{{ col.label }}</span>
-          <span class="mt-1 block text-[10px] text-muted">{% if col.pass_pct is not None %}{{ col.pass_pct }}%{% else %}&mdash;{% endif %}</span>
+          <span class="name block text-[11px] font-semibold text-ink">{{ col.label }}</span>
+          <span class="mt-1 block text-[10px] text-subtle">{% if col.pass_pct is not None %}{{ col.pass_pct }}%{% else %}&mdash;{% endif %}</span>
         </button>
       </th>
       {% endfor %}
@@ -28,8 +28,8 @@
                 hx-get="{% url 'explorer:axis_prompt' grid.run.uuid 'persona' row.persona.id %}"
                 hx-target="#modal-root" hx-swap="innerHTML"
                 title="{{ row.persona.label }}">
-          <span class="block text-xs font-semibold text-aubergine">{{ row.persona.label }}</span>
-          <span class="block text-[10px] text-muted">{% if row.persona.pass_pct is not None %}{{ row.persona.pass_pct }}% pass{% else %}&mdash;{% endif %}</span>
+          <span class="block text-xs font-semibold text-ink">{{ row.persona.label }}</span>
+          <span class="block text-[10px] text-subtle">{% if row.persona.pass_pct is not None %}{{ row.persona.pass_pct }}% pass{% else %}&mdash;{% endif %}</span>
         </button>
       </th>
       {% for cell in row.cells %}
@@ -49,5 +49,5 @@
   </tbody>
 </table>
 {% else %}
-<div class="py-10 text-center text-sm text-muted">This run has no evaluated conversations yet.</div>
+<div class="py-10 text-center text-sm text-subtle">This run has no evaluated conversations yet.</div>
 {% endif %}

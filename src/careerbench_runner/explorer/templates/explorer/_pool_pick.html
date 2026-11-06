@@ -1,0 +1,21 @@
+<div data-mode-panel="pick"{% if pool.mode != "pick" %} hidden{% endif %}>
+  <div class="flex flex-col gap-2.5 rounded-tile bg-tint px-3 py-2.5">
+    <div class="flex flex-wrap items-center gap-3">
+      <input type="text" class="cb-field max-w-[320px] bg-white" data-pool-search placeholder="Search {{ pool.kind }}" aria-label="Search {{ pool.kind }}" autocomplete="off">
+      <button type="button" class="cb-link text-[13px]" data-pick-all>Select all shown</button>
+      <button type="button" class="cb-link text-[13px]" data-pick-none>Clear shown</button>
+    </div>
+    <div class="grid max-h-[320px] grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-3 gap-y-1 overflow-y-auto">
+      {% for item in pool.items %}
+      <div class="flex min-h-9 items-center gap-2 text-[14px]" data-pool-item data-search="{{ item.name }}"{% if item.is_draft %} data-draft{% endif %}>
+        <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
+          <input type="checkbox" name="{{ pool.kind }}" value="{{ item.value }}"{% if item.checked %} checked{% endif %}>
+          <span class="min-w-0 truncate">{{ item.name }}</span>
+          {% if item.is_draft %}<span class="cb-badge cb-badge-draft">Draft</span>{% endif %}
+        </label>
+        <a href="{{ item.href }}" target="_blank" rel="noopener" class="cb-link text-[13px]" title="Open {{ item.name }} in a new tab" aria-label="Open {{ item.name }} in a new tab">&#8599;</a>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+</div>

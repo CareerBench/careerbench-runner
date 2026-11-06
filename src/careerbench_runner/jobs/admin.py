@@ -105,6 +105,11 @@ class SyntheticJobAdmin(CompactAdminMixin, admin.ModelAdmin):
         "completed_at",
     )
 
+    def has_add_permission(self, request: HttpRequest) -> bool:
+        # A job added here would have no transcripts and nothing dispatched; start jobs from
+        # the Explorer's New job page or POST /api/generate-synthetic-data.
+        return False
+
     @admin.display(description="UUID", ordering="uuid")
     def short_id(self, obj: SyntheticJob) -> str:
         return short_uuid(obj.uuid)

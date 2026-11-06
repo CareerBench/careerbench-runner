@@ -7,6 +7,7 @@ sections:
     pages:
       - {slug: index, title: What CareerBench Runner is, file: index.md}
       - {slug: operations/running-locally, title: Running it locally, file: operations/running-locally.md}
+      - {slug: operations/first-job, title: Your first job, file: operations/first-job.md}
   - title: Concepts
     pages:
       - {slug: concepts/targets, title: Targets, file: concepts/targets.md}

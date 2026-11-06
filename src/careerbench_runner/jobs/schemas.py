@@ -38,7 +38,8 @@ class PersonaLLMSchema(Schema):
 class JobSubmissionSchema(Schema):
     """Submit a batch synthetic data generation job.
 
-    Expands to one transcript per ``persona_id × goal_id × multiplier``.
+    Expands to one transcript per ``persona_id × goal_id × multiplier``, or per sampled
+    pair × ``multiplier`` when ``sample_size`` is set.
     Persona ids may be service UUIDs or content-repo ``content_id`` values.
     Goal ids are content-repo action ids (must be loaded via ``just load-content``).
 
@@ -62,6 +63,30 @@ class JobSubmissionSchema(Schema):
         ),
     )
     multiplier: int = Field(1, ge=1, description="Repeat each persona×goal pair")
+    sample_size: int | None = Field(
+        None,
+        ge=1,
+        description=(
+            "Run a random sample of this many persona×goal pairs instead of every pair "
+            "(applied before multiplier). Omit = every pair."
+        ),
+    )
+    seed: int | None = Field(
+        None,
+        description=(
+            "Seed for sample_size, so the same seed and pools pick the same pairs. "
+            "Omit with sample_size set = a random seed, stored on the job's generation_spec."
+        ),
+    )
+    max_turns: int | None = Field(
+        None,
+        ge=1,
+        le=50,
+        description=(
+            "Learner turns before a conversation stops (each turn is a learner message and "
+            "the advisor's reply). Omit = MAX_MESSAGES_PER_TRANSCRIPT / 2."
+        ),
+    )
     target_id: uuid.UUID | None = Field(
         None,
         description=(
@@ -150,6 +175,10 @@ class JobAcceptedSchema(Schema):
     eval_spec: dict[str, Any] | None = Field(
         None,
         description="Eval knobs captured at job creation; null when the payload omitted them.",
+    )
+    generation_spec: dict[str, Any] | None = Field(
+        None,
+        description="sample_size, seed and pairs_available when the pairs were sampled, and max_turns; null when neither was set.",
     )
 
 
@@ -252,6 +281,10 @@ class JobRetrievalSchema(Schema):
     eval_spec: dict[str, Any] | None = Field(
         None,
         description="Eval knobs captured at job creation; null when the payload omitted them.",
+    )
+    generation_spec: dict[str, Any] | None = Field(
+        None,
+        description="sample_size, seed and pairs_available when the pairs were sampled, and max_turns; null when neither was set.",
     )
     totals: JobTotalsSchema
     metrics: JobMetricsSchema | None = None

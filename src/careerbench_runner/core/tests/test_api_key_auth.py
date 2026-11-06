@@ -51,3 +51,11 @@ class ApiKeyAuthTests(TestCase):
         self.assertIn("read-only API key 'cli'", out.getvalue())
         self.assertTrue(ReadOnlyAPIKey.objects.filter(name="cli").exists())
         self.assertFalse(APIKey.objects.filter(name="cli").exists())
+
+    def test_command_prints_an_export_line_that_authenticates(self) -> None:
+        out = StringIO()
+        call_command("create_api_key", "shell", stdout=out)
+        export_lines = [line for line in out.getvalue().splitlines() if line.startswith("export RUNNER_API_KEY=")]
+        self.assertEqual(len(export_lines), 1)
+        key = export_lines[0].removeprefix("export RUNNER_API_KEY=").strip("'")
+        self.assertEqual(_client(key).get("/api/synthetic-jobs").status_code, 200)

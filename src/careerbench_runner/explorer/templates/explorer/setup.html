@@ -1,0 +1,19 @@
+{% extends "explorer/auth_base.html" %}
+
+{% block title %}Create your admin account &middot; {{ project_name }}{% endblock %}
+
+{% block eyebrow %}<span class="text-[14px] font-semibold text-accent">Getting started</span>{% endblock %}
+{% block heading %}Create your admin account{% endblock %}
+{% block lede %}This runner has no admin yet. The account you create here signs in to the runner, the docs and /admin/. This page disappears once the account exists.{% endblock %}
+
+{% block card %}
+<form method="post" class="cb-form flex flex-col gap-5" novalidate>
+  {% csrf_token %}
+  {% include "explorer/_form_errors.html" %}
+  {% include "explorer/_form_field.html" with field=form.email %}
+  {% include "explorer/_form_field.html" with field=form.password %}
+  {% include "explorer/_form_field.html" with field=form.password_again %}
+  <button type="submit" class="cb-btn-primary cb-btn-block">Create account</button>
+  <span class="cb-help">Next: provider keys, the bench content and API keys, on the Settings page.</span>
+</form>
+{% endblock %}

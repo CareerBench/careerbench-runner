@@ -1,0 +1,28 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}Resume {{ job.name }} &middot; {{ project_name }}{% endblock %}
+
+{% block body %}
+<div class="mx-auto max-w-[900px] px-10 pb-[72px] pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{% url 'explorer:job_detail' job.uuid %}">{{ job.name|default:job.uuid }}</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">Resume</span>
+  </div>
+  <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">Resume {{ job.name|default:"this job" }}</h1>
+  <p class="mt-2 text-[14.5px] leading-normal text-ink-2">
+    Completed conversations are kept. {{ review.conversations }} conversation{{ review.conversations|pluralize:" will,s will" }}
+    run again from scratch in a new session and {{ review.conversations|pluralize:"is,are" }} billed again.
+  </p>
+
+  <div class="mt-6">{% include "explorer/_cost_review.html" %}</div>
+
+  <form method="post" class="mt-6 flex flex-wrap items-center gap-3">
+    {% csrf_token %}
+    <button type="submit" class="cb-btn-primary cb-btn-sm">Resume (incurs costs)</button>
+    <a href="{% url 'explorer:job_detail' job.uuid %}" class="text-[13px] text-subtle hover:opacity-80">Cancel</a>
+  </form>
+</div>
+{% endblock %}

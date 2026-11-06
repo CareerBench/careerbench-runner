@@ -9,13 +9,14 @@ x-dev-mounts: &dev-mounts
   - ../eval-persona-goal-content:/eval-persona-goal-content:ro
 
 services:
+  # Loopback only by default: the database password is the well-known default and Redis has none.
   db:
     ports:
-      - "${CAREERBENCH_DB_PORT:-5433}:5432"
+      - "${CAREERBENCH_BIND_HOST:-127.0.0.1}:${CAREERBENCH_DB_PORT:-5433}:5432"
 
   redis:
     ports:
-      - "${CAREERBENCH_REDIS_PORT:-6381}:6379"
+      - "${CAREERBENCH_BIND_HOST:-127.0.0.1}:${CAREERBENCH_REDIS_PORT:-6381}:6379"
 
   api:
     user: root  # the bind-mounted checkout belongs to you; makemigrations must be able to write it

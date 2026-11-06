@@ -34,6 +34,8 @@ SECRET_KEY = CAREERBENCH.django.secret_key
 DEBUG = CAREERBENCH.django.debug
 ALLOWED_HOSTS = CAREERBENCH.django.allowed_hosts
 CSRF_TRUSTED_ORIGINS = CAREERBENCH.django.csrf_trusted_origins
+LOCAL_NO_LOGIN = CAREERBENCH.django.local_no_login
+BIND_HOST = CAREERBENCH.django.bind_host
 ENVIRONMENT_NAME = CAREERBENCH.django.environment
 PROJECT_NAME = CAREERBENCH.django.project_name
 
@@ -58,6 +60,8 @@ INSTALLED_APPS = [
     "careerbench_runner.targets.interfaces.echo",
     # A plain LLM advisor through OpenRouter (needs OPENROUTER_API_KEY to create targets).
     "careerbench_runner.targets.interfaces.openrouter",
+    # A plain Claude advisor on the Anthropic API (needs ANTHROPIC_API_KEY to create targets).
+    "careerbench_runner.targets.interfaces.anthropic",
 ]
 
 MIDDLEWARE = [
@@ -68,8 +72,10 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "careerbench_runner.core.local_login.LocalNoLoginMiddleware",  # off unless DEBUG and loopback-only
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "careerbench_runner.core.provider_keys.ProviderKeysMiddleware",  # keys saved on the Settings page
 ]
 
 ROOT_URLCONF = "careerbench_runner.urls"
@@ -87,6 +93,7 @@ TEMPLATES = [
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
                 "careerbench_runner.core.context_processors.project",
+                "careerbench_runner.explorer.context_processors.navigation",
             ],
         },
     },
@@ -176,6 +183,7 @@ METRICS_NAMESPACE = CAREERBENCH.metrics.namespace
 METRICS_AWS_REGION = CAREERBENCH.metrics.region
 
 # Bench content
+CONTENT_PATH = CAREERBENCH.content.path
 GOAL_REFS_PATH = CAREERBENCH.content.goal_refs_path
 METRICS_INTERVAL_S = CAREERBENCH.metrics.interval_s
 if METRICS_CLOUDWATCH_ENABLED:
@@ -191,6 +199,7 @@ ANTHROPIC_API_KEY = CAREERBENCH.providers.anthropic_api_key
 ANTHROPIC_BASE_URL = CAREERBENCH.providers.anthropic_base_url
 ANTHROPIC_THINKING_TYPE = CAREERBENCH.providers.anthropic_thinking_type
 ANTHROPIC_THINKING_EFFORT = CAREERBENCH.providers.anthropic_thinking_effort
+ANTHROPIC_ADVISOR_MAX_RETRIES = CAREERBENCH.providers.anthropic_advisor_max_retries
 OPENROUTER_API_KEY = CAREERBENCH.providers.openrouter_api_key
 OPENROUTER_BASE_URL = CAREERBENCH.providers.openrouter_base_url
 OPENROUTER_MAX_RETRIES = CAREERBENCH.providers.openrouter_max_retries

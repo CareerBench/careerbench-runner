@@ -3,7 +3,7 @@
 {% block title %}{{ summary.name }} &middot; evals{% endblock %}
 
 {% block body %}
-<div class="flex h-[calc(100vh-57px)] flex-col">
+<div class="flex h-screen flex-col">
   {% include "explorer/_run_header.html" with summary=summary active_view="evals" %}
   <div id="run-body" class="flex min-h-0 flex-1 flex-col overflow-hidden">
     {% include "explorer/_evals_view.html" %}

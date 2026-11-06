@@ -13,7 +13,7 @@ class ConfigTests(SimpleTestCase):
         self.assertTrue(cfg.django.debug)
         self.assertEqual(cfg.django.allowed_hosts, ["localhost", "127.0.0.1", "api"])
         self.assertEqual(cfg.database.name, "careerbench")
-        self.assertEqual(cfg.persona.max_messages_per_transcript, 12)
+        self.assertEqual(cfg.persona.max_messages_per_transcript, 40)
         self.assertEqual(cfg.admission.cap(cfg.admission.gen), 20)
         self.assertEqual(cfg.judge.panel[0]["provider"], "anthropic")
 

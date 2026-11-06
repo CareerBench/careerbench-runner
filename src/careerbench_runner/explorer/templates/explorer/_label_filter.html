@@ -1,0 +1,21 @@
+{% comment %}
+Label chips for one pool (personas, goals or evals). Each chip is a real checkbox named
+"<prefix>_label" with the value "<dimension>:<value>", so the form posts the selection and the
+server applies the same matching rule as the page script. Counts are kept live by label_pools.js.
+{% endcomment %}
+<div class="flex flex-col gap-3.5 rounded-tile bg-tint px-[18px] py-4" data-label-filter="{{ prefix }}">
+  {% for group in groups %}
+  <div class="flex flex-col gap-2">
+    <span class="text-[14px] font-semibold">{{ group.title }}</span>
+    <div class="flex flex-wrap gap-2">
+      {% for option in group.options %}
+      <label class="cb-chip" title="{{ option.description }}">
+        <input type="checkbox" name="{{ prefix }}_label" value="{{ group.dimension }}:{{ option.value }}"{% if option.checked %} checked{% endif %}>
+        {{ option.label }} <span class="cb-chip-count" data-chip-count>{{ option.count }}</span>
+      </label>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  <span class="cb-help">{{ note|default:"Leave a group empty to include everything in it. Within a group, any match counts." }}</span>
+</div>

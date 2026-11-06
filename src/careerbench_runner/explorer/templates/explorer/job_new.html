@@ -1,0 +1,259 @@
+{% extends "explorer/base.html" %}
+{% load static %}
+
+{% block title %}Generate a synthetic dataset &middot; {{ project_name }}{% endblock %}
+
+{% block body %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  {% include "explorer/_page_intro.html" with title="Generate a synthetic dataset" lede="Pair personas with goals and have each pair hold a conversation with one target. The finished conversations are saved as a named dataset you can evaluate later." %}
+
+  <form method="post" class="cb-form flex flex-wrap items-start gap-7" novalidate data-generate-form>
+    {% csrf_token %}
+    <div class="cb-card flex min-w-0 flex-[999_1_640px] flex-col gap-7 p-8">
+      {% include "explorer/_form_errors.html" %}
+
+      <fieldset class="cb-section">
+        <legend>1 &middot; Name the dataset</legend>
+        <div class="flex flex-col gap-1.5">
+          <label for="{{ form.job_name.id_for_label }}" class="cb-label">{{ form.job_name.label }}</label>
+          {{ form.job_name }}
+          <span class="cb-help" data-name-hint>Required. Pick something you&rsquo;ll recognise in a list of runs.</span>
+          {% for error in form.job_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        </div>
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>2 &middot; Target</legend>
+        {% for row in target_rows %}
+        <label class="cb-pick">
+          <input type="radio" name="{{ form.target.html_name }}" value="{{ row.uuid }}" data-title="{{ row.name }}"{% if row.uuid|stringformat:"s" == chosen_target %} checked{% endif %}>
+          <span class="cb-pick-dot" aria-hidden="true"></span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            <span class="cb-pick-title">{{ row.name }}</span>
+            <span class="cb-pick-detail cb-mono truncate text-[12px]">{{ row.detail }}</span>
+          </span>
+          <span></span>
+        </label>
+        {% empty %}
+        <span class="cb-help">No ready targets yet.</span>
+        {% endfor %}
+        {% for error in form.target.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        {% if perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-link inline-flex min-h-8 items-center self-start text-[14px]">+ Create a new target</a>{% endif %}
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>3 &middot; Personas and goals</legend>
+        {% for pool in pools %}
+        <div class="flex flex-col gap-2.5" data-pool="{{ pool.kind }}">
+          {{ pool.script_entries|json_script }}
+          <span class="font-semibold">{{ pool.title }} &middot; <span data-pool-count>{{ pool.count }} of {{ pool.total }}</span></span>
+          <div role="radiogroup" aria-label="{{ pool.title }}" class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
+            {% for mode in pool.modes %}
+            <label class="cb-pick">
+              <input type="radio" name="{{ pool.prefix }}_mode" value="{{ mode.value }}" data-pool-mode{% if mode.checked %} checked{% endif %}>
+              <span class="cb-pick-dot" aria-hidden="true"></span>
+              <span class="flex min-w-0 flex-col gap-0.5">
+                <span class="cb-pick-title">{{ mode.label }}</span>
+                <span class="cb-pick-detail">{{ mode.detail }}</span>
+              </span>
+              <span></span>
+            </label>
+            {% endfor %}
+          </div>
+
+          <div data-mode-panel="label"{% if pool.mode != "label" %} hidden{% endif %}>
+            {% if pool.groups %}
+            {% include "explorer/_label_filter.html" with prefix=pool.prefix groups=pool.groups %}
+            {% else %}
+            <div class="rounded-tile bg-tint px-[18px] py-4 text-[14px] text-ink-2">No labels are loaded for {{ pool.kind }} yet. Load content that includes its label file, or choose items by hand.</div>
+            {% endif %}
+          </div>
+
+          {% include "explorer/_pool_pick.html" %}
+
+          {% for error in pool.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        </div>
+        {% endfor %}
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>4 &middot; How many conversations</legend>
+        <div role="radiogroup" aria-label="Pairing" class="grid grid-cols-[repeat(auto-fit,minmax(240px,1fr))] gap-2.5">
+          {% for value, label in form.fields.pair_mode.choices %}
+          <label class="cb-pick">
+            <input type="radio" name="{{ form.pair_mode.html_name }}" value="{{ value }}"{% if form.pair_mode.value == value %} checked{% endif %}>
+            <span class="cb-pick-dot" aria-hidden="true"></span>
+            <span class="flex min-w-0 flex-col gap-0.5">
+              <span class="cb-pick-title">{{ label }}</span>
+              {% if value == "sample" %}
+              <span class="cb-pick-detail">A set number of persona&ndash;goal pairs, repeatable with a seed</span>
+              {% else %}
+              <span class="cb-pick-detail"><span data-every-pair>{{ summary.every_pair }}</span> pairs with the current selection</span>
+              {% endif %}
+            </span>
+            <span></span>
+          </label>
+          {% endfor %}
+        </div>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(170px,1fr))] gap-4">
+          <div data-sample-only>{% include "explorer/_form_field.html" with field=form.sample_size hide_optional=True %}</div>
+          <div data-sample-only>
+            <div class="flex flex-col gap-1.5">
+              <label for="{{ form.seed.id_for_label }}" class="cb-label">{{ form.seed.label }}</label>
+              <input type="number" name="{{ form.seed.html_name }}" id="{{ form.seed.id_for_label }}" class="cb-mono" value="{{ form.seed.value|default_if_none:'' }}">
+              {% for error in form.seed.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+            </div>
+          </div>
+          {% include "explorer/_form_field.html" with field=form.multiplier %}
+          {% include "explorer/_form_field.html" with field=form.max_turns hide_help=True %}
+        </div>
+        <span class="cb-help">{{ form.max_turns.help_text }} <span data-sample-only>{{ form.seed.help_text }}</span></span>
+        <div class="flex flex-col gap-1.5">
+          <span class="cb-label">{{ form.learner_model.label }}</span>
+          <div class="grid max-w-[620px] grid-cols-[160px_minmax(0,1fr)] gap-2.5">
+            <select name="{{ form.learner_provider.html_name }}" aria-label="{{ form.learner_provider.label }}" data-learner-provider>
+              {% for value, label in form.fields.learner_provider.choices %}
+              <option value="{{ value }}"{% if form.learner_provider.value == value %} selected{% endif %}>{{ label }}</option>
+              {% endfor %}
+            </select>
+            <input type="text" name="{{ form.learner_model.html_name }}" id="{{ form.learner_model.id_for_label }}" class="cb-mono" value="{{ form.learner_model.value|default_if_none:'' }}" autocomplete="off" aria-label="Learner model id" data-learner-model>
+          </div>
+          {% for suggestion in model_suggestions %}
+          <datalist id="learner-models-{{ suggestion.interface }}">
+            {% for model_id, model_label in suggestion.models %}<option value="{{ model_id }}">{{ model_label }}</option>{% endfor %}
+          </datalist>
+          {% endfor %}
+          <span class="cb-help">{{ form.learner_model.help_text }} Anthropic takes a native id such as claude-sonnet-4-6; OpenRouter takes vendor/model.</span>
+          {% for error in form.learner_provider.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+          {% for error in form.learner_model.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        </div>
+      </fieldset>
+
+      {% include "explorer/_form_footer_launch.html" with button_label="Review costs" %}
+    </div>
+
+    <aside aria-label="Summary" class="flex min-w-0 flex-[1_1_340px] flex-col gap-5">
+      {% include "explorer/_summary_aside.html" with button_label="Review costs" %}
+
+      <div class="flex flex-col gap-2.5">
+        <h2 class="m-0 px-1 text-[19px] font-bold">Recent datasets</h2>
+        {% for job in recent_jobs %}
+        {% url 'explorer:job_detail' job.uuid as job_href %}
+        {% include "explorer/_recent_item.html" with href=job_href name=job.name status_bg=job.status_bg status_fg=job.status_fg status_label=job.status_label meta=job.recent_meta running=job.is_active progress_pct=job.progress_pct %}
+        {% empty %}
+        <div class="cb-card rounded-tile px-[18px] py-4 text-[14px] text-ink-2">No datasets yet.</div>
+        {% endfor %}
+        {% if recent_jobs %}<a class="cb-link self-start px-1 text-[14px]" href="{% url 'explorer:jobs_list' %}">All datasets &rarr;</a>{% endif %}
+      </div>
+    </aside>
+  </form>
+</main>
+{{ taken_slugs|json_script:"taken-slugs" }}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'explorer/label_pools.js' %}"></script>
+<script>
+  (function () {
+    var form = document.querySelector('[data-generate-form]');
+    if (!form) return;
+    var takenSlugs = JSON.parse(document.getElementById('taken-slugs').textContent);
+    var nameInput = form.querySelector('input[name="{{ form.job_name.html_name }}"]');
+    var nameHint = form.querySelector('[data-name-hint]');
+    var providerSelect = form.querySelector('[data-learner-provider]');
+    var modelInput = form.querySelector('[data-learner-model]');
+    var launchButtons = form.querySelectorAll('[data-summary-launch]');
+
+    function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+    function number(name) {
+      var input = form.querySelector('input[name="' + name + '"]');
+      var n = parseInt(input ? input.value : '', 10);
+      return n > 0 ? n : 0;
+    }
+    function checkedValue(name) {
+      var input = form.querySelector('input[name="' + name + '"]:checked');
+      return input ? input.value : '';
+    }
+    function slugify(text) {
+      return text.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    }
+    function setSummary(key, text) {
+      form.querySelectorAll('[data-summary="' + key + '"]').forEach(function (el) { el.textContent = text; });
+    }
+
+    function showNameHint(slug) {
+      nameHint.textContent = '';
+      if (!slug) {
+        nameHint.textContent = 'Required. Pick something you\u2019ll recognise in a list of runs.';
+        return;
+      }
+      nameHint.appendChild(document.createTextNode('Saved as '));
+      var code = document.createElement('span');
+      code.className = 'cb-mono text-ink';
+      code.textContent = slug;
+      nameHint.appendChild(code);
+      nameHint.appendChild(document.createTextNode(' \u00b7 '));
+      var status = document.createElement('span');
+      status.className = 'font-semibold';
+      if (takenSlugs.indexOf(slug) === -1) {
+        status.className += ' text-accent';
+        status.textContent = 'name is free';
+      } else {
+        status.className += ' text-warn-fg';
+        status.textContent = 'another dataset already uses this name';
+      }
+      nameHint.appendChild(status);
+    }
+
+    function sync() {
+      var slug = slugify(nameInput.value);
+      showNameHint(slug);
+
+      var sampled = checkedValue('{{ form.pair_mode.html_name }}') === 'sample';
+      form.querySelectorAll('[data-sample-only]').forEach(function (el) { el.hidden = !sampled; });
+
+      var personas = window.CBPools.count('personas');
+      var goals = window.CBPools.count('goals');
+      var everyPair = personas * goals;
+      var pairs = sampled ? Math.min(number('{{ form.sample_size.html_name }}'), everyPair) : everyPair;
+      var runs = number('{{ form.multiplier.html_name }}');
+      var turns = number('{{ form.max_turns.html_name }}');
+      var conversations = pairs * runs;
+
+      var target = form.querySelector('input[name="{{ form.target.html_name }}"]:checked');
+      form.querySelectorAll('[data-every-pair]').forEach(function (el) { el.textContent = fmt(everyPair); });
+      setSummary('total', fmt(conversations));
+      setSummary('caption', 'conversations, up to ' + fmt(conversations * turns) + ' advisor turns');
+      setSummary('dataset', slug || '\u2014');
+      setSummary('target', target ? target.getAttribute('data-title') : '\u2014');
+      setSummary('personas', fmt(personas));
+      setSummary('goals', fmt(goals));
+      setSummary('pairs', fmt(pairs) + (sampled ? ' of ' + fmt(everyPair) : ''));
+      setSummary('runs', fmt(runs));
+
+      var oversampled = sampled && number('{{ form.sample_size.html_name }}') > everyPair && everyPair > 0;
+      var ready = slug !== '' && conversations > 0 && target !== null && !oversampled;
+      launchButtons.forEach(function (button) { button.disabled = !ready; });
+      var note = 'Conversations save as they finish. You can evaluate the dataset once it completes.';
+      if (oversampled) {
+        note = 'Only ' + fmt(everyPair) + ' pairs match the current personas and goals. Lower Persona × goal pairs to sample, or run every pair.';
+      } else if (!ready) {
+        note = 'Name the dataset and choose at least one persona and goal.';
+      }
+      setSummary('note', note);
+
+      var list = 'learner-models-' + providerSelect.value;
+      if (document.getElementById(list)) {
+        modelInput.setAttribute('list', list);
+      } else {
+        modelInput.removeAttribute('list');
+      }
+    }
+
+    form.addEventListener('change', sync);
+    form.addEventListener('input', sync);
+    document.addEventListener('pools:change', sync);
+    sync();
+  })();
+</script>
+{% endblock %}

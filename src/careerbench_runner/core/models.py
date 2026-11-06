@@ -160,6 +160,20 @@ class AbstractMetricsModel(TimestampedModel):
         abstract = True
 
 
+class ProviderKey(TimestampedModel):
+    """An LLM provider's API key saved on the Explorer's Settings page; it takes precedence
+    over the same key in ``.env`` (see ``core/provider_keys.py``). Not in the admin: a
+    saved key is never shown again, only its last four characters."""
+
+    PROVIDERS = [("anthropic", "Anthropic"), ("openrouter", "OpenRouter"), ("openai", "OpenAI")]
+
+    provider = models.CharField(max_length=32, unique=True, choices=PROVIDERS)
+    value = models.TextField()
+
+    def __str__(self) -> str:
+        return self.provider
+
+
 class ReadOnlyAPIKey(AbstractAPIKey):
     """An API key limited to GET/HEAD/OPTIONS; full-access keys stay ``APIKey``."""
 

@@ -1,0 +1,5 @@
+<section class="flex max-w-[760px] flex-col gap-2.5">
+  {% if eyebrow %}<span class="text-[14px] font-semibold text-accent">{{ eyebrow }}</span>{% endif %}
+  <h1 class="m-0 font-bold leading-[1.1] tracking-[-0.02em] {% if large %}text-[46px]{% else %}text-[40px]{% endif %}">{{ title }}</h1>
+  {% if lede %}<p class="m-0 max-w-[58ch] text-ink-2 {% if large %}text-[18px]{% else %}text-[17px]{% endif %}">{{ lede }}</p>{% endif %}
+</section>

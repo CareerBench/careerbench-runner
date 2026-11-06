@@ -4,12 +4,16 @@
 x-app: &app
   build:
     context: .
+  # Optional: provider keys can be saved on the Explorer's Settings page instead.
   env_file:
-    - ./.env
+    - path: ./.env
+      required: false
   environment: &app-env
     DJANGO_SETTINGS_MODULE: careerbench_runner.settings.development
     POSTGRES_HOST: db
     REDIS_URL: redis://redis:6379/0
+    # The same address the ports below are published on; anything but loopback turns LOCAL_NO_LOGIN off.
+    CAREERBENCH_BIND_HOST: ${CAREERBENCH_BIND_HOST:-127.0.0.1}
   depends_on:
     db:
       condition: service_healthy
@@ -44,8 +48,9 @@ services:
   api:
     <<: *app
     command: ["docker/run_django.sh"]
+    # Loopback only by default: DEBUG is on and no login is needed. See CAREERBENCH_BIND_HOST in .env.example.
     ports:
-      - "${CAREERBENCH_PORT:-1080}:8090"
+      - "${CAREERBENCH_BIND_HOST:-127.0.0.1}:${CAREERBENCH_PORT:-1080}:8090"
 
   # One worker per queue family (src/careerbench_runner/jobs/queues.py); same
   # image, only CELERY_QUEUES differs.

@@ -14,6 +14,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 
 from careerbench_runner.core.admin import CompactAdminMixin
+from careerbench_runner.targets.services import TargetService
 
 
 class AdminSiteTests(TestCase):
@@ -48,15 +49,24 @@ class AdminSiteTests(TestCase):
         self.assertContains(resp, admin.site.site_header)
 
     def test_target_admin_explains_interfaces_from_the_registry(self) -> None:
-        add_form = self.client.get(reverse("admin:targets_target_add"))
-        self.assertEqual(add_form.status_code, 200)
-        self.assertContains(add_form, '<option value="echo"')
-        self.assertContains(add_form, "Registered in this deployment")
+        target = TargetService().default()
+        change_form = self.client.get(reverse("admin:targets_target_change", args=[target.pk]))
+        self.assertEqual(change_form.status_code, 200)
+        self.assertContains(change_form, '<option value="echo"')
+        self.assertContains(change_form, "Registered in this deployment")
         # The description is each interface's own docstring.
-        self.assertContains(add_form, "Replies with the learner")
-        self.assertContains(add_form, "the default: jobs without a target_id")
-        self.assertContains(add_form, "Only these values are accepted")
+        self.assertContains(change_form, "Replies with the learner")
+        self.assertContains(change_form, "the default: jobs without a target_id")
+        self.assertContains(change_form, "Only these values are accepted")
 
         changelist = self.client.get(reverse("admin:targets_target_changelist"))
         self.assertContains(changelist, "which interfaces this deployment runs")
-        self.assertContains(changelist, "Create <b>provisioned</b> targets through the API")
+        self.assertContains(changelist, 'href="/targets/new/"')
+
+    def test_targets_and_jobs_cannot_be_added_in_the_admin(self) -> None:
+        # Both skip the services: a target without its interface's row, a job with nothing dispatched.
+        for name in ("targets_target", "jobs_syntheticjob"):
+            with self.subTest(model=name):
+                self.assertEqual(self.client.get(reverse(f"admin:{name}_add")).status_code, 403)
+                changelist = self.client.get(reverse(f"admin:{name}_changelist"))
+                self.assertNotContains(changelist, reverse(f"admin:{name}_add"))

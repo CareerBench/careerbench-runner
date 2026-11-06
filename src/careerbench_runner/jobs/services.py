@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import random
 import uuid
 
 from django.db import transaction
@@ -35,7 +36,7 @@ from careerbench_runner.jobs.schemas import (
     TranscriptItemSchema,
     TranscriptMetricsSchema,
 )
-from careerbench_runner.content.models import Persona
+from careerbench_runner.content.models import ContentStatus, Persona
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.services import TargetService, target_to_ref
 
@@ -53,6 +54,36 @@ def resolve_persona(persona_id: uuid.UUID) -> Persona:
     raise ValueError(f"Persona not found: {persona_id}")
 
 
+def choose_pairs(
+    personas: list[Persona], goals: list, submission: JobSubmissionSchema
+) -> tuple[list[tuple[Persona, object]], dict | None]:
+    """Every persona × goal pair, or a seeded random sample of them; plus the job's generation_spec.
+
+    The same pools (in the same order), sample size and seed always pick the same pairs.
+    """
+    pairs = []
+    for persona in personas:
+        for goal in goals:
+            pairs.append((persona, goal))
+
+    spec: dict = {}
+    if submission.max_turns:
+        spec["max_turns"] = submission.max_turns
+    if submission.sample_size:
+        if submission.sample_size > len(pairs):
+            raise ValueError(
+                f"sample_size {submission.sample_size} is larger than the {len(pairs)} persona × goal pairs"
+            )
+        seed = submission.seed
+        if seed is None:
+            seed = random.SystemRandom().randrange(1, 1_000_000)
+        pairs = random.Random(seed).sample(pairs, submission.sample_size)
+        spec["sample_size"] = submission.sample_size
+        spec["seed"] = seed
+        spec["pairs_available"] = len(personas) * len(goals)
+    return pairs, spec or None
+
+
 class JobBuilder:
     """Creates SyntheticJob and Transcript rows from a submission payload."""
 
@@ -64,9 +95,9 @@ class JobBuilder:
         if submission.persona_ids:
             personas = [resolve_persona(pid) for pid in submission.persona_ids]
         else:
-            personas = list(Persona.objects.all())
+            personas = list(Persona.objects.filter(status=ContentStatus.PUBLISHED).order_by("slug"))
             if not personas:
-                raise ValueError("No personas loaded (persona_ids empty = all)")
+                raise ValueError("No published personas loaded (persona_ids empty = all)")
 
         if submission.goal_ids:
             goals: list = []
@@ -98,6 +129,7 @@ class JobBuilder:
             else persona_snapshot_from_settings()
         )
         check_persona_llm(persona_llm)
+        pairs, generation_spec = choose_pairs(personas, goals, submission)
 
         with transaction.atomic():
             job = SyntheticJob.objects.create(
@@ -107,20 +139,20 @@ class JobBuilder:
                 auto_evaluate=submission.auto_evaluate,
                 eval_spec=eval_spec,
                 persona_llm=persona_llm,
+                generation_spec=generation_spec,
             )
             transcripts: list[Transcript] = []
-            for persona in personas:
-                for goal in goals:
-                    for _ in range(multiplier):
-                        transcripts.append(
-                            Transcript(
-                                parent_job=job,
-                                persona=persona,
-                                goal=goal,
-                                goal_tree=goal.content_hash or "",
-                                persona_tree=persona.content_hash or "",
-                            )
+            for persona, goal in pairs:
+                for _ in range(multiplier):
+                    transcripts.append(
+                        Transcript(
+                            parent_job=job,
+                            persona=persona,
+                            goal=goal,
+                            goal_tree=goal.content_hash or "",
+                            persona_tree=persona.content_hash or "",
                         )
+                    )
             Transcript.objects.bulk_create(transcripts)
             return job, transcripts
 
@@ -230,6 +262,7 @@ class JobRetrievalService:
             target_options=job.target_options or {},
             auto_evaluate=job.auto_evaluate,
             eval_spec=job.eval_spec,
+            generation_spec=job.generation_spec,
             totals=totals,
             metrics=metrics,
             transcripts=PaginatedTranscriptsSchema(
@@ -414,6 +447,7 @@ class JobSubmissionService:
             target_options=job.target_options or {},
             auto_evaluate=job.auto_evaluate,
             eval_spec=job.eval_spec,
+            generation_spec=job.generation_spec,
         )
 
 

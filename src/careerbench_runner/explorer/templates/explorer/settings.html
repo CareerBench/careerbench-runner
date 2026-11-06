@@ -1,0 +1,170 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}Settings &middot; {{ project_name }}{% endblock %}
+
+{% block body %}
+<main class="mx-auto flex max-w-[960px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: provider keys, the bench content and, if you script against the API, a runner API key. Then create a target." %}
+
+  {% if no_login %}
+  <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
+    <span class="font-semibold text-ink">No login needed on this machine.</span>
+    The runner only answers 127.0.0.1, so every browser here is signed in as the built-in admin. Opening it to
+    your network (<span class="cb-mono">CAREERBENCH_BIND_HOST</span>) or through a tunnel brings the login back;
+    to require one anyway, set <span class="cb-mono">LOCAL_NO_LOGIN=0</span> in .env.
+  </div>
+  {% endif %}
+
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-keys">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-keys" class="m-0 text-[20px] font-bold">1 &middot; Provider keys</h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Anthropic runs the persona, the judges and <span class="cb-mono">anthropic</span> targets; OpenRouter runs
+        <span class="cb-mono">openrouter</span> targets; OpenAI is only for an optional extra judge. A key saved
+        here replaces the one in .env and takes effect without a restart. Saved keys are never shown again.
+      </p>
+    </div>
+    <div class="flex flex-col">
+      {% for status in key_statuses %}
+      <div class="flex flex-col gap-2.5 border-t border-divider py-4 first:border-t-0 first:pt-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-[16px] font-bold">{{ status.label }}</span>
+          {% if status.source %}
+          <span class="cb-badge bg-accent-tint text-accent">Set</span>
+          <span class="cb-mono text-[12px] text-ink-2">&hellip;{{ status.last_four }}</span>
+          <span class="text-[13px] text-subtle">from the {{ status.source }}</span>
+          {% else %}
+          <span class="cb-badge bg-chip text-subtle">Not set</span>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <form method="post" class="cb-form flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_provider_key">
+            <input type="hidden" name="provider" value="{{ status.provider }}">
+            <input type="password" name="value" autocomplete="off" placeholder="Paste a new {{ status.label }} key" class="min-w-[240px] flex-1" aria-label="{{ status.label }} API key">
+            <button type="submit" class="cb-btn-primary cb-btn-sm">Save</button>
+          </form>
+          {% if status.source == "settings page" %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove_provider_key">
+            <input type="hidden" name="provider" value="{{ status.provider }}">
+            <button type="submit" class="cb-btn-secondary cb-btn-sm">Remove</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-content">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-content" class="m-0 text-[20px] font-bold">2 &middot; Bench content</h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
+        (your <span class="cb-mono">../eval-persona-goal-content</span> checkout), drafts included, with their labels.
+        Load again after pulling new content, but not while a dataset is still generating.
+      </p>
+    </div>
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
+      {% for count in content_counts %}
+      <div class="flex flex-col gap-0.5 rounded-tile bg-tint px-4 py-3">
+        <span class="text-[13px] text-subtle">{{ count.label }}</span>
+        <span class="text-[24px] font-bold leading-tight">{{ count.published }}</span>
+        <span class="text-[13px] text-ink-2">published{% if count.drafts %} &middot; {{ count.drafts }} draft{{ count.drafts|pluralize }}{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-tint px-4 py-3 text-[13px]">
+      <span class="text-subtle">Content version</span>
+      {% if content_snapshot %}
+      <span class="cb-mono min-w-0 truncate" title="{{ content_snapshot.version_label }}">{{ content_snapshot.version_label }} &middot; loaded {{ content_snapshot.loaded_at|date:"M j, H:i" }}</span>
+      {% else %}
+      <span class="text-ink-2">Not loaded yet</span>
+      {% endif %}
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="load_content">
+      <button type="submit" class="cb-btn-primary">Load content</button>
+    </form>
+    {% if load_result %}
+    <div class="cb-mono flex flex-col gap-0.5 rounded-tile bg-tint p-4 text-[12px] leading-relaxed" role="status">
+      <div>content commit: {{ load_result.commit }}</div>
+      {% for label, counts in load_rows %}
+      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }} errors={{ counts.errors|length }}</div>
+      {% for error in counts.errors %}<div class="pl-4 text-danger">{{ error }}</div>{% endfor %}
+      {% for warning in counts.warnings %}<div class="pl-4 text-warn-fg">{{ warning }}</div>{% endfor %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-api">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-api" class="m-0 text-[20px] font-bold">3 &middot; Runner API keys <span class="text-[15px] font-normal text-subtle">(optional)</span></h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Only needed for Swagger (<a class="cb-link" href="/api/docs">/api/docs</a>) and scripts; the runner&rsquo;s pages
+        use your login. Send a key as <span class="cb-mono">Authorization: Api-Key &lt;key&gt;</span>.
+      </p>
+    </div>
+
+    {% if new_key %}
+    <div class="flex flex-col gap-2 rounded-tile bg-accent-soft p-4 text-[14px] text-accent" role="status">
+      <span class="font-semibold">Key {{ new_key_name }} created. Copy it now: it won&rsquo;t be shown again.</span>
+      <span class="cb-mono select-all break-all text-[13px] text-ink">{{ new_key }}</span>
+      <span class="text-[13px]">For curl in a terminal: <span class="cb-mono select-all">export RUNNER_API_KEY='{{ new_key }}'</span></span>
+    </div>
+    {% endif %}
+
+    <form method="post" class="cb-form grid gap-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-start">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="create_api_key">
+      <div class="flex flex-col gap-2">
+        {% include "explorer/_form_field.html" with field=api_key_form.name %}
+        <label class="flex items-center gap-2.5 text-[14px]">{{ api_key_form.read_only }} Read-only</label>
+        <span class="cb-help">{{ api_key_form.read_only.help_text }}</span>
+      </div>
+      <button type="submit" class="cb-btn-primary sm:mt-[27px]">Create key</button>
+    </form>
+
+    {% if runner_keys %}
+    <table class="w-full text-left text-[14px]">
+      <thead class="text-[12px] uppercase tracking-wide text-subtle">
+        <tr><th class="py-1.5 font-semibold">Name</th><th class="font-semibold">Prefix</th><th class="font-semibold">Access</th><th class="font-semibold">Created</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for key in runner_keys %}
+        <tr class="border-t border-divider">
+          <td class="py-2.5">{{ key.name }}</td>
+          <td class="cb-mono text-[12px] text-ink-2">{{ key.prefix }}</td>
+          <td class="text-ink-2">{% if key.read_only %}read-only{% else %}full{% endif %}</td>
+          <td class="text-ink-2">{{ key.created|date:"Y-m-d H:i" }}</td>
+          <td class="text-right">
+            {% if key.revoked %}
+            <span class="cb-badge bg-chip text-subtle">revoked</span>
+            {% else %}
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="revoke_api_key">
+              <input type="hidden" name="key_id" value="{{ key.pk }}">
+              <input type="hidden" name="read_only" value="{% if key.read_only %}1{% else %}0{% endif %}">
+              <button type="submit" class="text-[13px] font-semibold text-danger hover:opacity-80">Revoke</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% endif %}
+  </section>
+
+  <div class="flex flex-wrap items-center justify-end gap-3">
+    <span class="cb-help">A target is the advisor being tested.</span>
+    <a href="{% url 'explorer:targets_list' %}" class="cb-btn-primary">Next: create a target &rarr;</a>
+  </div>
+</main>
+{% endblock %}

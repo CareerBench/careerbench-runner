@@ -4,45 +4,45 @@
 
 {% block body %}
 <div class="flex min-h-screen flex-col">
-  <div class="mx-auto w-full max-w-[1500px] flex-none px-[26px] pb-4 pt-6">
-    <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-      <a class="text-peri hover:opacity-80" href="{% url 'explorer:jobs_list' %}">Jobs</a>
-      <span class="text-line">/</span>
-      <a class="text-peri hover:opacity-80" href="{% url 'explorer:job_detail' conv.job.uuid %}">{{ conv.job.name }}</a>
-      <span class="text-line">/</span>
-      <span class="text-aubergine">conversation</span>
+  <div class="mx-auto w-full max-w-[1440px] flex-none px-10 pb-4 pt-6">
+    <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+      <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>
+      <span class="text-field">/</span>
+      <a class="cb-link" href="{% url 'explorer:job_detail' conv.job.uuid %}">{{ conv.job.name }}</a>
+      <span class="text-field">/</span>
+      <span class="text-ink">conversation</span>
     </div>
 
     <div class="flex flex-wrap items-start justify-between gap-5">
       <div class="min-w-0">
         <div class="flex flex-wrap items-center gap-2.5">
-          <span class="rounded-[7px] bg-mint-100 px-2.5 py-0.5 font-mono text-base font-semibold text-aubergine">{{ conv.persona.label }}</span>
+          <span class="rounded-[7px] bg-accent-tint px-2.5 py-0.5 font-mono text-base font-semibold text-ink">{{ conv.persona.label }}</span>
           {% if conv.goal %}
-          <span class="text-sm text-muted">&times;</span>
-          <span class="rounded-[7px] bg-peri-200 px-2.5 py-0.5 font-mono text-base font-semibold text-aubergine">{{ conv.goal.label }}</span>
+          <span class="text-sm text-subtle">&times;</span>
+          <span class="rounded-[7px] bg-accent-tint px-2.5 py-0.5 font-mono text-base font-semibold text-ink">{{ conv.goal.label }}</span>
           {% endif %}
         </div>
-        <div class="mt-2 text-[12.5px] text-muted">
+        <div class="mt-2 text-[12.5px] text-subtle">
           Target advisor &middot;
-          <strong class="font-semibold text-aubergine">{{ conv.advisor_label }}</strong>
+          <strong class="font-semibold text-ink">{{ conv.advisor_label }}</strong>
           {% if conv.job.target_interface %}
-          <span class="ml-1.5 inline-flex h-5 items-center rounded-full border border-line bg-white/70 px-2 text-[10px] font-semibold uppercase tracking-[.05em] text-mid" title="Target interface">{{ conv.job.target_interface }}</span>
+          <span class="ml-1.5 cb-badge cb-badge-draft" title="Target interface">{{ conv.job.target_interface }}</span>
           {% endif %}
         </div>
       </div>
 
       <div class="flex flex-wrap items-center gap-2.5">
-        <span class="inline-flex h-7 items-center rounded-full px-3 text-[11px] font-bold uppercase tracking-[.05em] {{ conv.status_bg }} {{ conv.status_fg }}">{{ conv.status_label }}</span>
+        <span class="cb-badge cb-badge-lg {{ conv.status_bg }} {{ conv.status_fg }}">{{ conv.status_label|capfirst }}</span>
         {% if conv.completion_reason %}
-        <span class="text-[12.5px] text-muted">{{ conv.completion_reason }}</span>
+        <span class="text-[12.5px] text-subtle">{{ conv.completion_reason }}</span>
         {% endif %}
       </div>
     </div>
   </div>
 
-  <div class="mx-auto grid w-full max-w-[1500px] flex-1 grid-cols-1 items-stretch lg:grid-cols-[minmax(340px,1.2fr)_minmax(320px,1fr)]">
+  <div class="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 px-[18px] items-stretch lg:grid-cols-[minmax(340px,1.2fr)_minmax(320px,1fr)]">
     <section class="flex min-h-0 flex-col border-line lg:border-r" aria-label="Synthetic conversation">
-      <div class="flex-none px-[22px] py-3 text-[11px] font-semibold uppercase tracking-[.06em] text-muted">
+      <div class="font-mono flex-none px-[22px] py-3 text-[11px] uppercase tracking-[.06em] text-subtle">
         Synthetic conversation
       </div>
       {% if conv.turns %}
@@ -50,22 +50,22 @@
         {% include "explorer/_transcript_turns.html" with turns=conv.turns %}
       </div>
       {% else %}
-      <div class="px-[22px] py-10 text-center text-sm text-muted">No messages recorded for this conversation yet.</div>
+      <div class="px-[22px] py-10 text-center text-sm text-subtle">No messages recorded for this conversation yet.</div>
       {% endif %}
     </section>
 
     <aside class="flex min-h-0 flex-col overflow-auto px-6 pb-8" aria-label="Conversation details">
       <div class="mt-[18px]">
-        <div class="mb-1.5 text-[11px] font-semibold uppercase tracking-[.05em] text-muted">Persona seed prompt</div>
-        <div class="whitespace-pre-wrap text-sm font-light leading-relaxed text-aubergine">{{ conv.persona.body }}</div>
+        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Persona seed prompt</div>
+        <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.persona.body }}</div>
       </div>
       {% if conv.goal %}
       <div class="mt-[22px] border-t border-dashed border-line pt-[15px]">
-        <div class="mb-1.5 text-[11px] font-semibold uppercase tracking-[.05em] text-muted">Goal prompt</div>
-        <div class="whitespace-pre-wrap text-sm font-light leading-relaxed text-aubergine">{{ conv.goal.body }}</div>
+        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Goal prompt</div>
+        <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
       </div>
       {% endif %}
-      <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-muted">
+      <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
         This view reads the transcript straight off the synthetic job, so it works
         while the job is still generating. Eval verdicts appear on the run's
         conversation view once the job is evaluated.

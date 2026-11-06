@@ -38,8 +38,8 @@ through the providers' Batch API. Run the same bench against two versions of an 
 
 Advisors are plugins: a target interface is one Django app implementing one session class and
 a few optional hooks. CareerBench Runner ships a reference interface, `echo`, so a fresh checkout runs
-end to end, and `openrouter`, which benches any model OpenRouter serves with a system prompt;
-your advisor is one app of your own
+end to end; `openrouter`, which benches any model OpenRouter serves with a system prompt; and
+`anthropic`, which benches a Claude model directly on the Anthropic API. Your advisor is one app of your own
 ([Writing a target interface](./docs/architecture/target-contract.md)).
 
 **Documentation** lives in [`docs/`](./docs/index.md) and is served by the app at `/docs/`.
@@ -51,13 +51,15 @@ Start with [What CareerBench Runner is](./docs/index.md),
 
 ```bash
 git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
-cp .env.example .env            # ANTHROPIC_API_KEY (+ OPENAI_API_KEY for an optional OpenAI judge), or OPENROUTER_API_KEY alone with PERSONA_LLM_PROVIDER=openrouter for synthetic data
 just build && just up -d
-just migrate
-just admin <email> <password>   # superuser (the email is the login) for the Explorer, the docs and /admin/
-just apikey-create dev          # Authorization: Api-Key <key>
-just load-content               # personas, goals and evals from the bench checkout
 ```
+
+Then open http://127.0.0.1:1080/; no account or password is needed while the runner only
+listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`). On **Settings**, add a
+provider key and click **Load content**; then create a target and start a job from **New job**.
+[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
+with Swagger or curl. Keys can also go in `.env` (copy `.env.example`), and `just admin`,
+`just load-content` and `just apikey-create` still do the same from a terminal.
 
 [`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) holds two
 personas and two goals, enough to run jobs; it has no evals yet, so eval runs need content
@@ -65,15 +67,22 @@ of your own. Any repository in the bench content layout (published `personas/`, 
 `evals/`, see [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in
 for the bench content; check it out as `../eval-persona-goal-content`.
 
-For synthetic data only, one `OPENROUTER_API_KEY` is enough: set
-`PERSONA_LLM_PROVIDER=openrouter` with an OpenRouter model id in
-`PERSONA_ROLEPLAYING_LLM` and use an `openrouter` target. Judging still needs
-`ANTHROPIC_API_KEY`; see [Targets](./docs/concepts/targets.md).
+Two single-key setups:
+
+- **Anthropic only:** `ANTHROPIC_API_KEY` runs the persona (the default provider), an
+  `anthropic` target and the judges, so it covers generation and evaluation.
+- **OpenRouter only, synthetic data:** set `PERSONA_LLM_PROVIDER=openrouter` with an
+  OpenRouter model id in `PERSONA_ROLEPLAYING_LLM` and use an `openrouter` target. Judging
+  still needs `ANTHROPIC_API_KEY`, so leave Auto-evaluate off.
+
+See [Targets](./docs/concepts/targets.md). Every job makes paid calls (the persona always, the
+advisor unless it is `echo`, the judges when auto-evaluating); the Explorer shows which
+before a job starts.
 
 | Surface | URL |
 |---|---|
 | API and Swagger | http://127.0.0.1:1080/api/docs |
-| Eval Explorer | http://127.0.0.1:1080/ |
+| Eval Explorer (targets, new jobs, results) | http://127.0.0.1:1080/ |
 | Documentation | http://127.0.0.1:1080/docs/ |
 | Admin | http://127.0.0.1:1080/admin/ |
 
@@ -84,7 +93,7 @@ generated from `src/careerbench_runner/conf.py`.
 
 | Path | What |
 |---|---|
-| `src/careerbench_runner/` | CareerBench Runner: settings and `conf.py`, `core` (platform), `content`, `targets` (+ the `echo` and `openrouter` interfaces), `conversation`, `jobs`, `evals`, `compare`, `explorer`, `docs`, `llm` |
+| `src/careerbench_runner/` | CareerBench Runner: settings and `conf.py`, `core` (platform), `content`, `targets` (+ the `echo`, `openrouter` and `anthropic` interfaces), `conversation`, `jobs`, `evals`, `compare`, `explorer`, `docs`, `llm` |
 | `docs/` | Documentation pages and Excalidraw diagrams, served at `/docs/` |
 | `docker/`, `Dockerfile`, `docker-compose.yml` | One image for the api, the workers and beat; the compose stack |
 | `../eval-persona-goal-content/` | The bench content, a sibling checkout next to this one (not part of this repository) |

@@ -45,9 +45,10 @@ TARGET_HELP = format_html(
     "status a job accepts. A <b>static</b> target is an endpoint somebody else runs: name, interface, URL, done. "
     "An interface that starts its own runtimes records what it asked for and what came up "
     "in a panel of its own below the row.</p>"
-    "<p>Create static targets here or with <code>POST /api/targets</code>. Create <b>provisioned</b> targets through the API "
-    "or the bridge (<code>create_target</code>), not here: the interface validates the options and queues the "
-    "provisioning; a row added in the admin would never be provisioned.</p>"
+    "<p>Targets are not added here: a row added in the admin skips the interface, so an Anthropic or OpenRouter "
+    "target would have no model and a provisioned one would never be provisioned. Create targets on the "
+    "Explorer's <a href=\"/targets/new/\">New target</a> page, with <code>POST /api/targets</code>, or through the "
+    "bridge (<code>create_target</code>); the interface validates the options first.</p>"
 )
 
 STATUS_HELP = (
@@ -65,6 +66,9 @@ class TargetAdmin(CompactAdminMixin, admin.ModelAdmin):
     ordering = ("name",)
     date_hierarchy = "created_at"
     readonly_fields = ("uuid", "created_at", "updated_at")
+
+    def has_add_permission(self, request) -> bool:
+        return False
 
     def get_fieldsets(self, request, obj=None):
         return (

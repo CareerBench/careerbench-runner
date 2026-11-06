@@ -30,8 +30,9 @@ router = Router(tags=["Synthetic Data"])
     response={202: JobAcceptedSchema, 429: ConcurrencyErrorSchema},
 )
 async def generate_synthetic_data(request: HttpRequest, payload: JobSubmissionSchema):
-    """Submit a batch job: one transcript per persona × goal × multiplier.
+    """Starts paid work: every conversation is billed by the job's target and the persona model (and the judges with ``auto_evaluate``).
 
+    Submit a batch job: one transcript per persona × goal × multiplier.
     Personas and goals must already be loaded (``just load-content``).
     Omit / null / empty ``persona_ids`` or ``goal_ids`` to use all loaded
     personas / published goals. Each transcript is one conversation with the
@@ -40,6 +41,11 @@ async def generate_synthetic_data(request: HttpRequest, payload: JobSubmissionSc
     ``judges``, ``eval_ids``, ``applicability_*`` and ``judge_mode`` are stored
     on the job and used by auto-eval (and by a later ``evaluate-job`` that
     omits them).
+
+    Every learner turn calls the persona model, every advisor reply calls the
+    target's model (except ``echo``), and ``auto_evaluate`` (on by default
+    here) calls the judges when the job finishes. The Explorer's New job page
+    shows which models and accounts a job will bill before it starts.
     """
     try:
         result = await sync_to_async(JobSubmissionService().submit)(payload)
@@ -62,8 +68,9 @@ async def generate_synthetic_data(request: HttpRequest, payload: JobSubmissionSc
     response={202: JobResumeAcceptedSchema, 429: ConcurrencyErrorSchema},
 )
 async def resume_synthetic_job(request: HttpRequest, payload: JobResumeSchema):
-    """Reset and re-dispatch pending / stuck / failed transcripts on a job.
+    """Starts paid work: every conversation it re-runs is billed by the job's target and the persona model (and the judges with ``auto_evaluate``).
 
+    Reset and re-dispatch pending / stuck / failed transcripts on a job.
     Completed transcripts are left untouched. Incomplete ones are wiped
     (messages, session_ref, metrics) and run again from scratch in a new session.
     """

@@ -3,16 +3,16 @@
 {% block title %}Compare {{ cmp.run_count }} runs{% endblock %}
 
 {% block body %}
-<div class="mx-auto max-w-[1180px] px-[30px] pb-[70px] pt-[30px]">
-  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-    <a class="text-peri hover:opacity-80" href="{% url 'explorer:runs_list' %}">Runs</a>
-    <span class="text-line">/</span>
-    <span class="text-aubergine">Compare</span>
+<div class="mx-auto max-w-[1360px] px-10 pb-[72px] pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:runs_list' %}">All runs</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">Compare</span>
   </div>
 
   <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-    <h1 class="font-display text-[30px] font-semibold leading-none text-aubergine">Comparing {{ cmp.run_count }} runs</h1>
-    <p class="text-[13px] font-light text-mid">
+    <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">Comparing {{ cmp.run_count }} runs</h1>
+    <p class="text-[13px] text-ink-2">
       Deltas show each run's pass rate minus the baseline's. Click <span class="font-medium">Set as baseline</span> on a column to re-anchor.
     </p>
   </div>

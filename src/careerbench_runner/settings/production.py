@@ -4,6 +4,7 @@ from django.core.exceptions import ImproperlyConfigured
 from careerbench_runner.settings.base import *  # noqa: F403
 
 DEBUG = False
+LOCAL_NO_LOGIN = False
 
 # Known development placeholders. A deployment that copies one of these can have
 # session and signing data forged.

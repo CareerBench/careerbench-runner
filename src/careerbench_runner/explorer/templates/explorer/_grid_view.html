@@ -3,11 +3,11 @@ Persona x Goal body. Swapped into #run-body when the grid tab is selected.
 Owns its own scroll region so the matrix sticky headers pin correctly.
 {% endcomment %}
 <div class="flex min-h-0 flex-1 flex-col">
-  <div class="flex flex-wrap items-center gap-3.5 px-[26px] py-3">
+  <div class="flex flex-wrap items-center gap-3.5 px-10 py-3">
     <span class="inline-flex items-center gap-2">
-      <label class="text-xs text-muted">Sort</label>
+      <label class="text-xs text-subtle">Sort</label>
       <select name="sort"
-              class="rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-aubergine"
+              class="rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-ink"
               hx-get="{% url 'explorer:grid' grid.run.uuid %}"
               hx-target="#grid-body" hx-swap="innerHTML" hx-trigger="change">
         <option value="catalog" {% if grid.sort == "catalog" %}selected{% endif %}>catalog order</option>
@@ -18,21 +18,21 @@ Owns its own scroll region so the matrix sticky headers pin correctly.
       </select>
     </span>
     <span class="inline-flex items-center gap-2">
-      <span class="text-xs text-muted">zoom</span>
+      <span class="text-xs text-subtle">zoom</span>
       <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(-6)">&minus;</button>
       <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(6)">+</button>
     </span>
     <span class="flex-1"></span>
     <span class="inline-flex items-center gap-2">
       <span class="text-[11px] font-semibold text-fail-dot">fail</span>
-      <span class="h-3 w-[88px] rounded-md bg-gradient-to-r from-[#e42e28] to-[#10a85a]"></span>
+      <span class="h-3 w-[88px] rounded-md bg-gradient-to-r from-fail-dot via-[#E4DECE] to-pass-dot"></span>
       <span class="text-[11px] font-semibold text-pass-dot">pass</span>
-      <span class="ml-1 h-3 w-3 rounded-sm bg-[rgb(203,198,210)]"></span>
-      <span class="text-[11px] text-muted">N/A</span>
+      <span class="ml-1 h-3 w-3 rounded-sm bg-na-dot"></span>
+      <span class="text-[11px] text-subtle">N/A</span>
     </span>
   </div>
 
-  <div class="min-h-0 flex-1 overflow-auto px-[26px] pb-10" id="grid-scroll" style="--cell-size:48px;">
+  <div class="min-h-0 flex-1 overflow-auto px-10 pb-10" id="grid-scroll" style="--cell-size:48px;">
     <div id="grid-body">
       {% include "explorer/_grid_body.html" %}
     </div>

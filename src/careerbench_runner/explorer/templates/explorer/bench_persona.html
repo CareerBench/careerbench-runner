@@ -1,0 +1,53 @@
+{% extends "explorer/base.html" %}
+{% block title %}{{ page.card.name }} · Personas · {{ project_name }}{% endblock %}
+
+{% block body %}
+{% with card=page.card %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
+  <a href="{% url 'explorer:bench_personas' %}" class="cb-link self-start text-[14px]">&larr; All personas</a>
+
+  <section class="flex flex-wrap items-start gap-6">
+    <span class="cb-avatar cb-avatar-lg cb-tint-{{ card.tint }}" aria-hidden="true">{{ card.initials }}</span>
+    <div class="flex min-w-0 flex-[1_1_520px] flex-col gap-3">
+      <div class="flex flex-wrap gap-1.5">
+        {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Draft</span>{% endif %}
+        {% for stage in page.stage_names %}<span class="cb-badge cb-badge-lg bg-accent-tint text-accent">{{ stage }}</span>{% endfor %}
+        {% for region in page.region_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ region }}</span>{% endfor %}
+        {% for topic in card.topic_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ topic }}</span>{% endfor %}
+        {% for pill in card.pills %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ pill }}</span>{% endfor %}
+      </div>
+      <h1 class="m-0 text-[44px] font-bold leading-[1.1] tracking-[-0.02em]">{{ card.name }}</h1>
+      {% if card.description %}<p class="m-0 max-w-[66ch] text-[18px] leading-[1.55] text-ink-3">{{ card.description }}</p>{% endif %}
+      <span class="cb-mono text-[13px] text-subtle">{{ card.slug }}</span>
+    </div>
+  </section>
+
+  <div class="flex flex-wrap items-start gap-7">
+    <article aria-labelledby="prompt-h" class="cb-card min-w-0 flex-[999_1_640px] px-11 pb-11 pt-9">
+      <div class="flex max-w-[72ch] flex-col gap-1.5">
+        <span class="text-[14px] font-semibold text-accent">Persona prompt</span>
+        <h2 id="prompt-h" class="m-0 mb-1.5 text-[26px] font-bold">Exactly what the simulated learner is told</h2>
+        <p class="m-0 mb-1 text-[14px] text-subtle">The model playing this learner gets this text as-is, plus the goal for the conversation.</p>
+      </div>
+      <div class="cb-prose">{{ page.prompt.html|safe }}</div>
+    </article>
+
+    <aside aria-label="About this persona" class="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+      {% include "explorer/_bench_labels.html" with labels=page.labels %}
+
+      {% if page.similar %}
+      <div class="flex flex-col gap-2.5">
+        <h2 class="m-0 px-1 text-[19px] font-bold">Similar personas</h2>
+        {% for other in page.similar %}
+        <a href="{{ other.url }}" class="cb-card flex flex-col gap-1 rounded-tile px-[18px] py-4">
+          <span class="text-[16px] font-bold">{{ other.name }}</span>
+          {% if other.meta %}<span class="text-[13px] text-ink-2">{{ other.meta }}</span>{% endif %}
+        </a>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </aside>
+  </div>
+</main>
+{% endwith %}
+{% endblock %}

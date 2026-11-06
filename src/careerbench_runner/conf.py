@@ -154,6 +154,8 @@ class DjangoConfig(Section):
     debug: bool = setting("DJANGO_DEBUG", True, "Debug mode (1/0)")
     allowed_hosts: list[str] = setting("DJANGO_ALLOWED_HOSTS", ["localhost", "127.0.0.1", "api"], "Comma-separated Host header allowlist")
     csrf_trusted_origins: list[str] = setting("DJANGO_CSRF_TRUSTED_ORIGINS", [], "Comma-separated origins with scheme (HTTPS admin/explorer)")
+    local_no_login: bool = setting("LOCAL_NO_LOGIN", True, "1: with DEBUG on, a browser on this machine is signed in as a built-in admin (no setup page, no password); only while CAREERBENCH_BIND_HOST is loopback and the page is opened at localhost or 127.0.0.1")
+    bind_host: str = setting("CAREERBENCH_BIND_HOST", "127.0.0.1", "Host address docker compose publishes the ports on; anything but a loopback address turns LOCAL_NO_LOGIN off")
     environment: str = setting("ENVIRONMENT", "local", "Deployment name; the Environment dimension on metrics")
     project_name: str = setting("PROJECT_NAME", "CareerBench Runner", "Display name of this deployment: API title, docs, Explorer and admin headers")
 
@@ -208,14 +210,15 @@ class MetricsConfig(Section):
 @dataclass(frozen=True)
 class ProvidersConfig(Section):
     title = "LLM providers"
-    openai_api_key: str = setting("OPENAI_API_KEY", "", "OpenAI API key (only for an optional additional openai judge)")
+    openai_api_key: str = setting("OPENAI_API_KEY", "", "OpenAI API key (only for an optional additional openai judge); one saved on the Explorer's Settings page takes precedence")
     openai_base_url: str = setting("OPENAI_BASE_URL", "https://api.openai.com", "OpenAI base URL")
-    anthropic_api_key: str = setting("ANTHROPIC_API_KEY", "", "Anthropic API key (anthropic persona LLM, judges, Agent SDK)")
+    anthropic_api_key: str = setting("ANTHROPIC_API_KEY", "", "Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK); one saved on the Explorer's Settings page takes precedence")
     anthropic_base_url: str = setting("ANTHROPIC_BASE_URL", "https://api.anthropic.com", "Anthropic base URL")
     anthropic_thinking_type: str = setting("ANTHROPIC_THINKING_TYPE", "adaptive", "Anthropic thinking mode; with adaptive or enabled, ANTHROPIC_THINKING_EFFORT is also the default persona effort (none otherwise)")
     anthropic_thinking_effort: str = setting("ANTHROPIC_THINKING_EFFORT", "high", "Anthropic thinking effort; also the default persona effort (a job's persona_llm.effort takes precedence)")
-    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM)")
-    openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions)")
+    anthropic_advisor_max_retries: int = setting("ANTHROPIC_ADVISOR_MAX_RETRIES", 3, "Attempts per anthropic advisor reply on 429, 5xx and timeouts")
+    openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence")
+    openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly")
     openrouter_max_retries: int = setting("OPENROUTER_MAX_RETRIES", 3, "Attempts per openrouter advisor reply on 429, 5xx and timeouts")
     shared_cooldown: bool = setting("PROVIDER_SHARED_COOLDOWN", True, "After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py)")
 
@@ -226,11 +229,11 @@ class PersonaConfig(Section):
     provider: str = setting("PERSONA_LLM_PROVIDER", "anthropic", "anthropic, or openrouter (PERSONA_ROLEPLAYING_LLM is then an OpenRouter model id)", parse=persona_provider)
     model: str = setting("PERSONA_ROLEPLAYING_LLM", "claude-sonnet-4-6", "Model that plays the learner; a job's persona_llm override takes precedence")
     temperature: float = setting("PERSONA_TEMPERATURE", 0.7, "Persona sampling temperature")
-    max_retries: int = setting("PERSONA_MAX_RETRIES", 5, "Total attempts per persona LLM call")
+    max_retries: int = setting("PERSONA_MAX_RETRIES", 5, "Total attempts per persona LLM call; empty or cut-off replies are retried too, and every attempt is billed")
     backoff_initial_seconds: float = setting("PERSONA_BACKOFF_INITIAL_SECONDS", 2.0, "Backoff start for provider 429s")
     backoff_max_seconds: float = setting("PERSONA_BACKOFF_MAX_SECONDS", 60.0, "Backoff cap")
     max_retry_after_seconds: float = setting("PERSONA_MAX_RETRY_AFTER_SECONDS", 60.0, "Longest Retry-After honoured")
-    max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 12, "Messages (both sides) before a conversation stops with max_messages")
+    max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 40, "Messages (both sides) before a conversation stops with max_messages")
 
 
 @dataclass(frozen=True)
@@ -244,6 +247,7 @@ class DocsConfig(Section):
 @dataclass(frozen=True)
 class BenchContentConfig(Section):
     title = "Bench content"
+    path: str = setting("CONTENT_PATH", "/eval-persona-goal-content", "Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here)")
     goal_refs_path: str = setting("GOAL_REFS_PATH", "", "YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs")
 
 

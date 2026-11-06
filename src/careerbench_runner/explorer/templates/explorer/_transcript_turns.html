@@ -4,33 +4,33 @@ Used by conversation.html and the compare drilldown columns.
 {% endcomment %}
 {% for turn in turns %}
 <div class="flex w-full flex-col {% if turn.is_advisor %}max-w-[88%] items-start self-start{% else %}ml-auto max-w-[82%] items-end self-end{% endif %}">
-  <div class="mb-1 text-[10px] font-semibold uppercase tracking-[.05em] text-muted">{{ turn.role_label }}</div>
-  <div class="box-border w-max max-w-full px-3.5 py-2.5 text-[13.5px] font-light leading-normal
-    {% if turn.is_advisor %}rounded-[14px_14px_14px_4px] bg-white text-aubergine shadow-bub{% else %}rounded-[14px_14px_4px_14px] bg-aubergine text-white{% endif %}">
+  <div class="font-mono mb-1 text-[10px] uppercase tracking-[.05em] text-subtle">{{ turn.role_label }}</div>
+  <div class="box-border w-max max-w-full px-3.5 py-2.5 text-[13.5px] leading-normal
+    {% if turn.is_advisor %}rounded-[14px_14px_14px_4px] bg-white text-ink shadow-pill{% else %}rounded-[14px_14px_4px_14px] bg-ink text-white{% endif %}">
     {% for seg in turn.segments %}
       {% if seg.kind == "text" %}
       <div class="whitespace-pre-wrap break-words {% if not forloop.first %}mt-2.5{% endif %}">{{ seg.html }}</div>
       {% elif seg.kind == "chiplist" %}
       <div class="mt-2.5 flex flex-wrap gap-1.5" aria-label="Suggested choices">
         {% for item in seg.items %}
-        <span class="inline-flex items-center rounded-full border border-[#d8d4e0] bg-offwhite px-3 py-1.5 text-[12.5px] font-medium text-aubergine">{{ item }}</span>
+        <span class="inline-flex items-center rounded-full border border-line bg-tint px-3 py-1.5 text-[12.5px] font-medium text-ink">{{ item }}</span>
         {% endfor %}
       </div>
       {% elif seg.kind == "buttonlist" %}
       <div class="mt-2.5 flex flex-col gap-2" aria-label="Suggested activities">
         {% for item in seg.items %}
-        <div class="rounded-[10px] border border-[#e0dce8] bg-offwhite px-3 py-2.5">
-          <div class="text-[13px] font-semibold text-aubergine">{{ item.name }}</div>
-          {% if item.description %}<div class="mt-0.5 text-xs leading-snug text-mid">{{ item.description }}</div>{% endif %}
+        <div class="rounded-[10px] border border-line bg-tint px-3 py-2.5">
+          <div class="text-[13px] font-semibold text-ink">{{ item.name }}</div>
+          {% if item.description %}<div class="mt-0.5 text-xs leading-snug text-ink-2">{{ item.description }}</div>{% endif %}
         </div>
         {% endfor %}
       </div>
       {% elif seg.kind == "joblist" %}
       <div class="mt-2.5 flex flex-col gap-2" aria-label="Suggested jobs">
         {% for item in seg.items %}
-        <div class="rounded-[10px] border border-[#e0dce8] bg-offwhite px-3 py-2.5">
-          <div class="text-[13px] font-semibold text-aubergine">{{ item.title }}</div>
-          {% if item.description %}<div class="mt-0.5 text-xs leading-snug text-mid">{{ item.description }}</div>{% endif %}
+        <div class="rounded-[10px] border border-line bg-tint px-3 py-2.5">
+          <div class="text-[13px] font-semibold text-ink">{{ item.title }}</div>
+          {% if item.description %}<div class="mt-0.5 text-xs leading-snug text-ink-2">{{ item.description }}</div>{% endif %}
         </div>
         {% endfor %}
       </div>
@@ -40,13 +40,13 @@ Used by conversation.html and the compare drilldown columns.
     {% endfor %}
   </div>
   {% if turn.is_advisor and turn.events %}
-  <details class="mt-1.5 max-w-full text-[11.5px] text-muted" data-turn-events>
+  <details class="mt-1.5 max-w-full text-[11.5px] text-subtle" data-turn-events>
     <summary class="cursor-pointer select-none">{{ turn.tool_call_count }} tool call{{ turn.tool_call_count|pluralize }} · {{ turn.events|length }} event{{ turn.events|length|pluralize }}</summary>
     <ul class="mt-1 flex flex-col gap-1">
       {% for ev in turn.events %}
-      <li class="rounded-[10px] border border-[#e0dce8] bg-offwhite px-2.5 py-1.5 font-mono text-[11px] leading-snug {% if ev.is_error %}text-[#b42318]{% endif %}">
+      <li class="rounded-[10px] border border-line bg-tint px-2.5 py-1.5 font-mono text-[11px] leading-snug {% if ev.is_error %}text-danger{% endif %}">
         <span class="font-semibold">{{ ev.kind }}</span>{% if ev.name %} · {{ ev.name }}{% endif %}
-        {% if ev.detail %}<div class="mt-0.5 whitespace-pre-wrap break-words text-mid">{{ ev.detail }}</div>{% endif %}
+        {% if ev.detail %}<div class="mt-0.5 whitespace-pre-wrap break-words text-ink-2">{{ ev.detail }}</div>{% endif %}
       </li>
       {% endfor %}
     </ul>

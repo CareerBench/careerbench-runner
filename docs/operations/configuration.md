@@ -13,6 +13,8 @@ locally, the container environment in a deployment).
 | `DJANGO_DEBUG` | `1` | Debug mode (1/0) |
 | `DJANGO_ALLOWED_HOSTS` | `["localhost", "127.0.0.1", "api"]` | Comma-separated Host header allowlist |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | `[]` | Comma-separated origins with scheme (HTTPS admin/explorer) |
+| `LOCAL_NO_LOGIN` | `1` | 1: with DEBUG on, a browser on this machine is signed in as a built-in admin (no setup page, no password); only while CAREERBENCH_BIND_HOST is loopback and the page is opened at localhost or 127.0.0.1 |
+| `CAREERBENCH_BIND_HOST` | `127.0.0.1` | Host address docker compose publishes the ports on; anything but a loopback address turns LOCAL_NO_LOGIN off |
 | `ENVIRONMENT` | `local` | Deployment name; the Environment dimension on metrics |
 | `PROJECT_NAME` | `CareerBench Runner` | Display name of this deployment: API title, docs, Explorer and admin headers |
 
@@ -64,14 +66,15 @@ locally, the container environment in a deployment).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `OPENAI_API_KEY` | *(empty)* | OpenAI API key (only for an optional additional openai judge) |
+| `OPENAI_API_KEY` | *(empty)* | OpenAI API key (only for an optional additional openai judge); one saved on the Explorer's Settings page takes precedence |
 | `OPENAI_BASE_URL` | `https://api.openai.com` | OpenAI base URL |
-| `ANTHROPIC_API_KEY` | *(empty)* | Anthropic API key (anthropic persona LLM, judges, Agent SDK) |
+| `ANTHROPIC_API_KEY` | *(empty)* | Anthropic API key (anthropic persona LLM, the anthropic target interface's advisor, judges, Agent SDK); one saved on the Explorer's Settings page takes precedence |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Anthropic base URL |
 | `ANTHROPIC_THINKING_TYPE` | `adaptive` | Anthropic thinking mode; with adaptive or enabled, ANTHROPIC_THINKING_EFFORT is also the default persona effort (none otherwise) |
 | `ANTHROPIC_THINKING_EFFORT` | `high` | Anthropic thinking effort; also the default persona effort (a job's persona_llm.effort takes precedence) |
-| `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM) |
-| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API root (its /models list and chat completions) |
+| `ANTHROPIC_ADVISOR_MAX_RETRIES` | `3` | Attempts per anthropic advisor reply on 429, 5xx and timeouts |
+| `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly |
 | `OPENROUTER_MAX_RETRIES` | `3` | Attempts per openrouter advisor reply on 429, 5xx and timeouts |
 | `PROVIDER_SHARED_COOLDOWN` | `1` | After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py) |
 
@@ -82,16 +85,17 @@ locally, the container environment in a deployment).
 | `PERSONA_LLM_PROVIDER` | `anthropic` | anthropic, or openrouter (PERSONA_ROLEPLAYING_LLM is then an OpenRouter model id) |
 | `PERSONA_ROLEPLAYING_LLM` | `claude-sonnet-4-6` | Model that plays the learner; a job's persona_llm override takes precedence |
 | `PERSONA_TEMPERATURE` | `0.7` | Persona sampling temperature |
-| `PERSONA_MAX_RETRIES` | `5` | Total attempts per persona LLM call |
+| `PERSONA_MAX_RETRIES` | `5` | Total attempts per persona LLM call; empty or cut-off replies are retried too, and every attempt is billed |
 | `PERSONA_BACKOFF_INITIAL_SECONDS` | `2.0` | Backoff start for provider 429s |
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
 | `PERSONA_MAX_RETRY_AFTER_SECONDS` | `60.0` | Longest Retry-After honoured |
-| `MAX_MESSAGES_PER_TRANSCRIPT` | `12` | Messages (both sides) before a conversation stops with max_messages |
+| `MAX_MESSAGES_PER_TRANSCRIPT` | `40` | Messages (both sides) before a conversation stops with max_messages |
 
 ## Bench content
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `CONTENT_PATH` | `/eval-persona-goal-content` | Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here) |
 | `GOAL_REFS_PATH` | *(empty)* | YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs |
 
 ## Eval / LLM-as-judge

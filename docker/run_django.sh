@@ -11,4 +11,8 @@ case "${DJANGO_SETTINGS_MODULE:-}" in *.settings.production)
         --timeout-graceful-shutdown 30
     ;;
 esac
+# Development applies pending migrations on every start, so a fresh checkout needs no
+# separate migrate step. Production leaves migrations to the deploy, where several
+# replicas start at once.
+python manage.py migrate --noinput
 exec python manage.py runserver 0.0.0.0:8090

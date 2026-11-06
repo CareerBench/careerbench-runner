@@ -1,73 +1,68 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Jobs &middot; {{ project_name }} Explorer{% endblock %}
+{% block title %}Datasets &middot; {{ project_name }}{% endblock %}
 
 {% block body %}
-<div class="mx-auto max-w-[1180px] px-[30px] pb-[60px] pt-[34px]">
-  <div class="mb-2 text-[13px] text-muted">{{ project_name }} Explorer &middot; synthetic data</div>
-
-  <div class="min-w-0">
-    <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-peri">Synthetic jobs</div>
-    <h1 class="mt-2 max-w-[640px] font-display text-[38px] font-semibold leading-[1.08] text-aubergine">
-      Every job is one batch of synthetic conversations.
-    </h1>
-    <p class="mt-3 max-w-[620px] text-[15px] font-light leading-normal text-mid">
-      Jobs appear here the moment they are submitted, so a running batch can be
-      browsed while it generates. Once a job is evaluated, its eval runs show up
-      on the <a class="text-peri hover:opacity-80" href="{% url 'explorer:runs_list' %}">Runs</a> page.
-    </p>
+<main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
+  <div class="flex flex-wrap items-end justify-between gap-5">
+    {% include "explorer/_page_intro.html" with eyebrow="Synthetic data" title="All datasets" lede="Every dataset is one batch of synthetic conversations. Datasets appear here the moment they are submitted, so a running batch can be browsed while it generates." %}
+    {% if perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:job_new' %}" class="cb-btn-primary">+ Generate a dataset</a>{% endif %}
   </div>
 
   {% if jobs %}
-  <div class="mt-6 text-[13px] text-muted">{{ jobs|length }} job{{ jobs|length|pluralize }}</div>
+  <div id="jobs-grid" class="flex flex-col gap-4"{% if any_active %}
+       hx-get="{% url 'explorer:jobs_list' %}" hx-trigger="every 15s" hx-select="#jobs-grid" hx-swap="outerHTML"{% endif %}>
+  <div class="cb-mono text-[13px] text-subtle">{{ jobs|length }} dataset{{ jobs|length|pluralize }}</div>
 
-  <div class="mt-[16px] grid grid-cols-1 gap-[18px] md:grid-cols-2">
+  <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
     {% for job in jobs %}
     <a href="{% url 'explorer:job_detail' job.uuid %}"
-       class="flex flex-col gap-[14px] rounded-card bg-white p-[20px_22px] text-left text-inherit no-underline shadow-card transition duration-200 hover:shadow-[0_4px_14px_rgba(65,58,83,.12)]">
+       class="cb-card flex flex-col gap-[14px] p-[22px_24px] text-left text-inherit no-underline transition duration-200 hover:shadow-lift">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="font-display text-[19px] font-semibold leading-tight text-aubergine">{{ job.name }}</div>
-          <div class="mt-1.5 break-words font-mono text-[11.5px] text-muted">{{ job.system }}</div>
-          <div class="mt-0.5 text-[11.5px] text-muted">{{ job.date|date:"M j, Y, H:i" }}</div>
+          <div class="text-[19px] font-bold leading-tight text-ink">{{ job.name }}</div>
+          <div class="mt-1.5 break-words font-mono text-[11.5px] text-subtle">{{ job.system }}</div>
+          <div class="mt-0.5 text-[11.5px] text-subtle">{{ job.date|date:"M j, Y, H:i" }}</div>
         </div>
         <div class="flex shrink-0 items-center gap-2">
-          <span class="inline-flex h-6 items-center rounded-full bg-purple-100 px-2.5 text-xs font-semibold text-plum">{{ job.advisor_label }}</span>
-          {% if job.target_interface %}<span class="inline-flex h-6 items-center rounded-full border border-line bg-white/70 px-2 text-[10px] font-semibold uppercase tracking-[.05em] text-mid" title="Target interface">{{ job.target_interface }}</span>{% endif %}
-          <span class="inline-flex h-6 items-center rounded-full px-2.5 text-[10px] font-bold uppercase tracking-[.05em] {{ job.status_bg }} {{ job.status_fg }}">{{ job.status_label }}</span>
+          <span class="cb-badge bg-chip text-ink-2">{{ job.advisor_label }}</span>
+          {% if job.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ job.target_interface }}</span>{% endif %}
+          <span class="cb-badge {{ job.status_bg }} {{ job.status_fg }}">{{ job.status_label|capfirst }}</span>
         </div>
       </div>
 
       <div>
-        <div class="flex items-baseline justify-between text-[12.5px] text-mid">
+        <div class="flex items-baseline justify-between text-[12.5px] text-ink-2">
           <div>
-            <strong class="font-semibold text-aubergine">{{ job.transcripts_done }}</strong>
+            <strong class="font-semibold text-ink">{{ job.transcripts_done }}</strong>
             of {{ job.transcripts_total }} conversation{{ job.transcripts_total|pluralize }} done
           </div>
-          <div class="font-semibold text-aubergine">{{ job.progress_pct }}%</div>
+          <div class="font-semibold text-ink">{{ job.progress_pct }}%</div>
         </div>
-        <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
-          <div class="h-full rounded-full {% if job.is_active %}bg-peri{% else %}bg-pass-dot{% endif %}" style="width:{{ job.progress_pct }}%;"></div>
+        <div class="cb-progress mt-1.5" aria-hidden="true">
+          <span class="{% if not job.is_active %}!bg-pass-dot{% endif %}" style="width:{{ job.progress_pct }}%;"></span>
         </div>
-        <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-muted">
+        <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-subtle">
           {% if job.transcripts_in_progress %}<span>{{ job.transcripts_in_progress }} generating</span>{% endif %}
           {% if job.transcripts_pending %}<span>{{ job.transcripts_pending }} pending</span>{% endif %}
           {% if job.transcripts_failed %}<span class="text-fail-fg">{{ job.transcripts_failed }} failed</span>{% endif %}
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 border-t border-[#eee] pt-3 text-[12.5px] text-mid sm:grid-cols-3">
-        <div><span class="text-muted">Personas</span> <strong class="font-semibold text-aubergine">{{ job.persona_count }}</strong></div>
-        <div><span class="text-muted">Goals</span> <strong class="font-semibold text-aubergine">{{ job.goal_count }}</strong></div>
-        <div><span class="text-muted">Eval runs</span> <strong class="font-semibold text-aubergine">{{ job.eval_run_count }}</strong></div>
+      <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 border-t border-divider pt-3 text-[12.5px] text-ink-2 sm:grid-cols-3">
+        <div><span class="text-subtle">Personas</span> <strong class="font-semibold text-ink">{{ job.persona_count }}</strong></div>
+        <div><span class="text-subtle">Goals</span> <strong class="font-semibold text-ink">{{ job.goal_count }}</strong></div>
+        <div><span class="text-subtle">Eval runs</span> <strong class="font-semibold text-ink">{{ job.eval_run_count }}</strong></div>
       </div>
     </a>
     {% endfor %}
   </div>
+  </div>
   {% else %}
-  <div class="py-10 text-center text-sm text-muted">
-    No synthetic jobs found. Submit one via <span class="font-mono">POST /api/generate-synthetic-data</span> to see it here.
+  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
+    No datasets yet. {% if perms.jobs.add_syntheticjob %}<a class="cb-link" href="{% url 'explorer:job_new' %}">Generate one</a>,
+    or {% endif %}submit through <span class="cb-mono">POST /api/generate-synthetic-data</span>.
   </div>
   {% endif %}
-</div>
+</main>
 {% endblock %}

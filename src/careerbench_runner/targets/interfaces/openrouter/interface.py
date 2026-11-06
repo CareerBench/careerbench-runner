@@ -1,16 +1,20 @@
 """An advisor that is a plain LLM served through OpenRouter."""
 from __future__ import annotations
 
+import time
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+import openai
 from django.conf import settings
 from django.db import transaction
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from careerbench_runner.core.errors import MissingProviderKey
 from careerbench_runner.jobs import queues
 from careerbench_runner.llm.openrouter_client import check_model_exists
 from careerbench_runner.targets.enums import TargetStatus
-from careerbench_runner.targets.protocol import TargetSession
+from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
 from careerbench_runner.targets.registry import TargetInterface
 
 if TYPE_CHECKING:
@@ -62,7 +66,7 @@ class OpenRouterInterface(TargetInterface):
 
         options = parse_options(payload.options)
         if not settings.OPENROUTER_API_KEY:
-            raise ValueError("OPENROUTER_API_KEY is not set in this deployment")
+            raise MissingProviderKey("OPENROUTER_API_KEY")
         check_model_exists(options.model)
         with transaction.atomic():
             target = Target.objects.create(
@@ -84,3 +88,50 @@ class OpenRouterInterface(TargetInterface):
         from careerbench_runner.targets.interfaces.openrouter.admin import OpenRouterAdvisorInline
 
         return (OpenRouterAdvisorInline,)
+
+    def send_test_message(self, options: Mapping[str, Any], text: str) -> AdvisorTurn:
+        from careerbench_runner.targets.interfaces.openrouter.models import OpenRouterAdvisor
+
+        parsed = parse_options(dict(options))
+        if not settings.OPENROUTER_API_KEY:
+            raise MissingProviderKey("OPENROUTER_API_KEY")
+        # Unsaved: it only carries the options (and the default system prompt) into the request.
+        advisor = OpenRouterAdvisor(**parsed.model_dump(exclude_none=True))
+        kwargs: dict[str, Any] = {
+            "model": advisor.model,
+            "messages": [
+                {"role": "system", "content": advisor.system_prompt},
+                {"role": "user", "content": text},
+            ],
+        }
+        if advisor.temperature is not None:
+            kwargs["temperature"] = advisor.temperature
+        if advisor.max_tokens is not None:
+            kwargs["max_tokens"] = advisor.max_tokens
+        client = openai.OpenAI(
+            api_key=settings.OPENROUTER_API_KEY, base_url=settings.OPENROUTER_BASE_URL, max_retries=0, timeout=60.0
+        )
+        started = time.monotonic()
+        try:
+            response = client.chat.completions.create(**kwargs)
+        except openai.OpenAIError as exc:
+            status = getattr(exc, "status_code", None)
+            raise ValueError(f"OpenRouter {status or type(exc).__name__}: {exc}") from exc
+        finally:
+            client.close()
+        elapsed_ms = (time.monotonic() - started) * 1000
+        choice = (response.choices or [None])[0]
+        reply = ""
+        if choice is not None:
+            reply = (choice.message.content or "").strip()
+        if not reply:
+            raise ValueError("OpenRouter returned an empty reply")
+        usage = response.usage
+        return AdvisorTurn(
+            advisor_text=reply,
+            usage_data={
+                "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
+                "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
+            },
+            latency_data={"total_duration_ms": elapsed_ms},
+        )

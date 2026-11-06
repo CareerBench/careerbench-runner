@@ -21,7 +21,6 @@ class EvalRunListTests(TestCase):
         target = TargetService().default()
         self.job = SyntheticJob.objects.create(name="job", target=target, status=JobStatus.COMPLETED)
         other_job = SyntheticJob.objects.create(name="other", target=target)
-        tx = Transcript.objects.create(parent_job=self.job, persona=persona, status=TranscriptStatus.COMPLETED)
         definition = EvalDefinition.objects.create(
             content_id=uuid.uuid4(), slug="e", name="E", judge_body="j", content_hash="h"
         )
@@ -33,11 +32,18 @@ class EvalRunListTests(TestCase):
             applicability_model="anthropic/m",
         )
         EvalRun.objects.create(name="run-2", synthetic_job=other_job, status=JobStatus.PENDING)
-        common = dict(eval_run=self.run, transcript=tx, eval_definition=definition, eval_tree="h")
-        EvalResult.objects.create(applicable=True, passed=True, status=EvalResultStatus.COMPLETED, **common)
-        EvalResult.objects.create(applicable=True, passed=False, status=EvalResultStatus.COMPLETED, **common)
-        EvalResult.objects.create(applicable=False, passed=None, status=EvalResultStatus.COMPLETED, **common)
-        EvalResult.objects.create(applicable=True, passed=None, error=True, status=EvalResultStatus.FAILED, **common)
+        # Totals count conversation × eval pairs, so each outcome gets its own conversation.
+        outcomes = [
+            dict(applicable=True, passed=True, status=EvalResultStatus.COMPLETED),
+            dict(applicable=True, passed=False, status=EvalResultStatus.COMPLETED),
+            dict(applicable=False, passed=None, status=EvalResultStatus.COMPLETED),
+            dict(applicable=True, passed=None, error=True, status=EvalResultStatus.FAILED),
+        ]
+        for outcome in outcomes:
+            tx = Transcript.objects.create(parent_job=self.job, persona=persona, status=TranscriptStatus.COMPLETED)
+            EvalResult.objects.create(
+                eval_run=self.run, transcript=tx, eval_definition=definition, eval_tree="h", **outcome
+            )
 
     def test_list_with_totals(self) -> None:
         resp = self.client.get("/api/eval-runs")

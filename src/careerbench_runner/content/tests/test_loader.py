@@ -1,15 +1,33 @@
-"""Content loader: goals without external refs load with a warning."""
+"""Content loader: goal refs, labels, drafts, judge_config and label vocabularies."""
 from __future__ import annotations
 
 import subprocess
 import tempfile
 import uuid
+from collections.abc import Sequence
 from pathlib import Path
 
 from django.test import TestCase
 
 from careerbench_runner.content.loader import ContentLoader
-from careerbench_runner.content.models import GoalDefinition
+from careerbench_runner.content.models import ContentSnapshot, ContentStatus, EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.targets.interfaces.echo.session import EchoSession
+from careerbench_runner.targets.protocol import TargetSession
+from careerbench_runner.targets.registry import TargetInterface, registry
+
+
+class NeedsExternalId(TargetInterface):
+    """An advisor that starts each conversation from its own id for the goal."""
+
+    key = "needs_ref"
+
+    def session_class(self) -> type[TargetSession]:
+        return EchoSession
+
+    def validate_goals(self, goals: Sequence[GoalDefinition]) -> None:
+        for goal in goals:
+            if "external_id" not in goal.external_refs:
+                raise ValueError(f"no external_id for {goal.slug}")
 
 
 def _git(repo: Path, *args: str) -> None:
@@ -51,18 +69,27 @@ class GoalLoaderTests(TestCase):
         with self.assertRaises(FileNotFoundError):
             ContentLoader(self.root, goal_map_path=self.root / "absent.yaml").load()
 
-    def test_unmapped_published_goal_loads_with_warning(self) -> None:
+    def test_unmapped_goals_raise_no_warning_when_every_interface_runs_them(self) -> None:
         result = ContentLoader(self.root, goal_map_path=self.map_path).load()
         self.assertEqual(result.goals.errors, [])
         self.assertEqual(result.goals.created, 2)
-        self.assertEqual(len(result.goals.warnings), 1)
-        self.assertIn("unmapped_goal", result.goals.warnings[0])
-        self.assertIn("no external refs", result.goals.warnings[0])
+        self.assertEqual(result.goals.warnings, [])
         mapped = GoalDefinition.objects.get(content_id=self.mapped_id)
         unmapped = GoalDefinition.objects.get(content_id=self.unmapped_id)
         self.assertEqual(mapped.external_refs, {"external_id": str(self.ref)})
         self.assertEqual(unmapped.external_refs, {})
         self.assertEqual(unmapped.status, "published")
+
+    def test_an_interface_that_needs_a_ref_is_warned_about_each_unmapped_goal(self) -> None:
+        registry.register(NeedsExternalId)
+        self.addCleanup(registry.unregister, NeedsExternalId.key)
+        for load in ("first", "unchanged reload"):
+            with self.subTest(load=load):
+                result = ContentLoader(self.root, goal_map_path=self.map_path).load()
+                self.assertEqual(
+                    result.goals.warnings,
+                    ["goals/unmapped_goal: can't run on needs_ref targets: no external_id for unmapped_goal"],
+                )
 
     def test_a_map_only_change_updates_the_refs_of_unchanged_goals(self) -> None:
         ContentLoader(self.root, goal_map_path=self.map_path).load()
@@ -72,3 +99,86 @@ class GoalLoaderTests(TestCase):
         self.assertEqual((result.goals.updated, result.goals.skipped, result.goals.errors), (1, 1, []))
         mapped = GoalDefinition.objects.get(content_id=self.mapped_id)
         self.assertEqual(mapped.external_refs, {"external_id": str(new_ref)})
+
+
+EVAL_JUDGE = """---
+id: {content_id}
+name: {name}
+status: {status}
+judge_config:
+  type: majority_vote
+  model: anthropic/claude-opus-4-6
+  votes: 3
+  effort: high
+---
+Did the advisor do the thing?
+"""
+
+EVAL_LABELS = """evals:
+  published_eval:
+    priority: critical
+    skill_area: [job_search, networking]
+"""
+
+EVAL_VOCABULARY = """dimensions:
+  skill_area:
+    values:
+      job_search: {}
+      networking: {}
+  priority:
+    values:
+      critical: {}
+      core: {}
+"""
+
+
+class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.published_id, self.draft_id, self.persona_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        for slug, cid, status in (("published_eval", self.published_id, "published"), ("draft_eval", self.draft_id, "draft")):
+            eval_dir = self.root / "evals" / slug
+            eval_dir.mkdir(parents=True)
+            (eval_dir / "judge.md").write_text(EVAL_JUDGE.format(content_id=cid, name=slug, status=status))
+        (self.root / "evals" / "eval_labels.yml").write_text(EVAL_LABELS)
+        schema_dir = self.root / "evals" / "_schemas" / "content"
+        schema_dir.mkdir(parents=True)
+        (schema_dir / "labels.yml").write_text(EVAL_VOCABULARY)
+        persona_dir = self.root / "personas" / "career_changer"
+        persona_dir.mkdir(parents=True)
+        (persona_dir / "persona.md").write_text(f"---\nid: {self.persona_id}\nstatus: published\n---\nA career changer.\n")
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_labels_status_and_judge_config_are_stored(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.errors, [])
+        published = EvalDefinition.objects.get(content_id=self.published_id)
+        draft = EvalDefinition.objects.get(content_id=self.draft_id)
+        self.assertEqual(published.status, ContentStatus.PUBLISHED)
+        self.assertEqual(draft.status, ContentStatus.DRAFT)
+        self.assertEqual(published.labels, {"priority": "critical", "skill_area": ["job_search", "networking"]})
+        self.assertEqual(draft.labels, {})
+        self.assertEqual(
+            published.judge_config,
+            {"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3, "effort": "high"},
+        )
+
+    def test_a_missing_label_file_means_no_labels_not_an_error(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.personas.errors, [])
+        persona = Persona.objects.get(content_id=self.persona_id)
+        self.assertEqual(persona.labels, {})
+
+    def test_the_vocabulary_keeps_the_file_order(self) -> None:
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        skill_area = snapshot.vocabularies["evals"]["skill_area"]
+        self.assertEqual(skill_area["position"], 0)
+        self.assertEqual(skill_area["order"], ["job_search", "networking"])
+        self.assertEqual(snapshot.vocabularies["personas"], {})

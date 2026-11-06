@@ -12,14 +12,21 @@ from careerbench_runner.llm.openai_client import OpenAIClient
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 
 
+def fetch_model_list() -> list[dict[str, Any]]:
+    """OpenRouter's public model catalogue (no key needed). Raises ``httpx.HTTPError``, or
+    ``ValueError`` when the body isn't JSON."""
+    resp = httpx.get(f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/models", timeout=10.0)
+    resp.raise_for_status()
+    return resp.json().get("data", [])
+
+
 def check_model_exists(model: str) -> None:
     """Reject a model id OpenRouter does not serve, so a typo fails here and not in every transcript."""
     try:
-        resp = httpx.get(f"{settings.OPENROUTER_BASE_URL.rstrip('/')}/models", timeout=10.0)
-        resp.raise_for_status()
-        known = {m.get("id") for m in resp.json().get("data", [])}
+        catalogue = fetch_model_list()
     except (httpx.HTTPError, ValueError) as exc:
         raise ValueError(f"Could not check the model against OpenRouter's model list: {exc}") from exc
+    known = {m.get("id") for m in catalogue}
     if model not in known:
         raise ValueError(f"OpenRouter does not serve a model called {model!r} (GET /models)")
 

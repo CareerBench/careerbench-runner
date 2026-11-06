@@ -1,0 +1,27 @@
+{% comment %}
+The "What will run" card. Values carrying data-summary="<key>" are rewritten live by the page script;
+the server renders the same values for the first paint and for browsers without JavaScript.
+{% endcomment %}
+<div class="cb-card flex flex-col gap-4 p-6">
+  <h2 class="m-0 text-[19px] font-bold">What will run</h2>
+  <div class="flex flex-col gap-0.5">
+    <span class="text-[40px] font-bold leading-[1.1] text-accent" data-summary="total">{{ summary.total }}</span>
+    <span class="text-[14px] text-ink-2" data-summary="caption">{{ summary.caption }}</span>
+  </div>
+  <div class="flex flex-col gap-2 border-t border-divider pt-3">
+    {% for row in summary.rows %}
+    <div class="flex justify-between gap-3 text-[14px]">
+      <span class="text-subtle">{{ row.label }}</span>
+      <span class="text-right font-semibold" data-summary="{{ row.key }}">{{ row.value }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% if content_version %}
+  <div class="flex justify-between gap-3 rounded-[10px] bg-tint px-3 py-2.5 text-[13px]">
+    <span class="shrink-0 text-subtle">Content version</span>
+    <span class="cb-mono min-w-0 truncate" title="{{ content_version }}">{{ content_version }}</span>
+  </div>
+  {% endif %}
+  <button type="submit" name="action" value="review" class="cb-btn-primary cb-btn-block" data-summary-launch>{{ button_label }}</button>
+  <span class="cb-help" data-summary="note">{{ summary.note }}</span>
+</div>

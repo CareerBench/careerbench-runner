@@ -6,7 +6,7 @@ from typing import Any
 
 from careerbench_runner.jobs import queues
 from careerbench_runner.targets.enums import TargetStatus
-from careerbench_runner.targets.protocol import TargetSession
+from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
 from careerbench_runner.targets.registry import TargetInterface
 
 DEFAULT_TARGET_NAME = "echo"
@@ -52,3 +52,8 @@ class EchoInterface(TargetInterface):
     def describe_target_options(self, options: Mapping[str, Any] | None) -> str:
         prefix = (options or {}).get("prefix")
         return f"echo, prefix {prefix!r}" if prefix else ""
+
+    def send_test_message(self, options: Mapping[str, Any], text: str) -> AdvisorTurn:
+        if options:
+            raise ValueError("echo targets take no options")
+        return AdvisorTurn(advisor_text=f"You said: {text}", latency_data={"total_duration_ms": 0})
