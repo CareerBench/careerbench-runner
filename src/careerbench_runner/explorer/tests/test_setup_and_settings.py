@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from celery.signals import task_prerun
 from django.conf import settings
@@ -218,7 +219,11 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
     def test_nothing_saved_leaves_the_setting_alone(self) -> None:
         self.client.get("/settings/")
         self.assertEqual(settings.ANTHROPIC_API_KEY, "key-from-env-file")
-        response = self.client.get("/settings/")
+        # The page reads .env keys from settings.CAREERBENCH, which override_settings doesn't
+        # reach, so stand in an .env key here rather than depend on the machine's own .env.
+        env_keys = {"anthropic": "key-from-env-file"}
+        with patch("careerbench_runner.core.provider_keys.env_key", lambda provider: env_keys.get(provider, "")):
+            response = self.client.get("/settings/")
         self.assertContains(response, "from the .env")
 
     def test_an_empty_key_is_not_saved(self) -> None:

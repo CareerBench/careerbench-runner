@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import anthropic
 from asgiref.sync import async_to_sync
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 from pydantic import BaseModel
 
 from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS, AnthropicClient
@@ -63,6 +63,7 @@ class AnthropicKwargsTests(SimpleTestCase):
             with self.assertRaises(AnthropicError):
                 async_to_sync(client.generate_structured)("judge this", "claude-test", Verdict)
 
+    @override_settings(ANTHROPIC_API_KEY="test")
     def test_per_judge_effort_enables_adaptive_thinking(self) -> None:
         from careerbench_runner.llm.factory import create_llm_client
 
