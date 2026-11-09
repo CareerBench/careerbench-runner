@@ -30,8 +30,7 @@ the guidance millions receive is actually worth trusting.
 
 ## This repository: CareerBench Runner
 
-Two things carry the name. The **bench** is content: personas, goals and evals, kept in
-a sibling repository checked out as `eval-persona-goal-content`.
+CareerBench Runner is a software package for running the benchmark. The **careerbench-content** repo is a sibling repository that contains user personas, goals and evals. During development, this repo is called `eval-persona-goal-content`, but its name at launch will be either `careerbench` or `careerbench-content`. 
 **CareerBench Runner**, this codebase, runs the bench against an advisor. A persona (a scripted
 learner played by an LLM) talks to an **advisor target** for a few turns towards a goal;
 every conversation is judged against the evals by a panel of LLM judges, one call per pair or
