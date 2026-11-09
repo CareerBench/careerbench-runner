@@ -51,23 +51,78 @@ Start with [What CareerBench Runner is](./docs/index.md),
 
 ## Quick start
 
-```bash
-git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
-just build && just up -d
+You need Docker (Docker Desktop, or Docker Engine with the Compose plugin). No API keys are
+needed to start the Runner or to browse the bench; keys are only needed to run jobs (see
+[Keys](#keys) below).
+
+**1. Put the bench content next to this folder.** The Runner reads it from a sibling folder
+named `eval-persona-goal-content`:
+
+```text
+some-folder/
+├── careerbench-runner/           this repository
+└── eval-persona-goal-content/    the bench content
 ```
 
-Then open http://127.0.0.1:1080/; no account or password is needed while the runner only
-listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`). On **Settings**, add a
-provider key and click **Load content**; then create a target and start a job from **New job**.
-[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
-with Swagger or curl. Keys can also go in `.env` (copy `.env.example`), and `just admin`,
-`just load-content` and `just apikey-create` still do the same from a terminal.
+```bash
+git clone https://github.com/CareerVillage/eval-persona-goal-content.git ../eval-persona-goal-content
+```
 
-[`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) holds two
-personas and two goals, enough to run jobs; it has no evals yet, so eval runs need content
-of your own. Any repository in the bench content layout (published `personas/`, `goals/` and
-`evals/`, see [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in
-for the bench content; check it out as `../eval-persona-goal-content`.
+If your copy of the content has another name or lives elsewhere, set
+`CAREERBENCH_CONTENT_DIR` in `.env` to its path instead (relative to this folder, or
+absolute), for example `CAREERBENCH_CONTENT_DIR=../careerbench-content`. The content folder
+must be a git checkout, because the Runner records which commit it loaded.
+
+**2. Start the Runner** from this folder. The first build takes a few minutes:
+
+```bash
+docker compose up -d --build
+```
+
+([`just`](https://github.com/casey/just) users: `just build && just up -d` does the same. Every
+`just` command is a one-line `docker compose` command; see the [`justfile`](./justfile).)
+
+**3. Open http://127.0.0.1:1080/** and go to **Settings**. Click **Load content** to load the
+personas, goals and evals. No account or password is needed while the Runner only listens on
+this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
+
+You can now browse the bench under **Bench content**. To run it, add a provider key on
+**Settings**, then create a target and start a job from **New job**.
+[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
+with Swagger or curl. `just admin`, `just load-content` and `just apikey-create` do the same
+from a terminal.
+
+To stop the Runner, run `docker compose down` from this folder. Your data is kept for next
+time; `docker compose down -v` deletes it too.
+
+**Already ran the Runner from another folder named `careerbench-runner`?** Docker Compose
+names a stack after its folder, so a second copy would share the first one's database. Give
+the new copy its own name with `-p` on every command (for example
+`docker compose -p careerbench-checkpoint up -d --build`), and stop the other stack first or
+change the ports in `.env` (`CAREERBENCH_PORT` and friends), because both use port 1080.
+
+[`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) is a small
+stand-in for the bench content: two personas and two goals, enough to try a job, and no evals.
+Any repository in the bench content layout (published `personas/`, `goals/` and `evals/`, see
+[Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in for the bench
+content.
+
+### Keys
+
+Save keys on the **Settings** page, or put them in `.env` (copy `.env.example`); a key saved on
+Settings wins over `.env`.
+
+| Key | Needed for |
+|---|---|
+| none | Starting the Runner, loading content and browsing personas, goals and evals |
+| `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
+| `OPENAI_API_KEY` | Evals whose judges include OpenAI models. Each eval's page in the Explorer lists its judges under **Judged by**. Without the key, those evals' judge calls fail |
+| `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
+
+**Judges from other vendors.** An eval's judge can be any `vendor/model`. `anthropic/…` and
+`openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes
+through [OpenRouter](https://openrouter.ai/models) and needs only `OPENROUTER_API_KEY`. No code
+change is needed.
 
 Two single-key setups:
 
