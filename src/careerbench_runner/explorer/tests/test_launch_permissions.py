@@ -128,12 +128,10 @@ class LaunchPermissionTests(TestCase):
         launcher = client_for("launcher@example.com", superuser=True)
         self.assertContains(launcher.get(f"/jobs/{self.job.uuid}/"), "Set up an evaluation")
 
-    def test_home_sends_a_staff_user_without_permissions_to_the_dataset_list(self) -> None:
-        self.assertRedirects(self.viewer.get("/"), "/jobs/", fetch_redirect_response=False)
-
-    def test_home_sends_a_launcher_to_the_dataset_form(self) -> None:
+    def test_home_sends_everyone_to_start_here(self) -> None:
+        self.assertRedirects(self.viewer.get("/"), "/start/", fetch_redirect_response=False)
         launcher = client_for("dataset@example.com", "jobs.add_syntheticjob")
-        self.assertRedirects(launcher.get("/"), "/jobs/new/", fetch_redirect_response=False)
+        self.assertRedirects(launcher.get("/"), "/start/", fetch_redirect_response=False)
 
     def test_each_permission_opens_only_its_own_pages(self) -> None:
         allowed = {

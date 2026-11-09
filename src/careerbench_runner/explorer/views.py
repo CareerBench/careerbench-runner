@@ -109,10 +109,8 @@ def _load_compare_runs(request: HttpRequest) -> list[EvalRun] | None:
 
 
 def home(request: HttpRequest) -> HttpResponse:
-    """Staff who can't launch land on the dataset list; everyone else on the dataset form (or its login)."""
-    if request.user.is_staff and not request.user.has_perm("jobs.add_syntheticjob"):
-        return redirect("explorer:jobs_list")
-    return redirect("explorer:job_new")
+    """Everyone lands on Start here (or its login)."""
+    return redirect("explorer:start_here")
 
 
 @staff_member_required

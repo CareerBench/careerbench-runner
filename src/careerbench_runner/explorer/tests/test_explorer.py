@@ -164,9 +164,17 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         )
         self.client = Client()
 
-    def test_home_is_synthetic_data(self) -> None:
+    def test_home_is_start_here(self) -> None:
         response = self.client.get("/")
-        self.assertRedirects(response, "/jobs/new/", fetch_redirect_response=False)
+        self.assertRedirects(response, "/start/", fetch_redirect_response=False)
+
+    def test_start_here_renders_its_markdown_and_is_first_in_the_sidebar(self) -> None:
+        self.client.force_login(self.staff)
+        response = self.client.get("/start/")
+        self.assertContains(response, "<h1>Start here</h1>", html=True)
+        nav = response.content.decode().split('aria-label="Primary"', 1)[1]
+        self.assertLess(nav.index("Start here"), nav.index("Bench content"))
+        self.assertLess(nav.index("Bench content"), nav.index("Explore results"))
 
     def test_staff_required(self) -> None:
         response = self.client.get("/runs/")

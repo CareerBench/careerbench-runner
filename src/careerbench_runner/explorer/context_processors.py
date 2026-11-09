@@ -6,6 +6,7 @@ from django.http import HttpRequest
 # A run's grid and evals tabs belong to Runs, not to the Evals explorer; only the
 # new-evaluation form stays under Evaluations.
 NAV_SECTIONS = {
+    "start_here": "start",
     "bench_evals": "evals",
     "bench_eval": "evals",
     "bench_personas": "personas",

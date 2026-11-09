@@ -14,6 +14,15 @@
       <span class="cb-badge bg-ink text-white">Runner</span>
     </a>
     <nav aria-label="Primary" class="flex flex-1 flex-col gap-6">
+      <div class="cb-nav-group">
+        <a href="{% url 'explorer:start_here' %}" class="cb-nav-link" {% if nav_section == "start" %}aria-current="page"{% endif %}>Start here</a>
+      </div>
+      <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
+        <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
+        <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Evals</a>
+        <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
+        <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
+      </div>
       {% if perms.targets.add_target or perms.jobs.add_syntheticjob or perms.jobs.add_evalrun %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-run">
         <span id="nav-run" class="cb-nav-group-label">Run a benchmark</span>
@@ -27,12 +36,6 @@
         {% if not perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}>Datasets</a>{% endif %}
         {% if not perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}>Targets</a>{% endif %}
         <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
-      </div>
-      <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
-        <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
-        <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Evals</a>
-        <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
-        <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
       </div>
       <div class="cb-nav-group" role="group" aria-labelledby="nav-soon">
         <span id="nav-soon" class="cb-nav-group-label">Coming soon</span>
