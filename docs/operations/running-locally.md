@@ -33,6 +33,10 @@ What the containers see:
 | `docs/` | `/src/app/docs` (read-only) | Served at `/docs/` as you edit |
 | `reports/` | `/src/app/reports` | Where `just eval-report` writes |
 
+The content checkout doesn't have to be called `eval-persona-goal-content`: set
+`CAREERBENCH_CONTENT_DIR` in `.env` to its path (relative to this folder, or absolute) and
+run `just up -d`. The path inside the containers stays `/eval-persona-goal-content`.
+
 ## First-time setup
 
 ```bash

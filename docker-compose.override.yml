@@ -6,7 +6,7 @@ x-dev-mounts: &dev-mounts
   - ./manage.py:/src/app/manage.py:ro
   - ./docs:/src/app/docs:ro
   - ./reports:/src/app/reports
-  - ../eval-persona-goal-content:/eval-persona-goal-content:ro
+  - ${CAREERBENCH_CONTENT_DIR:-../eval-persona-goal-content}:/eval-persona-goal-content:ro
 
 services:
   # Loopback only by default: the database password is the well-known default and Redis has none.
