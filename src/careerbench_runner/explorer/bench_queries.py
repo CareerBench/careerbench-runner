@@ -66,7 +66,8 @@ BROWSE_COPY = {
     },
 }
 
-EVAL_SORTS = [("priority", "Priority"), ("confidence", "Confidence"), ("name", "A–Z")]
+EVAL_SORTS = [("confidence", "Confidence"), ("priority", "Priority"), ("name", "A–Z")]
+EVAL_DEFAULT_SORT = "confidence"
 
 PRIORITY_BADGE_CLASSES = {
     "critical": "bg-danger-soft text-danger",
@@ -350,6 +351,7 @@ class BrowsePage:
     shown_count: int
     total_count: int
     content_version: str
+    default_sort: str = EVAL_DEFAULT_SORT
 
 
 def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
@@ -364,11 +366,11 @@ def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelect
 def browse_sort(kind: str, params: QueryDict) -> str:
     if kind != KIND_EVALS:
         return "name"
-    requested = params.get("sort", "priority")
+    requested = params.get("sort", EVAL_DEFAULT_SORT)
     known = [value for value, _label in EVAL_SORTS]
     if requested in known:
         return requested
-    return "priority"
+    return EVAL_DEFAULT_SORT
 
 
 def text_matches(card: BenchCard, query: str) -> bool:
