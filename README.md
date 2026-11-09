@@ -1,5 +1,7 @@
 # CareerBench
 
+> **Pre-release: embargoed.** This repository is shared in confidence ahead of its public release. Until the embargo lifts (target: December 7, 2026), access is restricted and all rights are reserved. Please do not redistribute it. The open-source license in this repository takes effect when the embargo is lifted.
+
 **CareerBench** is a standardized quality-evaluation system for AI career coaching — a bench
 focused on career navigation. It is a structured collection of evals that measures how well an
 AI tool handles real-world career-navigation tasks, grounded in coaching pedagogy and in
