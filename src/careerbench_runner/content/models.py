@@ -26,7 +26,7 @@ class PersonaManager(models.Manager.from_queryset(PersonaQuerySet)):
 
 class ContentStatus(models.TextChoices):
     PUBLISHED = "published", "Published"
-    DRAFT = "draft", "Draft"
+    PROPOSED = "proposed", "Proposed"
 
 
 class Persona(UUIDModel, TimestampedModel):
@@ -63,7 +63,7 @@ class Persona(UUIDModel, TimestampedModel):
 
 
 class GoalDefinition(UUIDModel, TimestampedModel):
-    """Goal fixture from goals/<slug>/goal.md, published or draft."""
+    """Goal fixture from goals/<slug>/goal.md, published or proposed."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)
@@ -91,7 +91,7 @@ class GoalDefinition(UUIDModel, TimestampedModel):
 
 
 class EvalDefinition(UUIDModel, TimestampedModel):
-    """Eval fixture from evals/<slug>/, published or draft."""
+    """Eval fixture from evals/<slug>/, published or proposed."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)

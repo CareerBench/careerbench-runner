@@ -73,7 +73,7 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         make_eval("facts", priority="critical")
         make_eval("tailor_to_jd", labels={"content_category": ["resume"]})
         make_eval("resume_format", priority="nice_to_have")
-        make_eval("draft_eval", status="draft")
+        make_eval("draft_eval", status="proposed")
 
     def test_lists_published_evals_and_hides_drafts(self) -> None:
         response = self.client.get("/bench/evals/")
@@ -81,7 +81,7 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(shown_heading(html), (3, 3))
         self.assertIn("main @ 3f2a91c", html)
-        self.assertIn("Show drafts (1)", html)
+        self.assertIn("Show proposed (1)", html)
 
     def test_drafts_toggle_includes_drafts(self) -> None:
         html = self.client.get("/bench/evals/?drafts=1").content.decode()
@@ -187,7 +187,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         make_persona("close_match", labels={"engagement_style": "terse", "career_stage": "college"})
         make_persona("partial_match", labels={"engagement_style": "terse", "career_stage": "senior"})
         make_persona("no_match", labels={"engagement_style": "detailed", "career_stage": "senior"})
-        make_persona("draft_match", labels=base, status="draft")
+        make_persona("draft_match", labels=base, status="proposed")
 
         page = bench_queries.persona_page("subject")
         self.assertEqual([card.slug for card in page.similar], ["close_match", "partial_match"])

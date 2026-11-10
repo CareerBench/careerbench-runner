@@ -471,7 +471,7 @@ class EvaluateForm(forms.Form):
     evals = EvalChoiceField(
         queryset=EvalDefinition.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
     )
-    include_drafts = forms.BooleanField(required=False, label="Include draft evals")
+    include_drafts = forms.BooleanField(required=False, label="Include proposed evals")
     judge_source = forms.ChoiceField(
         choices=JUDGE_SOURCE_CHOICES, initial=JUDGE_SOURCE_CONFIGURED, widget=forms.RadioSelect
     )
@@ -507,7 +507,7 @@ class EvaluateForm(forms.Form):
         for eval_definition in self.eval_rows:
             if cleaned.get("include_drafts") or eval_definition.status == ContentStatus.PUBLISHED:
                 candidates.append(eval_definition)
-        # A ticked draft stays hidden, and isn't sent, while Include draft evals is off.
+        # A ticked proposed eval stays hidden, and isn't sent, while Include proposed evals is off.
         ticked = set(cleaned.get("evals", []))
         picked = [eval_definition for eval_definition in candidates if eval_definition in ticked]
         mode = cleaned.get("eval_mode", MODE_ALL)

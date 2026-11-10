@@ -660,7 +660,7 @@ def evaluate_summary(form: EvaluateForm, eval_pool: ContentPool, tiles: list[Dat
     eval_count = eval_pool.count
     evals_text = f"{eval_count}"
     if form["include_drafts"].value() is True:
-        evals_text += " (with drafts)"
+        evals_text += " (with proposed)"
     if conversations and eval_count:
         note = "Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower."
     else:

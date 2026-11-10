@@ -29,7 +29,7 @@
           {% if page.draft_count %}
           <label class="flex cursor-pointer items-center gap-2 text-[14px] text-ink-2">
             <input type="checkbox" name="drafts" value="1" class="h-[18px] w-[18px]"{% if page.show_drafts %} checked{% endif %}>
-            Show drafts ({{ page.draft_count }})
+            Show proposed ({{ page.draft_count }})
           </label>
           {% endif %}
           {% if page.sorts %}

@@ -57,7 +57,7 @@
         {% include "explorer/_pool_pick.html" %}
         <label class="flex min-h-10 items-center gap-2.5">
           <input type="checkbox" name="{{ form.include_drafts.html_name }}" data-pool-drafts{% if form.include_drafts.value is True %} checked{% endif %}>
-          <span class="text-[14px]">{{ form.include_drafts.label }} <span class="text-subtle">({{ draft_count }} draft{{ draft_count|pluralize }})</span></span>
+          <span class="text-[14px]">{{ form.include_drafts.label }} <span class="text-subtle">({{ draft_count }} proposed)</span></span>
         </label>
         {% for error in pool.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
       </fieldset>
@@ -153,7 +153,7 @@
       setSummary('total', fmt(conversations * evals.length));
       setSummary('caption', 'conversation \u00d7 eval pairs (' + fmt(conversations) + ' conversations \u00d7 ' + evals.length + ' evals)');
       setSummary('dataset', dataset ? dataset.getAttribute('data-title') : '\u2014');
-      setSummary('evals', evals.length + (drafts && drafts.checked ? ' (with drafts)' : ''));
+      setSummary('evals', evals.length + (drafts && drafts.checked ? ' (with proposed)' : ''));
       setSummary('judges', isOverride ? 'Override' : 'As configured');
       setSummary('calls', fmt(conversations * slots));
 

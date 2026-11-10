@@ -95,7 +95,7 @@ class EvalRunSubmissionSchema(Schema):
     )
     include_drafts: bool = Field(
         False,
-        description="Also run draft evals (with eval_ids omitted), or accept draft ids in eval_ids.",
+        description="Also run proposed evals (with eval_ids omitted), or accept proposed eval ids in eval_ids.",
     )
     applicability_model: str | None = None
     applicability_provider: str | None = Field(None, description="anthropic only")

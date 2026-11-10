@@ -289,7 +289,7 @@ class NewJobTests(StaffClientMixin, TestCase):
 
     def test_all_published_uses_every_published_persona_and_skips_drafts(self) -> None:
         Persona.objects.create(user_persona="Another.", slug="another", name="Another learner")
-        Persona.objects.create(user_persona="Draft.", slug="draft", name="Draft learner", status="draft")
+        Persona.objects.create(user_persona="Draft.", slug="draft", name="Draft learner", status="proposed")
         target = TargetService().default()
         with patch(DISPATCH):
             self.client.post("/jobs/new/", self.job_data(target, "start", persona_mode="all", personas=[]))
@@ -399,7 +399,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
             Transcript.objects.create(parent_job=self.job, persona=persona, goal=goal, status=TranscriptStatus.COMPLETED)
         self.critical = self.make_eval("safety", labels={"priority": "critical"})
         self.core = self.make_eval("warmth", labels={"priority": "core"}, applicability="Applies when...")
-        self.draft = self.make_eval("draft-eval", labels={"priority": "critical"}, status="draft")
+        self.draft = self.make_eval("draft-eval", labels={"priority": "critical"}, status="proposed")
 
     def make_eval(self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None) -> EvalDefinition:
         return EvalDefinition.objects.create(
@@ -431,7 +431,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.assertContains(response, "Evaluate a dataset")
         self.assertContains(response, f'value="{self.job.uuid}" data-title="coach-baseline" data-conversations="2" checked')
         self.assertContains(response, "Still generating")
-        self.assertContains(response, "(1 draft)")
+        self.assertContains(response, "(1 proposed)")
         self.assertContains(response, "Evals <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
 
     def test_review_spells_out_the_pairs_and_starts_nothing(self) -> None:

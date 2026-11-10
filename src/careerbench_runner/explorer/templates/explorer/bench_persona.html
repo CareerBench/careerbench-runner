@@ -10,7 +10,7 @@
     <span class="cb-avatar cb-avatar-lg cb-tint-{{ card.tint }}" aria-hidden="true">{{ card.initials }}</span>
     <div class="flex min-w-0 flex-[1_1_520px] flex-col gap-3">
       <div class="flex flex-wrap gap-1.5">
-        {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Draft</span>{% endif %}
+        {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Proposed</span>{% endif %}
         {% for stage in page.stage_names %}<span class="cb-badge cb-badge-lg bg-accent-tint text-accent">{{ stage }}</span>{% endfor %}
         {% for region in page.region_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ region }}</span>{% endfor %}
         {% for pill in card.pills %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ pill }}</span>{% endfor %}

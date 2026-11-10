@@ -1,4 +1,4 @@
-"""Load content (published and draft) from eval-persona-goal-content into Postgres."""
+"""Load content (published and proposed) from eval-persona-goal-content into Postgres."""
 from __future__ import annotations
 
 import logging
@@ -124,7 +124,7 @@ def read_applicability(path: Path) -> str:
 def content_status(meta: dict[str, Any]) -> str:
     if meta.get("status") == ContentStatus.PUBLISHED:
         return ContentStatus.PUBLISHED
-    return ContentStatus.DRAFT
+    return ContentStatus.PROPOSED
 
 
 def sync_row(
@@ -167,7 +167,7 @@ def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
 
 
 class ContentLoader:
-    """Sync evals, goals and personas (published and draft) plus their labels from a content-repo checkout."""
+    """Sync evals, goals and personas (published and proposed) plus their labels from a content-repo checkout."""
 
     def __init__(
         self,

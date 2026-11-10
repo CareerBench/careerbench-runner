@@ -65,7 +65,7 @@
       <p class="m-0 text-[14px] text-ink-2">
         Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
         (your bench content checkout: <span class="cb-mono">../eval-persona-goal-content</span> unless
-        <span class="cb-mono">CAREERBENCH_CONTENT_DIR</span> in .env names another folder), drafts included, with their labels.
+        <span class="cb-mono">CAREERBENCH_CONTENT_DIR</span> in .env names another folder), proposed items included, with their labels.
         Load again after pulling new content, but not while a dataset is still generating.
       </p>
     </div>
@@ -74,7 +74,7 @@
       <div class="flex flex-col gap-0.5 rounded-tile bg-tint px-4 py-3">
         <span class="text-[13px] text-subtle">{{ count.label }}</span>
         <span class="text-[24px] font-bold leading-tight">{{ count.published }}</span>
-        <span class="text-[13px] text-ink-2">published{% if count.drafts %} &middot; {{ count.drafts }} draft{{ count.drafts|pluralize }}{% endif %}</span>
+        <span class="text-[13px] text-ink-2">published{% if count.drafts %} &middot; {{ count.drafts }} proposed{% endif %}</span>
       </div>
       {% endfor %}
     </div>

@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from careerbench_runner.content.loader import ContentLoader
 
 class Command(BaseCommand):
-    help = "Load evals, goals and personas (published and draft) and their labels from a content-repo checkout"
+    help = "Load evals, goals and personas (published and proposed) and their labels from a content-repo checkout"
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
