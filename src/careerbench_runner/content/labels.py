@@ -31,6 +31,7 @@ DIMENSION_TITLES = {
     "goals": {
         "content_category": "Topic",
         "goal_type": "Goal type",
+        "journey_stage": "Journey stage",
     },
 }
 
@@ -48,6 +49,7 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 # Values of ordered dimensions, most important first (used for sorting cards).
 VALUE_ORDER = {
     "confidence": ["high", "medium", "low", "pending_validation"],
+    "journey_stage": ["explore", "prepare", "get_the_job", "grow_on_the_job"],
     "realism": [
         "solo_validated_high",
         "batch_validated_high",

@@ -107,6 +107,14 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(counts, {"resume": 2, "general": 1})
         self.assertEqual([group.dimension for group in page.groups][:2], ["content_category", "skill_area"])
 
+    def test_goals_filter_by_journey_stage(self) -> None:
+        make_goal("explore_career_paths", labels={"content_category": ["career_exploration"], "goal_type": "learn", "journey_stage": "explore"})
+        make_goal("negotiate_salary", labels={"content_category": ["job_search"], "goal_type": "decide", "journey_stage": "get_the_job"})
+        html = self.client.get("/bench/goals/?journey_stage=get_the_job").content.decode()
+        self.assertEqual(shown_heading(html), (1, 2))
+        self.assertIn("Journey stage", html)
+        self.assertIn('aria-label="Remove filter Get the job"', html)
+
     def test_missing_label_files_still_render(self) -> None:
         make_persona("no_labels_learner")
         html = self.client.get("/bench/personas/").content.decode()

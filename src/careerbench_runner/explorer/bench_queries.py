@@ -33,7 +33,7 @@ KIND_GOALS = "goals"
 BROWSE_DIMENSIONS = {
     KIND_EVALS: ["content_category", "skill_area", "confidence"],
     KIND_PERSONAS: ["career_stage", "region", "engagement_style", "realism"],
-    KIND_GOALS: ["content_category", "goal_type"],
+    KIND_GOALS: ["content_category", "goal_type", "journey_stage"],
 }
 
 BROWSE_COPY = {
@@ -59,8 +59,8 @@ BROWSE_COPY = {
     KIND_GOALS: {
         "title": "Explore the goals",
         "lede": (
-            "Each goal is what a simulated learner wants out of one conversation. Filter by career topic "
-            "or the kind of goal."
+            "Each goal is what a simulated learner wants out of one conversation. Filter by career topic, "
+            "the kind of goal, or where the learner is in their career journey."
         ),
         "singular": "goal",
         "with_article": "a goal",
@@ -271,7 +271,7 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
         is_draft=goal.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
-        pills=humanized_list(labels, "goal_type"),
+        pills=humanized_list(labels, "journey_stage") + humanized_list(labels, "goal_type"),
     )
 
 
