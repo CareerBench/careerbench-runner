@@ -49,6 +49,6 @@ class HumanizeTests(SimpleTestCase):
     def test_values_read_as_sentences_and_regions_as_place_names(self) -> None:
         self.assertEqual(humanize_value("skill_area", "domain_guidance"), "Domain guidance")
         self.assertEqual(humanize_value("region", "middle_east_and_north_africa"), "Middle East and North Africa")
-        self.assertEqual(humanize_value("confidence", "unvalidated"), "Unvalidated")
+        self.assertEqual(humanize_value("confidence", "pending_validation"), "Pending validation")
         self.assertEqual(humanize_value("realism", "pending_validation"), "Pending validation")
         self.assertEqual(humanize_value("realism", "batch_validated_medium"), "Batch validated medium")

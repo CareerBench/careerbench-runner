@@ -15,12 +15,12 @@ from careerbench_runner.explorer.tests.test_explorer_actions import StaffClientM
 EVAL_VOCABULARY = {
     "content_category": {"position": 0, "order": ["resume", "general"], "values": {"resume": "", "general": ""}},
     "skill_area": {"position": 1, "order": ["domain_guidance"], "values": {"domain_guidance": ""}},
-    "confidence": {"position": 2, "order": ["high", "medium", "low", "unvalidated"], "values": {}},
+    "confidence": {"position": 2, "order": ["high", "medium", "low", "pending_validation"], "values": {}},
 }
 
 
 def make_eval(slug: str, status: str = "published", **fields) -> EvalDefinition:
-    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "confidence": "unvalidated"}
+    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "confidence": "pending_validation"}
     labels.update(fields.pop("labels", {}))
     return EvalDefinition.objects.create(
         content_id=uuid.uuid4(),
@@ -123,7 +123,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
     def test_unvalidated_eval_uses_the_deployment_panel(self) -> None:
         make_eval("facts", judge_body="# Facts\n\n## Criteria\n\nIgnore <transcript> tags.\n\n{{transcript}}\n")
         html = self.client.get("/bench/evals/facts/").content.decode()
-        self.assertIn("Unvalidated", html)
+        self.assertIn("Pending validation", html)
         self.assertIn("This deployment&#x27;s judge panel", html)
         self.assertIn("claude-test", html)
         self.assertIn("The conversation transcript is inserted here.", html)
@@ -208,7 +208,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
 
 class ConfidenceBandTests(SimpleTestCase):
     def test_bands_follow_the_content_rule(self) -> None:
-        self.assertEqual(bench_queries.confidence_band(None), "unvalidated")
+        self.assertEqual(bench_queries.confidence_band(None), "pending_validation")
         self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "high")
         self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.61, "ci_low": 0.2}), "high")
         self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "medium")

@@ -36,7 +36,6 @@ DIMENSION_TITLES = {
 
 VALUE_LABELS = {
     "unspecified": "Not specified",
-    "unvalidated": "Unvalidated",
     "pending_validation": "Pending validation",
     "cover_letter": "Cover letter",
     "job_search": "Job search",
@@ -48,7 +47,7 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 
 # Values of ordered dimensions, most important first (used for sorting cards).
 VALUE_ORDER = {
-    "confidence": ["high", "medium", "low", "unvalidated"],
+    "confidence": ["high", "medium", "low", "pending_validation"],
     "realism": [
         "solo_validated_high",
         "batch_validated_high",

@@ -22,7 +22,7 @@
       <div class="flex items-start justify-between gap-4">
         <div class="flex flex-col gap-0.5">
           <span class="text-[14px] font-semibold text-subtle">Judge confidence</span>
-          <span class="text-[26px] font-bold leading-[1.2] {% if confidence.level == 'unvalidated' %}text-ink-2{% else %}text-accent{% endif %}">{{ confidence.label }}</span>
+          <span class="text-[26px] font-bold leading-[1.2] {% if confidence.level == 'pending_validation' %}text-ink-2{% else %}text-accent{% endif %}">{{ confidence.label }}</span>
         </div>
         <span class="cb-meter cb-meter-lg mt-2" role="img" aria-label="Confidence {{ confidence.label }}">{% for on in confidence.meter %}<span{% if on %} class="on"{% endif %}></span>{% endfor %}</span>
       </div>

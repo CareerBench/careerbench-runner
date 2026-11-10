@@ -70,7 +70,7 @@ BROWSE_COPY = {
 EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
 EVAL_DEFAULT_SORT = "confidence"
 
-CONFIDENCE_LEVELS = {"unvalidated": 0, "low": 1, "medium": 2, "high": 3}
+CONFIDENCE_LEVELS = {"pending_validation": 0, "low": 1, "medium": 2, "high": 3}
 
 # The explainer's judge tiers (the content repo's evals/README.md#labels): Gold (high) is
 # Cohen's kappa above 0.6, Silver (medium) 0.4 to 0.6, Bronze (low) below 0.4. The confidence
@@ -88,7 +88,7 @@ CONFIDENCE_EXPLANATIONS = {
         "Bronze tier: the judge was compared with expert labels, but its agreement (κ) is below 0.4. "
         "Read its verdicts with care."
     ),
-    "unvalidated": (
+    "pending_validation": (
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
         "Treat its verdicts as provisional."
     ),
@@ -172,7 +172,7 @@ def humanized_list(labels: Mapping[str, list[str]], dimension: str) -> list[str]
 def confidence_band(stats: Mapping[str, Any] | None) -> str:
     """The content repo's rule (evals/README.md#labels) applied to one validation_stats block."""
     if not stats:
-        return "unvalidated"
+        return "pending_validation"
     kappa = float(stats.get("cohens_kappa") or 0)
     if kappa > KAPPA_HIGH_ABOVE:
         return "high"
