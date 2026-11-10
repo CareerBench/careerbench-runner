@@ -121,16 +121,6 @@ textarea::placeholder { color: var(--faint); }
   font-weight: 600;
 }
 .cb-nav-link[aria-current="page"] .cb-nav-step { background: var(--accent); color: #fff; }
-.cb-nav-locked {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 34px;
-  padding: 0 12px;
-  border-radius: 10px;
-  color: var(--faint);
-  cursor: not-allowed;
-}
 
 /* ── Surfaces ────────────────────────────────────────────────────────────── */
 

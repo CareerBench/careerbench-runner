@@ -37,12 +37,6 @@
         {% if not perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}>Targets</a>{% endif %}
         <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
       </div>
-      <div class="cb-nav-group" role="group" aria-labelledby="nav-soon">
-        <span id="nav-soon" class="cb-nav-group-label">Coming soon</span>
-        {% include "explorer/_nav_locked.html" with label="Methodology" %}
-        {% include "explorer/_nav_locked.html" with label="Leaderboard" %}
-        {% include "explorer/_nav_locked.html" with label="About" %}
-      </div>
       {% if user.is_superuser %}
       <div class="cb-nav-group md:mt-auto">
         <a href="{% url 'explorer:settings' %}" class="cb-nav-link" {% if nav_section == "settings" %}aria-current="page"{% endif %}>Settings</a>

@@ -18,8 +18,7 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   (see [Who can launch](#who-can-launch)). Settings needs an admin (superuser).
 - **Header:** Evals, Personas and Goals browse the bench; Targets, Synthetic data and
   Evaluations run it (shown only to staff who may launch; others get Datasets and
-  Targets links under Explore results); Settings is shown to admins. Methodology, Leaderboard and About are
-  locked placeholders for pages of the public site.
+  Targets links under Explore results); Settings is shown to admins.
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py` and `bench_views.py`, the
   view-model logic in `queries.py`, `bench_queries.py` and `evaluate_queries.py`, the
   forms in `forms.py`, the persona/goal/eval pools in `pools.py`, setup and Settings in
