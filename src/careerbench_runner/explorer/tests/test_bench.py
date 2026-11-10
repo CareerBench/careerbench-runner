@@ -155,9 +155,9 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertEqual(self.client.get("/bench/personas/missing/").status_code, 404)
 
     def test_persona_page_ranks_similar_personas_by_shared_labels(self) -> None:
-        base = {"engagement_style": "terse", "career_stage": "college", "content_category": ["resume", "interview"]}
+        base = {"engagement_style": "terse", "career_stage": "college"}
         make_persona("subject", labels=base)
-        make_persona("close_match", labels={"engagement_style": "terse", "career_stage": "college", "content_category": ["resume"]})
+        make_persona("close_match", labels={"engagement_style": "terse", "career_stage": "college"})
         make_persona("partial_match", labels={"engagement_style": "terse", "career_stage": "senior"})
         make_persona("no_match", labels={"engagement_style": "detailed", "career_stage": "senior"})
         make_persona("draft_match", labels=base, status="draft")

@@ -32,7 +32,7 @@ KIND_GOALS = "goals"
 # The facet groups each browse page offers, in sidebar order.
 BROWSE_DIMENSIONS = {
     KIND_EVALS: ["content_category", "skill_area", "priority", "confidence"],
-    KIND_PERSONAS: ["content_category", "career_stage", "region", "engagement_style", "realism"],
+    KIND_PERSONAS: ["career_stage", "region", "engagement_style", "realism"],
     KIND_GOALS: ["content_category", "goal_type"],
 }
 
@@ -49,8 +49,9 @@ BROWSE_COPY = {
     KIND_PERSONAS: {
         "title": "Explore the personas",
         "lede": (
-            "Each persona is a simulated learner with a background, a way of talking and things they want "
-            "help with. Filter by topic, career stage, region or how they engage."
+            "Each persona is a simulated learner with a background and a way of talking. What they want "
+            "help with comes from the goal they're paired with. Filter by career stage, region, how they "
+            "engage or how realistic they've been rated."
         ),
         "singular": "persona",
         "with_article": "a persona",
@@ -103,7 +104,7 @@ NUMBER_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
 
 AVATAR_TINTS = 5
 
-SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage", "content_category"]
+SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
 
@@ -120,7 +121,7 @@ class BenchCard:
     url: str
     is_draft: bool
     labels: dict[str, list[str]]
-    topic_names: list[str]
+    topic_names: list[str] = field(default_factory=list)
     visible: bool = True
     # Evals
     priority: str = ""
@@ -259,7 +260,6 @@ def persona_meta(labels: Mapping[str, list[str]], second_dimension: str) -> str:
 
 def persona_card(persona: Persona) -> BenchCard:
     labels = normalized_labels(persona.labels or {})
-    topics = humanized_list(labels, "content_category")
     return BenchCard(
         kind=KIND_PERSONAS,
         slug=persona.slug,
@@ -268,7 +268,6 @@ def persona_card(persona: Persona) -> BenchCard:
         url=reverse("explorer:bench_persona", args=[persona.slug]),
         is_draft=persona.status == ContentStatus.DRAFT,
         labels=labels,
-        topic_names=topics,
         initials=initials_for(persona.display_name),
         tint=avatar_tint(persona.slug),
         meta=persona_meta(labels, "region"),
@@ -794,7 +793,7 @@ def shared_label_count(first: Mapping[str, list[str]], second: Mapping[str, list
 
 
 def similar_personas(card: BenchCard, limit: int = 3) -> list[BenchCard]:
-    """Published personas ranked by shared engagement style, career stage and topics."""
+    """Published personas ranked by shared engagement style and career stage."""
     scored = []
     for other in all_cards(KIND_PERSONAS):
         if other.slug == card.slug or other.is_draft:

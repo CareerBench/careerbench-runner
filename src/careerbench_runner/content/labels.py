@@ -24,7 +24,6 @@ DIMENSION_TITLES = {
         "confidence": "Judge confidence",
     },
     "personas": {
-        "content_category": "Wants help with",
         "career_stage": "Career stage",
         "region": "Region",
         "engagement_style": "How they engage",
@@ -39,6 +38,7 @@ DIMENSION_TITLES = {
 VALUE_LABELS = {
     "unspecified": "Not specified",
     "unvalidated": "Unvalidated",
+    "pending_validation": "Pending validation",
     "cover_letter": "Cover letter",
     "job_search": "Job search",
     "safety_and_trust": "Safety and trust",
@@ -51,7 +51,15 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 VALUE_ORDER = {
     "priority": ["critical", "core", "nice_to_have"],
     "confidence": ["high", "medium", "low", "unvalidated"],
-    "realism": ["high", "medium", "low", "unvalidated"],
+    "realism": [
+        "solo_validated_high",
+        "batch_validated_high",
+        "solo_validated_medium",
+        "batch_validated_medium",
+        "solo_validated_low",
+        "batch_validated_low",
+        "pending_validation",
+    ],
 }
 
 
