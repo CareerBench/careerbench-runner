@@ -24,6 +24,19 @@ class PersonaManager(models.Manager.from_queryset(PersonaQuerySet)):
     """Manager exposing PersonaQuerySet methods."""
 
 
+# The Explorer demo fixture (explorer/fixtures/explorer_demo.json) names its personas, goals and
+# evals demo_*, so they never collide with real bench content.
+DEMO_SLUG_PREFIX = "demo_"
+
+
+def without_demo(queryset: models.QuerySet) -> models.QuerySet:
+    """Drop the demo fixture's items once real bench content is loaded, so the two don't mix."""
+    real = queryset.exclude(slug__startswith=DEMO_SLUG_PREFIX)
+    if real.exclude(slug="").exists():
+        return real
+    return queryset
+
+
 class ContentStatus(models.TextChoices):
     PUBLISHED = "published", "Published"
     PROPOSED = "proposed", "Proposed"

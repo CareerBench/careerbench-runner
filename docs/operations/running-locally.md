@@ -168,7 +168,9 @@ just load-fixtures
 
 Then open the Explorer at http://127.0.0.1:1080/. The fixture is self-contained:
 its personas, goals and evals are separate `demo_*` items, so it sits next to
-whatever `just load-content` loads and never overwrites it. See
+whatever `just load-content` loads and never overwrites it. Once real content is
+loaded, the bench pages and the job and evaluation pickers hide the `demo_*`
+items, though the demo runs still open. See
 [Eval Explorer](../features/explorer.md) for what the UI shows.
 
 ## Building the image

@@ -15,7 +15,7 @@ from django import forms
 from django.conf import settings
 from django.utils import timezone
 
-from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona, without_demo
 from careerbench_runner.core.models import ProviderKey
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED, JUDGE_SOURCE_OVERRIDE
 from careerbench_runner.evals.schemas import EvalRunSubmissionSchema
@@ -313,10 +313,12 @@ class JobForm(forms.Form):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["target"].queryset = Target.objects.filter(status=TargetStatus.READY).order_by("name")
-        self.persona_rows = list(Persona.objects.filter(status=ContentStatus.PUBLISHED).order_by("name", "slug"))
-        self.goal_rows = list(GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED).order_by("name", "slug"))
-        self.fields["personas"].queryset = Persona.objects.filter(status=ContentStatus.PUBLISHED)
-        self.fields["goals"].queryset = GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED)
+        personas = without_demo(Persona.objects.filter(status=ContentStatus.PUBLISHED))
+        goals = without_demo(GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED))
+        self.persona_rows = list(personas.order_by("name", "slug"))
+        self.goal_rows = list(goals.order_by("name", "slug"))
+        self.fields["personas"].queryset = personas
+        self.fields["goals"].queryset = goals
         self.fields["seed"].initial = today_seed()
         self.fields["max_turns"].initial = settings.MAX_MESSAGES_PER_TRANSCRIPT // 2
         self.fields["learner_provider"].initial = settings.PERSONA_LLM_PROVIDER
@@ -488,8 +490,9 @@ class EvaluateForm(forms.Form):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["dataset"].queryset = SyntheticJob.objects.all()
-        self.eval_rows = list(EvalDefinition.objects.order_by("name", "slug"))
-        self.fields["evals"].queryset = EvalDefinition.objects.all()
+        evals = without_demo(EvalDefinition.objects.all())
+        self.eval_rows = list(evals.order_by("name", "slug"))
+        self.fields["evals"].queryset = evals
         self.fields["judge_model"].initial = default_override_model()
         self.chosen_evals: list[EvalDefinition] = []
 

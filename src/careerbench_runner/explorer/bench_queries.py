@@ -23,7 +23,7 @@ from django.urls import reverse
 from markdown.extensions.toc import slugify as toc_slugify
 
 from careerbench_runner.content import labels as content_labels
-from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona, without_demo
 
 KIND_EVALS = "evals"
 KIND_PERSONAS = "personas"
@@ -278,14 +278,14 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
 def all_cards(kind: str) -> list[BenchCard]:
     cards = []
     if kind == KIND_EVALS:
-        for eval_definition in EvalDefinition.objects.all():
+        for eval_definition in without_demo(EvalDefinition.objects.all()):
             cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
-        for persona in Persona.objects.exclude(slug=""):
+        for persona in without_demo(Persona.objects.exclude(slug="")):
             cards.append(persona_card(persona))
     else:
-        for goal in GoalDefinition.objects.all():
+        for goal in without_demo(GoalDefinition.objects.all()):
             cards.append(goal_card(goal))
     return cards
 

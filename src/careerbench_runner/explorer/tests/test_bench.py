@@ -115,6 +115,15 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertIn("Journey stage", html)
         self.assertIn('aria-label="Remove filter Get the job"', html)
 
+    def test_demo_items_hide_once_real_content_is_loaded(self) -> None:
+        make_goal("demo_build_a_resume")
+        html = self.client.get("/bench/goals/").content.decode()
+        self.assertIn("Demo Build A Resume", html)
+        make_goal("build_a_resume")
+        html = self.client.get("/bench/goals/").content.decode()
+        self.assertNotIn("Demo Build A Resume", html)
+        self.assertEqual(shown_heading(html), (1, 1))
+
     def test_missing_label_files_still_render(self) -> None:
         make_persona("no_labels_learner")
         html = self.client.get("/bench/personas/").content.decode()
