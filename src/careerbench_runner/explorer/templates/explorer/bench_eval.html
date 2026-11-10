@@ -9,7 +9,6 @@
   <section class="flex max-w-[860px] flex-col gap-3.5">
     <div class="flex flex-wrap items-center gap-1.5">
       {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Proposed</span>{% endif %}
-      {% if card.priority_label %}<span class="cb-badge cb-badge-lg {{ card.priority_classes }}">{{ card.priority_label }}</span>{% endif %}
       {% if card.skill_area %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ card.skill_area }}</span>{% endif %}
       {% for topic in card.topic_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ topic }}</span>{% endfor %}
     </div>

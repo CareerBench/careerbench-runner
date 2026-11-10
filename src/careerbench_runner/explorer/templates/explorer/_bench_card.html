@@ -7,13 +7,11 @@ One browse card. The data attributes are what facets.js filters and sorts on.
    data-search="{{ card.search_text }}"
    data-draft="{% if card.is_draft %}true{% else %}false{% endif %}"
    data-name="{{ card.name|lower }}"
-   data-sort-priority="{{ card.priority_rank }}"
    data-sort-confidence="{{ card.confidence_rank }}"{% if not card.visible %}
    hidden{% endif %}>
   {% if card.kind == "evals" %}
   <div class="flex flex-wrap items-center gap-1.5">
     {% if card.is_draft %}<span class="cb-badge cb-badge-draft">Proposed</span>{% endif %}
-    {% if card.priority_label %}<span class="cb-badge cb-badge-md {{ card.priority_classes }}">{{ card.priority_label }}</span>{% endif %}
     {% if card.skill_area %}<span class="cb-badge cb-badge-md bg-chip font-medium text-ink-2">{{ card.skill_area }}</span>{% endif %}
   </div>
   <div class="flex flex-col gap-1.5">

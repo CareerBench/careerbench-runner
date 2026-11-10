@@ -72,7 +72,7 @@ The action pages build the same schemas the API accepts and call the same servic
 
 | Page | Route | Shows |
 |------|-------|-------|
-| Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?priority=critical&skill_area=job_search`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
+| Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
 | Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Unvalidated" when there is none |
 | Personas, Goals | `/bench/personas/`, `/bench/goals/` | The same browser for personas and goals |
 | Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels |

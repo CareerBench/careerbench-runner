@@ -20,7 +20,6 @@ DIMENSION_TITLES = {
     "evals": {
         "content_category": "Career topic",
         "skill_area": "Skill area",
-        "priority": "Priority",
         "confidence": "Judge confidence",
     },
     "personas": {
@@ -49,7 +48,6 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 
 # Values of ordered dimensions, most important first (used for sorting cards).
 VALUE_ORDER = {
-    "priority": ["critical", "core", "nice_to_have"],
     "confidence": ["high", "medium", "low", "unvalidated"],
     "realism": [
         "solo_validated_high",
@@ -104,7 +102,7 @@ def matches(labels: Mapping[str, Any], selection: Mapping[str, Iterable[str]]) -
 
 
 def parse_selection(tokens: Iterable[str]) -> LabelSelection:
-    """``["priority:critical", "skill_area:domain_guidance"]`` → ``{"priority": ["critical"], ...}``."""
+    """``["skill_area:domain_guidance", "confidence:high"]`` → ``{"skill_area": ["domain_guidance"], ...}``."""
     selection: LabelSelection = {}
     for token in tokens:
         dimension, separator, value = token.partition(":")
@@ -235,7 +233,7 @@ def facet_groups(
 
 
 def value_rank(dimension: str, value: str) -> int:
-    """Position in an ordered dimension (priority, confidence, realism); unknown values sort last."""
+    """Position in an ordered dimension (confidence, realism); unknown values sort last."""
     order = VALUE_ORDER.get(dimension, [])
     if value in order:
         return order.index(value)

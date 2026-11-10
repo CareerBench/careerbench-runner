@@ -31,7 +31,7 @@ KIND_GOALS = "goals"
 
 # The facet groups each browse page offers, in sidebar order.
 BROWSE_DIMENSIONS = {
-    KIND_EVALS: ["content_category", "skill_area", "priority", "confidence"],
+    KIND_EVALS: ["content_category", "skill_area", "confidence"],
     KIND_PERSONAS: ["career_stage", "region", "engagement_style", "realism"],
     KIND_GOALS: ["content_category", "goal_type"],
 }
@@ -41,7 +41,7 @@ BROWSE_COPY = {
         "title": "Explore the evals",
         "lede": (
             "Each eval judges one behavior of an AI advisor across a whole conversation. Filter by career "
-            "topic, the skill being judged, how much a failure matters, or how far to trust the judge."
+            "topic, the skill being judged, or how far to trust the judge."
         ),
         "singular": "eval",
         "with_article": "an eval",
@@ -67,14 +67,8 @@ BROWSE_COPY = {
     },
 }
 
-EVAL_SORTS = [("confidence", "Confidence"), ("priority", "Priority"), ("name", "A–Z")]
+EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
 EVAL_DEFAULT_SORT = "confidence"
-
-PRIORITY_BADGE_CLASSES = {
-    "critical": "bg-danger-soft text-danger",
-    "core": "bg-accent-tint text-accent",
-    "nice_to_have": "bg-na-bg text-ink-2",
-}
 
 CONFIDENCE_LEVELS = {"unvalidated": 0, "low": 1, "medium": 2, "high": 3}
 
@@ -124,9 +118,6 @@ class BenchCard:
     topic_names: list[str] = field(default_factory=list)
     visible: bool = True
     # Evals
-    priority: str = ""
-    priority_label: str = ""
-    priority_classes: str = ""
     skill_area: str = ""
     confidence: str = ""
     confidence_label: str = ""
@@ -148,10 +139,6 @@ class BenchCard:
     @property
     def search_text(self) -> str:
         return f"{self.name} {self.description} {self.slug}".lower()
-
-    @property
-    def priority_rank(self) -> int:
-        return content_labels.value_rank("priority", self.priority)
 
     @property
     def confidence_rank(self) -> int:
@@ -227,7 +214,6 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
     labels = normalized_labels(eval_definition.labels or {})
     confidence = eval_confidence(eval_definition)
     labels["confidence"] = [confidence]
-    priority = first_label(labels, "priority")
     skill_area = first_label(labels, "skill_area")
     topics = humanized_list(labels, "content_category")
     return BenchCard(
@@ -239,9 +225,6 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
         is_draft=eval_definition.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
-        priority=priority,
-        priority_label=content_labels.humanize_value("priority", priority) if priority else "",
-        priority_classes=PRIORITY_BADGE_CLASSES.get(priority, "bg-chip text-ink-2"),
         skill_area=content_labels.humanize_value("skill_area", skill_area) if skill_area else "",
         confidence=confidence,
         confidence_label=content_labels.humanize_value("confidence", confidence),
@@ -308,8 +291,6 @@ def all_cards(kind: str) -> list[BenchCard]:
 
 def sort_cards(cards: list[BenchCard], sort: str) -> list[BenchCard]:
     """Same order as facets.js: the chosen rank, then name."""
-    if sort == "priority":
-        return sorted(cards, key=lambda card: (card.priority_rank, card.name.lower()))
     if sort == "confidence":
         return sorted(cards, key=lambda card: (card.confidence_rank, card.name.lower()))
     return sorted(cards, key=lambda card: card.name.lower())
@@ -919,8 +900,8 @@ def evals_for_topics(topics: set[str]) -> list[BenchCard]:
             specific.append(card)
         elif "general" in eval_topics:
             general.append(card)
-    specific = sort_cards(specific, "priority")
-    general = sort_cards(general, "priority")
+    specific = sort_cards(specific, "confidence")
+    general = sort_cards(general, "confidence")
     return specific + general
 
 

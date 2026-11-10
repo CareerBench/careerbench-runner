@@ -39,7 +39,6 @@
         {% for eval_card in page.evals %}
         <a href="{{ eval_card.url }}" class="flex items-center justify-between gap-3 no-underline">
           <span class="min-w-0 truncate text-[14px] font-semibold">{{ eval_card.name }}</span>
-          {% if eval_card.priority_label %}<span class="cb-badge {{ eval_card.priority_classes }}">{{ eval_card.priority_label }}</span>{% endif %}
         </a>
         {% empty %}
         <span class="text-[14px] text-ink-2">No published eval applies yet.</span>

@@ -13,15 +13,14 @@ from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
 from careerbench_runner.explorer.tests.test_explorer_actions import StaffClientMixin
 
 EVAL_VOCABULARY = {
-    "priority": {"position": 2, "order": ["critical", "core", "nice_to_have"], "values": {"critical": "", "core": "", "nice_to_have": ""}},
     "content_category": {"position": 0, "order": ["resume", "general"], "values": {"resume": "", "general": ""}},
     "skill_area": {"position": 1, "order": ["domain_guidance"], "values": {"domain_guidance": ""}},
-    "confidence": {"position": 3, "order": ["high", "medium", "low", "unvalidated"], "values": {}},
+    "confidence": {"position": 2, "order": ["high", "medium", "low", "unvalidated"], "values": {}},
 }
 
 
-def make_eval(slug: str, priority: str = "core", status: str = "published", **fields) -> EvalDefinition:
-    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "priority": priority, "confidence": "unvalidated"}
+def make_eval(slug: str, status: str = "published", **fields) -> EvalDefinition:
+    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "confidence": "unvalidated"}
     labels.update(fields.pop("labels", {}))
     return EvalDefinition.objects.create(
         content_id=uuid.uuid4(),
@@ -70,9 +69,9 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
     def setUp(self) -> None:
         super().setUp()
         ContentSnapshot.objects.create(commit="3f2a91c0", branch="main", vocabularies={"evals": EVAL_VOCABULARY})
-        make_eval("facts", priority="critical")
+        make_eval("facts")
         make_eval("tailor_to_jd", labels={"content_category": ["resume"]})
-        make_eval("resume_format", priority="nice_to_have")
+        make_eval("resume_format", labels={"content_category": ["resume"]})
         make_eval("draft_eval", status="proposed")
 
     def test_lists_published_evals_and_hides_drafts(self) -> None:
@@ -89,25 +88,23 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertIn("cb-badge-draft", html)
 
     def test_query_string_filters_the_first_render(self) -> None:
-        html = self.client.get("/bench/evals/?priority=critical&priority=nice_to_have").content.decode()
+        html = self.client.get("/bench/evals/?content_category=resume").content.decode()
         self.assertEqual(shown_heading(html), (2, 3))
-        self.assertIn('aria-label="Remove filter Critical"', html)
+        self.assertIn('aria-label="Remove filter Resume"', html)
 
     def test_search_and_filter_combine(self) -> None:
-        html = self.client.get("/bench/evals/?priority=critical&q=tailor").content.decode()
+        html = self.client.get("/bench/evals/?content_category=general&q=tailor").content.decode()
         self.assertEqual(shown_heading(html), (0, 3))
 
-    def test_sort_by_priority_puts_critical_first(self) -> None:
-        cards = bench_queries.browse_page("evals", QueryDict("sort=priority")).cards
-        self.assertEqual(cards[0].slug, "facts")
+    def test_sort_by_name(self) -> None:
         cards = bench_queries.browse_page("evals", QueryDict("sort=name")).cards
         self.assertEqual(cards[0].slug, "draft_eval")
 
     def test_facet_counts_ignore_their_own_group(self) -> None:
-        page = bench_queries.browse_page("evals", QueryDict("priority=critical"))
-        priority = next(group for group in page.groups if group.dimension == "priority")
-        counts = {option.value: option.count for option in priority.options}
-        self.assertEqual(counts, {"critical": 1, "core": 1, "nice_to_have": 1})
+        page = bench_queries.browse_page("evals", QueryDict("content_category=general"))
+        topics = next(group for group in page.groups if group.dimension == "content_category")
+        counts = {option.value: option.count for option in topics.options}
+        self.assertEqual(counts, {"resume": 2, "general": 1})
         self.assertEqual([group.dimension for group in page.groups][:2], ["content_category", "skill_area"])
 
     def test_missing_label_files_still_render(self) -> None:
