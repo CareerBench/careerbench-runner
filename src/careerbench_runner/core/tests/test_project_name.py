@@ -21,7 +21,7 @@ class ProjectNameTests(TestCase):
 
     def test_context_processor_exposes_the_name(self) -> None:
         with override_settings(PROJECT_NAME="Acme Bench"):
-            self.assertEqual(project(None), {"project_name": "Acme Bench"})
+            self.assertEqual(project(None), {"project_name": "Acme Bench", "explorer_name": "CareerBench Explorer"})
 
     def test_api_title_and_admin_headers_follow_the_setting(self) -> None:
         # Both are fixed at import / app-ready time, so they mirror the configured value.
@@ -29,7 +29,7 @@ class ProjectNameTests(TestCase):
         self.assertEqual(admin.site.site_header, f"{settings.PROJECT_NAME} admin")
         self.assertEqual(admin.site.site_title, settings.PROJECT_NAME)
 
-    @override_settings(PROJECT_NAME="Acme Bench")
+    @override_settings(PROJECT_NAME="Acme Bench", EXPLORER_NAME="Acme Explorer")
     def test_docs_and_explorer_pages_render_the_name(self) -> None:
         docs = self.client.get(reverse("docs:index"))
         self.assertEqual(docs.status_code, 200)
@@ -38,5 +38,5 @@ class ProjectNameTests(TestCase):
 
         explorer = self.client.get(reverse("explorer:runs_list"))
         self.assertEqual(explorer.status_code, 200)
-        self.assertContains(explorer, "<title>Evaluation runs &middot; Acme Bench</title>")
+        self.assertContains(explorer, "<title>Evaluation runs &middot; Acme Explorer</title>")
         self.assertNotContains(explorer, "Synthetic Eval Explorer")

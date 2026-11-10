@@ -1,6 +1,6 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}{% if perms.targets.add_target %}Create a target{% else %}Targets{% endif %} &middot; {{ project_name }}{% endblock %}
+{% block title %}{% if perms.targets.add_target %}Create a target{% else %}Targets{% endif %} &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">

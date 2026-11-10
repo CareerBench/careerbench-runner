@@ -16,7 +16,8 @@ locally, the container environment in a deployment).
 | `LOCAL_NO_LOGIN` | `1` | 1: with DEBUG on, a browser on this machine is signed in as a built-in admin (no setup page, no password); only while CAREERBENCH_BIND_HOST is loopback and the page is opened at localhost or 127.0.0.1 |
 | `CAREERBENCH_BIND_HOST` | `127.0.0.1` | Host address docker compose publishes the ports on; anything but a loopback address turns LOCAL_NO_LOGIN off |
 | `ENVIRONMENT` | `local` | Deployment name; the Environment dimension on metrics |
-| `PROJECT_NAME` | `CareerBench Runner` | Display name of this deployment: API title, docs, Explorer and admin headers |
+| `PROJECT_NAME` | `CareerBench Runner` | Display name of this deployment: API title, docs and admin headers |
+| `EXPLORER_NAME` | `CareerBench Explorer` | Name shown in the Explorer's browser tab titles |
 
 ## Database
 
