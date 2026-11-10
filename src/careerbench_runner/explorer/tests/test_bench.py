@@ -210,8 +210,10 @@ class ConfidenceBandTests(SimpleTestCase):
     def test_bands_follow_the_content_rule(self) -> None:
         self.assertEqual(bench_queries.confidence_band(None), "unvalidated")
         self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.7, "ci_low": 0.45}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.7, "ci_low": 0.3}), "low")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.61, "ci_low": 0.2}), "high")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "medium")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "medium")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "low")
 
     def test_bold_labels_become_headings(self) -> None:
         text = bench_queries.bold_labels_to_headings("**Summary:** Short.\n\n**How she writes**: Briefly.")

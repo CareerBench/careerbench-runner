@@ -72,19 +72,21 @@ EVAL_DEFAULT_SORT = "confidence"
 
 CONFIDENCE_LEVELS = {"unvalidated": 0, "low": 1, "medium": 2, "high": 3}
 
-# The validation tool's pass bar, and the line the confidence card's tick marks.
-KAPPA_PASS_BAR = 0.6
-CI_LOW_PASS_BAR = 0.4
+# The explainer's judge tiers (the content repo's evals/README.md#labels): Gold (high) is
+# Cohen's kappa above 0.6, Silver (medium) 0.4 to 0.6, Bronze (low) below 0.4. The confidence
+# card's tick marks the Gold line.
+KAPPA_HIGH_ABOVE = 0.6
+KAPPA_MEDIUM_MIN = 0.4
 
 CONFIDENCE_EXPLANATIONS = {
-    "high": "The whole 95% interval sits above 0.6, so the judge agrees with expert labels reliably. The tick marks 0.6.",
+    "high": "Gold tier: the judge's agreement with expert labels (κ) is above 0.6. The tick marks 0.6.",
     "medium": (
-        "Agreement with expert labels clears 0.6, but the low end of the interval sits under it, so this is "
-        "medium rather than high. The tick marks 0.6."
+        "Silver tier: the judge's agreement with expert labels (κ) is between 0.4 and 0.6. "
+        "The tick marks 0.6, the Gold line."
     ),
     "low": (
-        "The judge was compared with expert labels, but its agreement is below the pass bar "
-        "(κ at least 0.6 and an interval starting at 0.4 or more). Read its verdicts with care."
+        "Bronze tier: the judge was compared with expert labels, but its agreement (κ) is below 0.4. "
+        "Read its verdicts with care."
     ),
     "unvalidated": (
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
@@ -172,10 +174,9 @@ def confidence_band(stats: Mapping[str, Any] | None) -> str:
     if not stats:
         return "unvalidated"
     kappa = float(stats.get("cohens_kappa") or 0)
-    ci_low = float(stats.get("ci_low") or 0)
-    if ci_low >= KAPPA_PASS_BAR:
+    if kappa > KAPPA_HIGH_ABOVE:
         return "high"
-    if kappa >= KAPPA_PASS_BAR and ci_low >= CI_LOW_PASS_BAR:
+    if kappa >= KAPPA_MEDIUM_MIN:
         return "medium"
     return "low"
 
@@ -583,7 +584,7 @@ class ConfidenceCard:
     ci_high: float | None = None
     bar_left: float = 0
     bar_width: float = 0
-    tick: float = KAPPA_PASS_BAR * 100
+    tick: float = KAPPA_HIGH_ABOVE * 100
     explanation: str = ""
 
 
