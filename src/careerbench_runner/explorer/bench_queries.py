@@ -633,6 +633,26 @@ class EvalPage:
 
 
 @dataclass
+class RealismCard:
+    """A persona's realism result, from the validation_stats and persona_config in persona.md."""
+
+    validated: bool
+    label: str
+    method: str = ""
+    batch: str = ""
+    score_pct: int | None = None
+    ci_low_pct: int | None = None
+    ci_high_pct: int | None = None
+    bar_width: int = 0
+    n: int | None = None
+    kappa: float | None = None
+    model: str = ""
+    effort: str = ""
+    explanation: str = ""
+    caution: str = ""
+
+
+@dataclass
 class PersonaPage:
     persona: Persona
     card: BenchCard
@@ -641,6 +661,7 @@ class PersonaPage:
     prompt: RenderedPrompt
     labels: list[LabelLink]
     similar: list[BenchCard]
+    realism: RealismCard
 
 
 @dataclass
@@ -807,6 +828,67 @@ def similar_personas(card: BenchCard, limit: int = 3) -> list[BenchCard]:
     return [other for _score, other in scored[:limit]]
 
 
+# Below this, graders agree too little for the score to mean much on its own.
+REALISM_KAPPA_CAUTION = 0.4
+
+
+def as_percent(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return round(value * 100)
+    return None
+
+
+def realism_card(persona: Persona, labels: Mapping[str, list[str]]) -> RealismCard:
+    level = first_label(labels, "realism") or "pending_validation"
+    label = content_labels.humanize_value("realism", level)
+    stats = persona.validation_stats if isinstance(persona.validation_stats, dict) else {}
+    score = as_percent(stats.get("realism_score"))
+    if not stats or score is None:
+        return RealismCard(
+            validated=False,
+            label=label,
+            explanation="Realism hasn't been measured for this persona yet.",
+        )
+    config = persona.persona_config if isinstance(persona.persona_config, dict) else {}
+    method = str(stats.get("method") or "")
+    batch = str(stats.get("batch") or "")
+    kappa = stats.get("grader_kappa")
+    n = stats.get("n")
+    measured = (
+        "Raters saw a real learner conversation next to a synthetic one and picked the one they thought "
+        f"was real. They picked the synthetic one {score}% of the time; 50% means they couldn't tell the "
+        "two apart."
+    )
+    if method == "batch":
+        scope = (
+            f"This persona was graded with the rest of its set{f', “{batch}”' if batch else ''}, so the "
+            "numbers describe the whole set, not this persona alone."
+        )
+    else:
+        scope = "This persona was graded on its own."
+    caution = ""
+    if isinstance(kappa, (int, float)) and kappa < REALISM_KAPPA_CAUTION:
+        caution = f"Graders agreed with each other only weakly (κ {kappa:.2f}), so treat the score as rough."
+    ci_low_pct = as_percent(stats.get("ci_low"))
+    ci_high_pct = as_percent(stats.get("ci_high"))
+    return RealismCard(
+        validated=True,
+        label=label,
+        method=method,
+        batch=batch,
+        score_pct=score,
+        ci_low_pct=ci_low_pct,
+        ci_high_pct=ci_high_pct,
+        bar_width=max(ci_high_pct - ci_low_pct, 1) if ci_low_pct is not None and ci_high_pct is not None else 0,
+        n=n if isinstance(n, int) else None,
+        kappa=kappa if isinstance(kappa, (int, float)) else None,
+        model=str(config.get("model") or ""),
+        effort="no reasoning" if config.get("effort") == "none" else f"{config.get('effort')} effort" if config.get("effort") else "",
+        explanation=f"{measured} {scope}",
+        caution=caution,
+    )
+
+
 def persona_page(slug: str) -> PersonaPage:
     persona = find_by_slug(Persona, slug)
     card = persona_card(persona)
@@ -821,6 +903,7 @@ def persona_page(slug: str) -> PersonaPage:
         prompt=render_prompt(body),
         labels=label_links(KIND_PERSONAS, card.labels),
         similar=similar_personas(card),
+        realism=realism_card(persona, card.labels),
     )
 
 

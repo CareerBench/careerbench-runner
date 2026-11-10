@@ -32,6 +32,41 @@
     </article>
 
     <aside aria-label="About this persona" class="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+      {% with realism=page.realism %}
+      <section aria-labelledby="realism-h" class="cb-card flex flex-col gap-3.5 p-6">
+        <div class="flex flex-col gap-0.5">
+          <h2 id="realism-h" class="m-0 text-[14px] font-semibold text-subtle">Realism</h2>
+          <span class="text-[26px] font-bold leading-[1.2] {% if realism.validated %}text-accent{% else %}text-ink-2{% endif %}">{{ realism.label }}</span>
+        </div>
+        {% if realism.validated %}
+        <div class="flex flex-wrap gap-x-7 gap-y-2">
+          <div class="flex flex-col"><span class="text-[13px] text-subtle">Picked as real</span><span class="text-[20px] font-bold">{{ realism.score_pct }}%</span></div>
+          {% if realism.ci_low_pct is not None and realism.ci_high_pct is not None %}
+          <div class="flex flex-col"><span class="text-[13px] text-subtle">95% interval</span><span class="text-[20px] font-bold">{{ realism.ci_low_pct }}–{{ realism.ci_high_pct }}%</span></div>
+          {% endif %}
+          {% if realism.n %}<div class="flex flex-col"><span class="text-[13px] text-subtle">Verdicts</span><span class="text-[20px] font-bold">{{ realism.n }}</span></div>{% endif %}
+          {% if realism.kappa is not None %}<div class="flex flex-col"><span class="text-[13px] text-subtle">Grader agreement (κ)</span><span class="text-[20px] font-bold">{{ realism.kappa|floatformat:2 }}</span></div>{% endif %}
+        </div>
+        {% if realism.ci_low_pct is not None and realism.ci_high_pct is not None %}
+        <div class="relative mt-1 h-2 rounded-full bg-divider" role="img" aria-label="Interval {{ realism.ci_low_pct }} to {{ realism.ci_high_pct }} percent; 50 percent is the target">
+          <div class="absolute top-0 h-2 rounded-full bg-accent" style="left: {{ realism.ci_low_pct }}%; width: {{ realism.bar_width }}%;"></div>
+          <div class="absolute -top-[3px] h-3.5 w-0.5 rounded-sm bg-ink" style="left: 50%;"></div>
+        </div>
+        {% endif %}
+        {% endif %}
+        <p class="m-0 text-[14px] text-ink-2">{{ realism.explanation }}</p>
+        {% if realism.caution %}<p class="m-0 text-[14px] text-ink-2">{{ realism.caution }}</p>{% endif %}
+        {% if realism.model %}
+        <div class="flex items-center justify-between gap-3 rounded-field bg-tint px-3.5 py-2.5">
+          <div class="flex min-w-0 flex-col">
+            <span class="text-[13px] text-subtle">Played by</span>
+            <span class="cb-mono truncate text-[14px] font-medium">{{ realism.model }}</span>
+          </div>
+          {% if realism.effort %}<span class="whitespace-nowrap text-[13px] text-ink-2">{{ realism.effort|capfirst }}</span>{% endif %}
+        </div>
+        {% endif %}
+      </section>
+      {% endwith %}
       {% include "explorer/_bench_labels.html" with labels=page.labels %}
 
       {% if page.similar %}

@@ -150,6 +150,33 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn("left: 57.0%; width: 43.0%;", html)
         self.assertIn('href="#gate-gate"', html)
 
+    def test_persona_page_shows_batch_realism(self) -> None:
+        persona = make_persona("graded", labels={"realism": "batch_validated_medium"})
+        persona.persona_config = {"model": "anthropic/claude-sonnet-4-6", "effort": "none"}
+        persona.validation_stats = {
+            "method": "batch", "batch": "cb3 combined panels", "realism_score": 0.552,
+            "ci_low": 0.49, "ci_high": 0.61, "n": 252, "grader_kappa": 0.12,
+        }
+        persona.save()
+
+        card = bench_queries.persona_page("graded").realism
+        self.assertTrue(card.validated)
+        self.assertEqual((card.score_pct, card.ci_low_pct, card.ci_high_pct, card.bar_width), (55, 49, 61, 12))
+        self.assertIn("“cb3 combined panels”", card.explanation)
+        self.assertIn("κ 0.12", card.caution)
+
+        html = self.client.get("/bench/personas/graded/").content.decode()
+        self.assertIn("Batch validated medium", html)
+        self.assertIn("anthropic/claude-sonnet-4-6", html)
+        self.assertIn("49–61%", html)
+
+    def test_persona_page_without_stats_is_pending(self) -> None:
+        make_persona("ungraded", labels={"realism": "pending_validation"})
+        card = bench_queries.persona_page("ungraded").realism
+        self.assertFalse(card.validated)
+        self.assertEqual(card.label, "Pending validation")
+        self.assertIn("Pending validation", self.client.get("/bench/personas/ungraded/").content.decode())
+
     def test_unknown_slug_is_404(self) -> None:
         self.assertEqual(self.client.get("/bench/evals/missing/").status_code, 404)
         self.assertEqual(self.client.get("/bench/personas/missing/").status_code, 404)
