@@ -13,7 +13,7 @@
         {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Proposed</span>{% endif %}
         {% for stage in page.stage_names %}<span class="cb-badge cb-badge-lg bg-accent-tint text-accent">{{ stage }}</span>{% endfor %}
         {% for region in page.region_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ region }}</span>{% endfor %}
-        {% for pill in card.pills %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ pill }}</span>{% endfor %}
+        {% for style in page.style_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ style }}</span>{% endfor %}
       </div>
       <h1 class="m-0 text-[44px] font-bold leading-[1.1] tracking-[-0.02em]">{{ card.name }}</h1>
       {% if card.description %}<p class="m-0 max-w-[66ch] text-[18px] leading-[1.55] text-ink-3">{{ card.description }}</p>{% endif %}

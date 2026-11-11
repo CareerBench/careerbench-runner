@@ -36,6 +36,14 @@ BROWSE_DIMENSIONS = {
     KIND_GOALS: ["content_category", "goal_type", "journey_stage"],
 }
 
+# The labels a browse card shows as pills, in order. Each has a dot color (.cb-dim-* in
+# explorer.css) that the filter sidebar repeats on its group heading, so the sidebar is the legend.
+CARD_DIMENSIONS = {
+    KIND_EVALS: ["skill_area", "content_category"],
+    KIND_PERSONAS: ["career_stage", "region", "engagement_style"],
+    KIND_GOALS: ["journey_stage", "goal_type", "content_category"],
+}
+
 BROWSE_COPY = {
     KIND_EVALS: {
         "title": "Explore the evals",
@@ -109,6 +117,13 @@ RELATED_LIST_LIMIT = 8
 
 
 @dataclass
+class CardAttribute:
+    dimension: str
+    title: str
+    label: str
+
+
+@dataclass
 class BenchCard:
     kind: str
     slug: str
@@ -118,6 +133,7 @@ class BenchCard:
     is_draft: bool
     labels: dict[str, list[str]]
     topic_names: list[str] = field(default_factory=list)
+    attributes: list[CardAttribute] = field(default_factory=list)
     visible: bool = True
     # Evals
     skill_area: str = ""
@@ -129,10 +145,6 @@ class BenchCard:
     tint: int = 0
     meta: str = ""
     pills: list[str] = field(default_factory=list)
-
-    @property
-    def topics(self) -> str:
-        return ", ".join(self.topic_names)
 
     @property
     def labels_json(self) -> str:
@@ -211,6 +223,19 @@ def avatar_tint(slug: str) -> int:
     return checksum % AVATAR_TINTS
 
 
+def card_attributes(kind: str, labels: Mapping[str, list[str]]) -> list[CardAttribute]:
+    """The card's pills, in CARD_DIMENSIONS order; "unspecified" values say nothing, so they're left out."""
+    attributes = []
+    for dimension in CARD_DIMENSIONS[kind]:
+        title = content_labels.dimension_title(kind, dimension)
+        for value in labels.get(dimension) or []:
+            if value == "unspecified":
+                continue
+            label = content_labels.humanize_value(dimension, value)
+            attributes.append(CardAttribute(dimension=dimension, title=title, label=label))
+    return attributes
+
+
 def eval_card(eval_definition: EvalDefinition) -> BenchCard:
     labels = normalized_labels(eval_definition.labels or {})
     confidence = eval_confidence(eval_definition)
@@ -226,6 +251,7 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
         is_draft=eval_definition.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
+        attributes=card_attributes(KIND_EVALS, labels),
         skill_area=content_labels.humanize_value("skill_area", skill_area) if skill_area else "",
         confidence=confidence,
         confidence_label=content_labels.humanize_value("confidence", confidence),
@@ -242,6 +268,11 @@ def persona_meta(labels: Mapping[str, list[str]], second_dimension: str) -> str:
     return " · ".join(parts)
 
 
+def region_names(labels: Mapping[str, list[str]]) -> list[str]:
+    regions = [value for value in labels.get("region") or [] if value != "unspecified"]
+    return humanized_list({"region": regions}, "region")
+
+
 def persona_card(persona: Persona) -> BenchCard:
     labels = normalized_labels(persona.labels or {})
     return BenchCard(
@@ -254,8 +285,7 @@ def persona_card(persona: Persona) -> BenchCard:
         labels=labels,
         initials=initials_for(persona.display_name),
         tint=avatar_tint(persona.slug),
-        meta=persona_meta(labels, "region"),
-        pills=humanized_list(labels, "engagement_style"),
+        attributes=card_attributes(KIND_PERSONAS, labels),
     )
 
 
@@ -271,6 +301,7 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
         is_draft=goal.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
+        attributes=card_attributes(KIND_GOALS, labels),
         pills=humanized_list(labels, "journey_stage") + humanized_list(labels, "goal_type"),
     )
 
@@ -332,6 +363,7 @@ class BrowsePage:
     shown_count: int
     total_count: int
     content_version: str
+    card_dimensions: list[str]
     default_sort: str = EVAL_DEFAULT_SORT
 
 
@@ -440,6 +472,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         shown_count=shown_count,
         total_count=len(pool),
         content_version=content_version(),
+        card_dimensions=CARD_DIMENSIONS[kind],
     )
 
 
@@ -640,6 +673,7 @@ class PersonaPage:
     card: BenchCard
     stage_names: list[str]
     region_names: list[str]
+    style_names: list[str]
     prompt: RenderedPrompt
     labels: list[LabelLink]
     similar: list[BenchCard]
@@ -875,13 +909,12 @@ def persona_page(slug: str) -> PersonaPage:
     persona = find_by_slug(Persona, slug)
     card = persona_card(persona)
     body = bold_labels_to_headings(persona.user_persona)
-    regions = [value for value in card.labels.get("region") or [] if value != "unspecified"]
-    region_names = humanized_list({"region": regions}, "region")
     return PersonaPage(
         persona=persona,
         card=card,
         stage_names=humanized_list(card.labels, "career_stage"),
-        region_names=region_names,
+        region_names=region_names(card.labels),
+        style_names=humanized_list(card.labels, "engagement_style"),
         prompt=render_prompt(body),
         labels=label_links(KIND_PERSONAS, card.labels),
         similar=similar_personas(card),

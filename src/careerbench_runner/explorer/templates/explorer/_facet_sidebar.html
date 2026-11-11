@@ -9,7 +9,7 @@ form also works as a plain GET; facets.js keeps the counts live and filters with
   </div>
   {% for group in page.groups %}
   <fieldset class="flex min-w-0 flex-col gap-0.5 border-b border-line pb-4" data-facet="{{ group.dimension }}">
-    <legend class="mb-1.5 px-1 text-[14px] font-semibold">{{ group.title }}</legend>
+    <legend class="mb-1.5 flex items-center gap-2 px-1 text-[14px] font-semibold">{% if group.dimension in page.card_dimensions %}<span class="cb-dim-dot cb-dim-{{ group.dimension }}" aria-hidden="true"></span>{% endif %}{{ group.title }}</legend>
     {% for option in group.options %}
     <label class="cb-facet" title="{{ option.description }}" data-empty="{% if option.count %}false{% else %}true{% endif %}">
       <input type="checkbox" name="{{ group.dimension }}" value="{{ option.value }}" data-label="{{ option.label }}"{% if option.checked %} checked{% endif %}>

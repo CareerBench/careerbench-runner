@@ -191,6 +191,27 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertEqual(card.label, "Pending validation")
         self.assertIn("Pending validation", self.client.get("/bench/personas/ungraded/").content.decode())
 
+    def test_persona_card_shows_every_attribute_as_one_row_of_pills(self) -> None:
+        located = make_persona("located", labels={"career_stage": "experienced", "region": "western_africa", "engagement_style": "terse"})
+        unlocated = make_persona("unlocated", labels={"career_stage": "experienced", "region": "unspecified", "engagement_style": "terse"})
+
+        located_pills = []
+        for attribute in bench_queries.persona_card(located).attributes:
+            located_pills.append((attribute.dimension, attribute.label))
+        self.assertEqual(
+            located_pills,
+            [("career_stage", "Experienced"), ("region", "Western Africa"), ("engagement_style", "Terse")],
+        )
+        unlocated_labels = [attribute.label for attribute in bench_queries.persona_card(unlocated).attributes]
+        self.assertEqual(unlocated_labels, ["Experienced", "Terse"])
+
+    def test_card_pills_are_colored_by_dimension_with_the_sidebar_as_legend(self) -> None:
+        make_persona("abena", labels={"career_stage": "experienced", "engagement_style": "terse", "realism": "pending_validation"})
+        html = self.client.get("/bench/personas/").content.decode()
+        self.assertIn('title="How they engage: Terse"', html)
+        self.assertIn('<span class="cb-dim-dot cb-dim-engagement_style" aria-hidden="true"></span>How they engage', html)
+        self.assertNotIn("cb-dim-realism", html)
+
     def test_unknown_slug_is_404(self) -> None:
         self.assertEqual(self.client.get("/bench/evals/missing/").status_code, 404)
         self.assertEqual(self.client.get("/bench/personas/missing/").status_code, 404)
