@@ -265,6 +265,57 @@ def judge_panel(raw: str) -> list[dict[str, str]]:
     return panel
 
 
+TOOL_SERVERS_SHAPE_ERROR = (
+    'must be a JSON object of {"<server>": {"url": "...", "authorization_token": "..."}} or, for an OAuth '
+    'server, {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}}'
+)
+OAUTH_KEYS = {"token_url", "client_id", "refresh_token", "client_secret"}
+
+
+def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
+    """Where each tool server an eval names lives, and how to authenticate to it.
+
+    ``{name: {url, authorization_token?}}`` for a static key, ``{name: {url, oauth: {token_url,
+    client_id, refresh_token, client_secret?}}}`` for a server that issues expiring access tokens.
+    """
+    if not raw.strip():
+        return {}
+    try:
+        servers = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON ({exc}); {TOOL_SERVERS_SHAPE_ERROR}") from exc
+    if not isinstance(servers, dict):
+        raise ValueError(TOOL_SERVERS_SHAPE_ERROR)
+    parsed: dict[str, dict[str, Any]] = {}
+    for name, server in servers.items():
+        if not isinstance(server, dict) or not str(server.get("url") or "").strip():
+            raise ValueError(f"server {name!r} needs a url; {TOOL_SERVERS_SHAPE_ERROR}")
+        unknown = set(server) - {"url", "authorization_token", "oauth"}
+        if unknown:
+            raise ValueError(f"server {name!r} has unknown keys {sorted(unknown)}; {TOOL_SERVERS_SHAPE_ERROR}")
+        if "oauth" in server and "authorization_token" in server:
+            raise ValueError(f"server {name!r} takes authorization_token or oauth, not both")
+        binding: dict[str, Any] = {"url": str(server["url"])}
+        if server.get("authorization_token"):
+            binding["authorization_token"] = str(server["authorization_token"])
+        if "oauth" in server:
+            binding["oauth"] = parse_oauth(name, server["oauth"])
+        parsed[str(name)] = binding
+    return parsed
+
+
+def parse_oauth(name: str, oauth: Any) -> dict[str, str]:
+    if not isinstance(oauth, dict):
+        raise ValueError(f"server {name!r}: oauth must be an object; {TOOL_SERVERS_SHAPE_ERROR}")
+    unknown = set(oauth) - OAUTH_KEYS
+    if unknown:
+        raise ValueError(f"server {name!r}: oauth has unknown keys {sorted(unknown)}")
+    missing = sorted(key for key in ("token_url", "client_id", "refresh_token") if not str(oauth.get(key) or "").strip())
+    if missing:
+        raise ValueError(f"server {name!r}: oauth needs {', '.join(missing)}")
+    return {key: str(value) for key, value in oauth.items() if value}
+
+
 @dataclass(frozen=True)
 class JudgeConfig(Section):
     title = "Eval / LLM-as-judge"
@@ -274,6 +325,8 @@ class JudgeConfig(Section):
     panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one", parse=judge_panel)
     mode: str = setting("JUDGE_MODE", "sync", "Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat)")
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
+    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Judges reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
+    tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests a tool-calling judge may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
 
 
 @dataclass(frozen=True)

@@ -1,6 +1,7 @@
 """Load content (published and proposed) from eval-persona-goal-content into Postgres."""
 from __future__ import annotations
 
+import json
 import logging
 import subprocess
 import uuid
@@ -20,6 +21,7 @@ from careerbench_runner.content.models import (
     GoalDefinition,
     Persona,
 )
+from careerbench_runner.evals.tool_servers import find_unrunnable_evals
 from careerbench_runner.targets.registry import registry
 
 logger = logging.getLogger(__name__)
@@ -114,11 +116,19 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
-def read_applicability(path: Path) -> str:
-    """The gate prompt; frontmatter (its own judge_config) is not part of the prompt."""
+def read_applicability(path: Path) -> tuple[str, list[dict[str, Any]] | None]:
+    """The gate prompt and the tools it may call; the rest of its frontmatter (its own judge_config) is not read."""
     if not path.exists():
-        return ""
-    return frontmatter.load(path).content.strip()
+        return "", None
+    post = frontmatter.load(path)
+    return post.content.strip(), post.metadata.get("tools")
+
+
+def read_output_schema(path: Path) -> dict[str, Any] | None:
+    """The eval's output.schema.json, or None when its judge returns the plain {passed, reasoning}."""
+    if not path.exists():
+        return None
+    return json.loads(path.read_text())
 
 
 def content_status(meta: dict[str, Any]) -> str:
@@ -207,6 +217,7 @@ class ContentLoader:
 
     def _load_evals(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
+        published_evals = []
         for item_dir in self._iter_item_dirs("evals"):
             judge_path = item_dir / "judge.md"
             if not judge_path.exists():
@@ -216,6 +227,7 @@ class ContentLoader:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
                 content_id = uuid.UUID(str(meta["id"]))
+                applicability_body, applicability_tools = read_applicability(item_dir / "applicability.md")
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
@@ -225,13 +237,19 @@ class ContentLoader:
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
-                    "applicability_body": read_applicability(item_dir / "applicability.md"),
+                    "applicability_body": applicability_body,
+                    "judge_tools": meta.get("tools"),
+                    "applicability_tools": applicability_tools,
+                    "output_schema": read_output_schema(item_dir / "output.schema.json"),
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
-                sync_row(EvalDefinition, content_id, fields, commit, counts)
+                eval_definition = sync_row(EvalDefinition, content_id, fields, commit, counts)
+                if eval_definition.status == ContentStatus.PUBLISHED:
+                    published_evals.append(eval_definition)
             except Exception as exc:
                 logger.exception("Failed loading eval %s", item_dir.name)
                 counts.errors.append(f"evals/{item_dir.name}: {exc}")
+        counts.warnings.extend(find_unrunnable_evals(published_evals))
         return counts
 
     def _load_goals(

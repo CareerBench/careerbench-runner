@@ -23,9 +23,12 @@ from careerbench_runner.evals.executor import (
     run_judge,
 )
 from careerbench_runner.content.models import ContentStatus, EvalDefinition
+from careerbench_runner.evals import tool_servers
+from careerbench_runner.evals.output_schema import StructuredVerdict
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
+    eval_judge_slots,
     resolve_eval_judges,
     slots_for,
 )
@@ -167,13 +170,14 @@ class EvalRunSubmissionService:
         if judge_source == JUDGE_SOURCE_CONFIGURED and payload.judges:
             raise ValueError("judges is an override panel; send judge_source=override with it, or omit judges")
         judges = normalize_judges(payload.judges)
-        eval_judges = resolve_eval_judges(evals, judge_source)
         app_model = payload.applicability_model or default_applicability_model()
         app_provider = (
             (payload.applicability_provider or default_applicability_provider())
             .strip()
             .lower()
         )
+        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges, app_provider)
+        eval_judges = resolve_eval_judges(evals, judge_source)
 
         # One pair per transcript×eval: a Celery task each in sync mode, a batch request each in batch mode
         tasks_total = len(transcripts) * len(evals)
@@ -190,6 +194,7 @@ class EvalRunSubmissionService:
                 judge_mode=judge_mode,
                 judge_source=judge_source,
                 eval_judges=eval_judges,
+                tool_servers=tool_servers.endpoints(evals),
                 commit_hash=self._latest_commit(evals),
             )
 
@@ -233,6 +238,32 @@ class EvalRunSubmissionService:
                 + ", ".join(sorted(str(u) for u in missing))
             )
         return evals
+
+    @staticmethod
+    def _runnable_evals(
+        evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]], app_provider: str
+    ) -> list[EvalDefinition]:
+        """Evals that call tools need their servers bound and Anthropic judges.
+
+        A named eval that can't run here rejects the run. When every published eval was
+        asked for, the ones that can't run here are left out, so an unbound tool server
+        never blocks the rest of the bench.
+        """
+        problems = {}
+        for eval_definition in evals:
+            slots = eval_judge_slots(eval_definition, judge_source, judges)
+            problem = tool_servers.run_problem(eval_definition, slots, app_provider)
+            if problem:
+                problems[eval_definition.pk] = problem
+        if not problems:
+            return evals
+        if named:
+            raise ValueError("; ".join(problems.values()))
+        runnable = [e for e in evals if e.pk not in problems]
+        if not runnable:
+            raise ValueError("No published eval can run here: " + "; ".join(problems.values()))
+        logger.info("Leaving out evals that can't run here: %s", "; ".join(problems.values()))
+        return runnable
 
     @staticmethod
     def _latest_commit(evals: list[EvalDefinition]) -> str:
@@ -295,6 +326,7 @@ def materialize_judge_rows(
     """Turn a gated-in stub into one in-progress row per judge slot (the stub is the first).
 
     ``judges`` are slots from ``evals.judges.slots_for``: repeated votes by one model differ by ``vote_index``.
+    Every row carries the gate's reasoning and tool calls, as recorded on the stub.
     """
     first = judges[0]
     EvalResult.objects.filter(pk=stub.pk).update(
@@ -324,6 +356,7 @@ def materialize_judge_rows(
                 "effort": judge.get("effort") or "",
                 "applicable": True,
                 "applicability_reasoning": app_reasoning,
+                "applicability_tool_calls": stub.applicability_tool_calls,
                 "status": EvalResultStatus.IN_PROGRESS,
             },
         )
@@ -347,6 +380,19 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             passed=None,
             error=True,
             reasoning="Judge call or parse failed",
+            tool_calls=getattr(outcome, "tool_calls", []),
+            completed_at=now,
+        )
+    elif isinstance(outcome, StructuredVerdict):
+        # A judge with an output.schema.json may rule the eval not applicable, and returns its working.
+        EvalResult.objects.filter(pk=result.pk).update(
+            status=EvalResultStatus.COMPLETED,
+            applicable=outcome.applicable,
+            passed=outcome.passed,
+            error=False,
+            reasoning=outcome.reasoning,
+            details=outcome.details,
+            tool_calls=outcome.tool_calls,
             completed_at=now,
         )
     else:
@@ -355,6 +401,7 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             passed=outcome.passed,
             error=False,
             reasoning=outcome.reasoning.strip(),
+            tool_calls=outcome.tool_calls,
             completed_at=now,
         )
 
@@ -381,6 +428,7 @@ class EvalPairExecutor:
                 transcript_text,
                 app_provider,
                 app_model,
+                stub.eval_definition.applicability_tools,
             )
         except Exception as exc:
             logger.exception(
@@ -391,6 +439,7 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=True,
                 applicability_reasoning=f"Applicability error: {exc}",
+                applicability_tool_calls=getattr(exc, "tool_calls", []),
                 judge_provider=judges[0]["provider"],
                 judge_model=judges[0]["model_identifier"],
                 status=EvalResultStatus.COMPLETED,
@@ -406,6 +455,7 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
                 applicability_reasoning=app.reasoning.strip(),
+                applicability_tool_calls=app.tool_calls,
                 judge_provider="",
                 judge_model="",
                 status=EvalResultStatus.COMPLETED,
@@ -417,6 +467,7 @@ class EvalPairExecutor:
             return stub
 
         app_reasoning = app.reasoning.strip()
+        EvalResult.objects.filter(pk=stub.pk).update(applicability_tool_calls=app.tool_calls)
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
         stub.refresh_from_db()
@@ -427,17 +478,19 @@ class EvalPairExecutor:
         results: list[EvalResult],
         transcript_text: str,
     ) -> None:
-        judge_body = results[0].eval_definition.judge_body
+        eval_definition = results[0].eval_definition
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
                 *[
                     run_judge(
-                        judge_body,
+                        eval_definition.judge_body,
                         transcript_text,
                         r.judge_provider,
                         r.judge_model,
                         row_effort(r),
+                        eval_definition.judge_tools,
+                        eval_definition.output_schema,
                     )
                     for r in results
                 ],
@@ -631,6 +684,7 @@ class EvalRunRetrievalService:
             judges=[JudgeSpecSchema(**j) for j in (run.judges or [])],
             judge_mode=run.judge_mode,
             applicability_model=run.applicability_model,
+            tool_servers=run.tool_servers,
             created_at=run.created_at,
             completed_at=run.completed_at,
             totals=_totals_schema(overall_buckets(run.results.all())),
@@ -660,6 +714,9 @@ class EvalRunRetrievalService:
             passed=result.passed,
             error=result.error,
             reasoning=result.reasoning or None,
+            applicability_tool_calls=result.applicability_tool_calls,
+            tool_calls=result.tool_calls,
+            details=result.details,
             prompt_tokens=result.prompt_tokens,
             completion_tokens=result.completion_tokens,
             created_at=result.created_at,

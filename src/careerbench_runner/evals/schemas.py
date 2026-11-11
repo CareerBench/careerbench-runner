@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from ninja import Field, Schema
-from pydantic import BaseModel, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, PrivateAttr, field_validator, model_serializer, model_validator
 
 from careerbench_runner.conf import anthropic_provider
 
@@ -141,6 +141,13 @@ class EvalResultItemSchema(Schema):
     passed: bool | None = None
     error: bool = False
     reasoning: str | None = None
+    applicability_tool_calls: list[dict[str, Any]] = Field(
+        default_factory=list, description="MCP tool calls the applicability gate made: {server, tool, input, result, is_error}"
+    )
+    tool_calls: list[dict[str, Any]] = Field(default_factory=list, description="MCP tool calls this judge made, same shape")
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Evals with an output.schema.json: everything the judge returned, its working as well as the verdict"
+    )
     prompt_tokens: int = 0
     completion_tokens: int = 0
     created_at: datetime
@@ -221,6 +228,9 @@ class EvalRunRetrievalSchema(Schema):
     judges: list[JudgeSpecSchema]
     judge_mode: str = "sync"
     applicability_model: str
+    tool_servers: dict[str, str] = Field(
+        default_factory=dict, description="URL of each tool server the run's evals called, as bound at submission"
+    )
     created_at: datetime
     completed_at: datetime | None = None
     totals: EvalRunTotalsSchema
@@ -231,11 +241,21 @@ class EvalRunRetrievalSchema(Schema):
 # --- Structured LLM response models (content-repo contracts) ---
 
 
-class ApplicabilityVerdict(BaseModel):
+class ToolCallsMixin(BaseModel):
+    """The MCP tool calls a verdict was reached with; a private attribute, so never in the schema the model fills."""
+
+    _tool_calls: list[dict[str, Any]] = PrivateAttr(default_factory=list)
+
+    @property
+    def tool_calls(self) -> list[dict[str, Any]]:
+        return self._tool_calls
+
+
+class ApplicabilityVerdict(ToolCallsMixin):
     applicable: bool
     reasoning: str = Field(min_length=1)
 
 
-class JudgeVerdict(BaseModel):
+class JudgeVerdict(ToolCallsMixin):
     passed: bool
     reasoning: str = Field(min_length=1)
