@@ -64,4 +64,9 @@ urlpatterns = [
         views.conversation,
         name="conversation",
     ),
+    path(
+        "runs/<uuid:run_uuid>/conversation/<uuid:transcript_uuid>/evals/<uuid:eval_id>/",
+        views.eval_result,
+        name="eval_result",
+    ),
 ]

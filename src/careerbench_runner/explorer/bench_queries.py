@@ -34,6 +34,7 @@ from careerbench_runner.content.models import (
     Persona,
     without_demo,
 )
+from careerbench_runner.evals.tool_servers import describe_tools
 
 logger = logging.getLogger(__name__)
 
@@ -778,6 +779,8 @@ class EvalPage:
     goals_url: str
     coverage_url: str
     research: ResearchGrounding | None = None
+    judge_tools: str = ""
+    gate_tools: str = ""
 
 
 @dataclass
@@ -1018,6 +1021,8 @@ def eval_page(slug: str) -> EvalPage:
         goals_url=browse_url(KIND_GOALS, goal_filter),
         coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
         research=research,
+        judge_tools=describe_tools(eval_definition.judge_tools),
+        gate_tools=describe_tools(eval_definition.applicability_tools),
     )
 
 

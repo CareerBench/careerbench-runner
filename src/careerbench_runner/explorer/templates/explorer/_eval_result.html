@@ -1,0 +1,79 @@
+<div class="modal-overlay fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-[rgba(31,42,46,.42)] p-6">
+  <div class="relative my-6 flex max-h-[86vh] w-full max-w-[860px] flex-col overflow-hidden rounded-modal bg-white shadow-modal">
+    <div class="sticky top-0 z-10 flex flex-none items-start justify-between gap-4 border-b border-line bg-white px-7 pb-4 pt-[22px]">
+      <div class="min-w-0 pr-2">
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-accent">Eval result</div>
+        <div class="mt-1.5 text-[22px] font-bold leading-tight text-ink">{{ view.name }}</div>
+        <div class="mt-1 font-mono text-xs text-subtle">{{ view.slug }}</div>
+        <button type="button" class="cb-link mt-1.5 inline-block text-[13px]"
+                hx-get="{% url 'explorer:eval_definition' run.uuid view.content_id %}"
+                hx-target="#modal-root" hx-swap="innerHTML">View the eval definition &rarr;</button>
+      </div>
+      <button type="button" data-close aria-label="Close"
+              class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg bg-track text-[17px] leading-none text-ink hover:opacity-80">&times;</button>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-auto px-7 pb-6 pt-4">
+      {% for slot in view.slots %}
+      <section class="{% if not forloop.first %}mt-6 border-t border-divider pt-5{% endif %}">
+        <div class="flex items-center gap-3">
+          <span class="flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+            {% if slot.status == 'pass' %}bg-pass-bg text-pass-fg{% elif slot.status == 'fail' %}bg-fail-bg text-fail-fg{% elif slot.status == 'na' %}bg-na-bg text-na-fg{% else %}bg-warn-bg text-warn-fg{% endif %}">
+            {% if slot.status == 'pass' %}PASS{% elif slot.status == 'fail' %}FAIL{% elif slot.status == 'na' %}N/A{% else %}ERR{% endif %}
+          </span>
+          <span class="font-mono text-xs text-subtle">{{ slot.judge }}</span>
+        </div>
+        {% if slot.reasoning %}
+        <p class="mt-2 whitespace-pre-wrap text-[14px] leading-snug text-ink-2">{{ slot.reasoning }}</p>
+        {% endif %}
+        {% if slot.applicability_reasoning and slot.applicability_reasoning != slot.reasoning %}
+        <p class="mt-2 text-[13px] leading-snug text-subtle"><span class="font-semibold">Applicability:</span> {{ slot.applicability_reasoning }}</p>
+        {% endif %}
+
+        {% if slot.fields %}
+        <div class="font-mono mt-5 text-[11px] uppercase tracking-[.06em] text-subtle">The judge's working</div>
+        <div class="mt-2 overflow-hidden rounded-[11px] border border-line">
+          {% for f in slot.fields %}
+          <div class="border-b border-divider px-4 py-3 last:border-b-0">
+            <div class="font-mono text-[12.5px] font-semibold text-ink">{{ f.name }}</div>
+            {% if f.hint %}<div class="mt-0.5 text-[12px] leading-snug text-subtle">{{ f.hint }}</div>{% endif %}
+            {% if f.columns %}
+            <div class="mt-2 overflow-x-auto">
+              <table class="w-full border-collapse text-left text-[12.5px]">
+                <thead>
+                  <tr>{% for c in f.columns %}<th class="border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">{{ c }}</th>{% endfor %}</tr>
+                </thead>
+                <tbody>
+                  {% for row in f.rows %}
+                  <tr>{% for cell in row %}<td class="border-b border-divider px-2 py-1 align-top text-ink">{{ cell }}</td>{% endfor %}</tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="mt-1 whitespace-pre-wrap break-words text-[13.5px] text-ink">{{ f.value }}</div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+
+        {% if slot.tool_calls %}
+        <details class="mt-5 text-[11.5px] text-subtle">
+          <summary class="cursor-pointer select-none font-mono text-[11px] uppercase tracking-[.06em]">{{ slot.tool_calls|length }} tool call{{ slot.tool_calls|length|pluralize }}</summary>
+          <ul class="mt-2 flex flex-col gap-1.5">
+            {% for call in slot.tool_calls %}
+            <li class="rounded-[10px] border border-line bg-tint px-2.5 py-1.5 font-mono text-[11px] leading-snug {% if call.is_error %}text-danger{% endif %}">
+              <span class="font-semibold">{{ call.stage }}</span> · {{ call.tool }}{% if call.is_error %} · error{% endif %}
+              <div class="mt-1 whitespace-pre-wrap break-words text-ink-2">{{ call.input_text }}</div>
+              {% if call.result %}<div class="mt-1 max-h-[180px] overflow-auto whitespace-pre-wrap break-words border-t border-line pt-1 text-ink-2">{{ call.result }}</div>{% endif %}
+            </li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+</div>

@@ -294,6 +294,18 @@ def eval_definition(
 
 
 @staff_member_required
+def eval_result(
+    request: HttpRequest, run_uuid: uuid.UUID, transcript_uuid: uuid.UUID, eval_id: uuid.UUID
+) -> HttpResponse:
+    run = _get_run(run_uuid)
+    try:
+        view = queries.build_eval_result(run, transcript_uuid, eval_id)
+    except Exception as exc:  # noqa: BLE001 - surface as 404
+        raise Http404(str(exc)) from exc
+    return render(request, "explorer/_eval_result.html", {"view": view, "run": run})
+
+
+@staff_member_required
 def conversation(
     request: HttpRequest, run_uuid: uuid.UUID, transcript_uuid: uuid.UUID
 ) -> HttpResponse:
