@@ -202,6 +202,8 @@ can read it.
 | 401 or "Could not check the model" when creating a target | The interface's key is missing or wrong (Settings shows each key's last four characters and whether it comes from the page or `.env`), or `.env` changed without `just up -d`. For `openrouter`, `OPENROUTER_BASE_URL` must be OpenRouter, not Anthropic: use an `anthropic` target for Claude directly |
 | "does not serve a model called" | The model id is in the other provider's form: Anthropic takes `claude-sonnet-4-6`, OpenRouter `anthropic/claude-sonnet-4.6` |
 | `rev-parse` errors from `load-content` | The item's folder is not committed in the content repo; `git add` it and commit ([Editing content](../concepts/evals-and-content.md#editing-content)) |
+| "can't run here: tool server ... isn't bound" from `load-content`, or an eval left out of a run | The eval calls MCP tools; bind the server it names in `JUDGE_TOOL_SERVERS` and `just up -d` ([Tool servers](../dynamic-evals/tool-servers.md)) |
+| Tool-calling results erroring with "refresh refused ... bind a new refresh token" | An OAuth-bound server rejected the stored refresh token (revoked, expired, or spent by something else). Get a new refresh token from the server's owner, put it in `JUDGE_TOOL_SERVERS` and `just up -d`; the runner starts over from it |
 | `{"detail": "Unauthorized"}` from curl | `RUNNER_API_KEY` is empty in this terminal (`echo $RUNNER_API_KEY`; `export` lasts one window), or the key was revoked in the admin |
 | A code change has no effect on conversations | The workers still run the old code: `docker compose restart worker worker-eval beat` |
 | Another device can't reach the stack | Ports are bound to `127.0.0.1` by default ([Network exposure](#network-exposure)) |
