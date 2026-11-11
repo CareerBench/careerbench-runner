@@ -5,6 +5,7 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 from celery.signals import task_prerun
 from django.conf import settings
@@ -12,6 +13,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from rest_framework_api_key.models import APIKey
 
+from careerbench_runner.content.models import ContentSnapshot
 from careerbench_runner.core.local_login import LOCAL_ADMIN_EMAIL
 from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
 from careerbench_runner.core.provider_keys import applied_keys
@@ -185,7 +187,7 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
 
     def test_the_page_is_numbered_onboarding_steps(self) -> None:
         response = self.client.get("/settings/")
-        for heading in ("1 &middot; Provider keys", "2 &middot; Bench content", "3 &middot; Runner API keys"):
+        for heading in ("1 &middot; Bench content", "2 &middot; Provider keys", "3 &middot; Runner API keys"):
             with self.subTest(heading=heading):
                 self.assertContains(response, heading)
         self.assertContains(response, "Not loaded yet")
@@ -218,7 +220,11 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
     def test_nothing_saved_leaves_the_setting_alone(self) -> None:
         self.client.get("/settings/")
         self.assertEqual(settings.ANTHROPIC_API_KEY, "key-from-env-file")
-        response = self.client.get("/settings/")
+        # The page reads .env keys from settings.CAREERBENCH, which override_settings doesn't
+        # reach, so stand in an .env key here rather than depend on the machine's own .env.
+        env_keys = {"anthropic": "key-from-env-file"}
+        with patch("careerbench_runner.core.provider_keys.env_key", lambda provider: env_keys.get(provider, "")):
+            response = self.client.get("/settings/")
         self.assertContains(response, "from the .env")
 
     def test_an_empty_key_is_not_saved(self) -> None:
@@ -259,6 +265,13 @@ def git(repo: Path, *args: str) -> None:
 
 @override_settings(STORAGES=_TEST_STORAGES)
 class LoadContentTests(AdminClientMixin, TestCase):
+    def test_a_runner_with_no_content_is_told_to_load_it_first(self) -> None:
+        self.assertContains(self.client.get("/settings/"), "No bench content loaded yet.")
+
+    def test_the_load_reminder_goes_away_once_content_is_loaded(self) -> None:
+        ContentSnapshot.objects.create(commit="3f2a91c0", branch="main", vocabularies={})
+        self.assertNotContains(self.client.get("/settings/"), "No bench content loaded yet.")
+
     def test_load_content_shows_the_loaders_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

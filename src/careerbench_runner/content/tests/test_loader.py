@@ -137,7 +137,7 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.published_id, self.draft_id, self.persona_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-        for slug, cid, status in (("published_eval", self.published_id, "published"), ("draft_eval", self.draft_id, "draft")):
+        for slug, cid, status in (("published_eval", self.published_id, "published"), ("draft_eval", self.draft_id, "proposed")):
             eval_dir = self.root / "evals" / slug
             eval_dir.mkdir(parents=True)
             (eval_dir / "judge.md").write_text(EVAL_JUDGE.format(content_id=cid, name=slug, status=status))
@@ -161,7 +161,7 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         published = EvalDefinition.objects.get(content_id=self.published_id)
         draft = EvalDefinition.objects.get(content_id=self.draft_id)
         self.assertEqual(published.status, ContentStatus.PUBLISHED)
-        self.assertEqual(draft.status, ContentStatus.DRAFT)
+        self.assertEqual(draft.status, ContentStatus.PROPOSED)
         self.assertEqual(published.labels, {"priority": "critical", "skill_area": ["job_search", "networking"]})
         self.assertEqual(draft.labels, {})
         self.assertEqual(

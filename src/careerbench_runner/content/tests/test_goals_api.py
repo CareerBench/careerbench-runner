@@ -28,7 +28,7 @@ class GoalsApiTests(TestCase):
             content_id=uuid.uuid4(),
             slug="draft",
             name="Draft",
-            status="draft",
+            status="proposed",
             body="Draft.",
             external_refs={"external_id": str(uuid.uuid4())},
             content_hash="h2",

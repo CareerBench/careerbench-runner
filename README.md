@@ -1,46 +1,41 @@
-# CareerBench
+# CareerBench Runner
 
-**CareerBench** is a standardized quality-evaluation system for AI career coaching — a bench
-focused on career navigation. It is a structured collection of evals that measures how well an
-AI tool handles real-world career-navigation tasks, grounded in coaching pedagogy and in
-expert-defined standards for what "good" looks like.
+> **Pre-release: embargoed.** This repository is shared in confidence ahead of its public release on December 7, 2026. Until then, all rights are reserved. If you have been given access as a reviewer, you're welcome to review it and use it as you see fit during the review period. Please don't redistribute it or share it publicly. The open-source license in this repository takes effect at release.
 
-It scores a tool against realistic scenarios and user personas, applies rubric-based grading
-(LLM judges validated against external human graders), and returns a quality signal — pass
-rates and scores — that tells us whether the tool clears the bar. It is the descendant of
-CareerBench v.0, which has already been built and tested.
+**Status: pre-release.** CareerBench v1.0 is being finalized for release on December 7, 2026.
+This repository is in very active development, with several commits a day, so its features,
+pages and commands may change.
 
-## Mission
-
-The people leaning hardest on these tools are often those furthest from opportunity. Defining
-and enforcing a quality standard for AI career coaching directly extends the mission to
-democratize access to career information and advice for underrepresented people, while ensuring
-the guidance millions receive is actually worth trusting.
-
-## How it works
-
-- **Realistic scenarios & personas** — evaluates tools against real-world career-navigation
-  tasks and representative user personas.
-- **Rubric-based grading** — applies expert-defined rubrics for what "good" looks like, using
-  LLM judges validated against external human graders.
-- **Quality signal** — returns pass rates and scores that indicate whether a tool clears the
-  quality bar.
+**CareerBench** is an open benchmark for the quality of AI career coaching: realistic personas
+and goals, and rubric-based evals graded by LLM judges validated against expert human graders.
+More than 25 organizations contributed to it. The bench itself (every persona, goal and eval,
+with how far each has been validated) lives in the sibling repository
+[careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
+explains what CareerBench is, who made it, and how the content was made and validated.
 
 ## This repository: CareerBench Runner
 
-Two things carry the name. The **bench** is content: personas, goals and evals, kept in
-a sibling repository checked out as `eval-persona-goal-content`.
-**CareerBench Runner**, this codebase, runs the bench against an advisor. A persona (a scripted
-learner played by an LLM) talks to an **advisor target** for a few turns towards a goal;
-every conversation is judged against the evals by a panel of LLM judges, one call per pair or
-through the providers' Batch API. Run the same bench against two versions of an advisor and
-`GET /api/compare` says whether the change made coaching better, with the n behind every rate.
+**CareerBench Runner** is a software package for running the bench against an advisor. A
+persona (a scripted learner played by an LLM) talks to an **advisor target** for a few turns
+towards a goal; every conversation is judged against the evals by a panel of LLM judges, one
+call per pair or through the providers' Batch API. Run the same bench against two versions of
+an advisor and `GET /api/compare` says whether the change made coaching better, with the n
+behind every rate. Its **Explorer** is a web UI for browsing the bench, starting jobs and
+exploring the results.
+
+The Runner reports a pass rate for each eval. CareerBench doesn't have an overall score yet;
+the scoring approach is planned for the first quarter of 2027 (see the content README).
 
 Advisors are plugins: a target interface is one Django app implementing one session class and
 a few optional hooks. CareerBench Runner ships a reference interface, `echo`, so a fresh checkout runs
 end to end; `openrouter`, which benches any model OpenRouter serves with a system prompt; and
 `anthropic`, which benches a Claude model directly on the Anthropic API. Your advisor is one app of your own
 ([Writing a target interface](./docs/architecture/target-contract.md)).
+
+The bench content lives in its own repository, and the Runner reads it from there. Load
+content copies the personas,
+goals and evals (published and proposed) into the Runner's database, records the content
+commit it loaded, and takes the label filters from the content's label schemas.
 
 **Documentation** lives in [`docs/`](./docs/index.md) and is served by the app at `/docs/`.
 Start with [What CareerBench Runner is](./docs/index.md),
@@ -49,23 +44,80 @@ Start with [What CareerBench Runner is](./docs/index.md),
 
 ## Quick start
 
-```bash
-git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
-just build && just up -d
+You need Docker (Docker Desktop, or Docker Engine with the Compose plugin). No API keys are
+needed to start the Runner or to browse the bench; keys are only needed to run jobs (see
+[Keys](#keys) below).
+
+**1. Put the bench content next to this folder** and tell the Runner where it is:
+
+```text
+some-folder/
+├── careerbench-runner/     this repository
+└── careerbench-content/    the bench content
 ```
 
-Then open http://127.0.0.1:1080/; no account or password is needed while the runner only
-listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`). On **Settings**, add a
-provider key and click **Load content**; then create a target and start a job from **New job**.
-[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
-with Swagger or curl. Keys can also go in `.env` (copy `.env.example`), and `just admin`,
-`just load-content` and `just apikey-create` still do the same from a terminal.
+```bash
+git clone https://github.com/CareerBench/careerbench-content.git ../careerbench-content
+echo "CAREERBENCH_CONTENT_DIR=../careerbench-content" >> .env
+```
 
-[`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) holds two
-personas and two goals, enough to run jobs; it has no evals yet, so eval runs need content
-of your own. Any repository in the bench content layout (published `personas/`, `goals/` and
-`evals/`, see [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in
-for the bench content; check it out as `../eval-persona-goal-content`.
+`CAREERBENCH_CONTENT_DIR` takes a path relative to this folder, or an absolute one. Without
+it, the Runner looks for a sibling folder named `eval-persona-goal-content`, the content
+repository's name during development. The content folder must be a git checkout, because the
+Runner records which commit it loaded.
+
+**2. Start the Runner** from this folder. The first build takes a few minutes:
+
+```bash
+docker compose up -d --build
+```
+
+([`just`](https://github.com/casey/just) users: `just build && just up -d` does the same. Every
+`just` command is a one-line `docker compose` command; see the [`justfile`](./justfile).)
+
+**3. Load the bench content.** Open http://127.0.0.1:1080/settings/ and click **Load content**.
+This copies the personas, goals and evals into the Runner's database; until you do it, the
+**Bench content** pages are empty. No account or password is needed while the Runner only
+listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
+
+**4. Open http://127.0.0.1:1080/** and browse the bench under **Bench content**. To run it, add
+a provider key on **Settings**, then create a target and start a job from **New job**.
+[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
+with Swagger or curl. `just admin`, `just load-content` and `just apikey-create` do the same
+from a terminal.
+
+To stop the Runner, run `docker compose down` from this folder. Your data is kept for next
+time; `docker compose down -v` deletes it too.
+
+**Already ran the Runner from another folder named `careerbench-runner`?** Docker Compose
+names a stack after its folder, so a second copy would share the first one's database. Give
+the new copy its own name with `-p` on every command (for example
+`docker compose -p careerbench-checkpoint up -d --build`), and stop the other stack first or
+change the ports in `.env` (`CAREERBENCH_PORT` and friends), because both use port 1080.
+
+[`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) is a small
+stand-in for the bench content: two personas and two goals, enough to try a job, and no evals.
+Any repository in the bench content layout (published `personas/`, `goals/` and `evals/`, see
+[Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in for the bench
+content.
+
+### Keys
+
+Save keys on the **Settings** page, or put them in `.env` (`.env.example` lists every setting;
+keep your `CAREERBENCH_CONTENT_DIR` line if you copy it over). A key saved on Settings wins
+over `.env`.
+
+| Key | Needed for |
+|---|---|
+| none | Starting the Runner, loading content and browsing personas, goals and evals |
+| `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
+| `OPENAI_API_KEY` | Evals whose judges include OpenAI models. Each eval's page in the Explorer lists its judges under **Judged by**. Without the key, those evals' judge calls fail |
+| `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
+
+**Judges from other vendors.** An eval's judge can be any `vendor/model`. `anthropic/…` and
+`openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes
+through [OpenRouter](https://openrouter.ai/models) and needs only `OPENROUTER_API_KEY`. No code
+change is needed.
 
 Two single-key setups:
 
@@ -83,6 +135,7 @@ before a job starts.
 |---|---|
 | API and Swagger | http://127.0.0.1:1080/api/docs |
 | Eval Explorer (targets, new jobs, results) | http://127.0.0.1:1080/ |
+| Settings (load content, provider keys) | http://127.0.0.1:1080/settings/ |
 | Documentation | http://127.0.0.1:1080/docs/ |
 | Admin | http://127.0.0.1:1080/admin/ |
 
@@ -96,15 +149,25 @@ generated from `src/careerbench_runner/conf.py`.
 | `src/careerbench_runner/` | CareerBench Runner: settings and `conf.py`, `core` (platform), `content`, `targets` (+ the `echo`, `openrouter` and `anthropic` interfaces), `conversation`, `jobs`, `evals`, `compare`, `explorer`, `docs`, `llm` |
 | `docs/` | Documentation pages and Excalidraw diagrams, served at `/docs/` |
 | `docker/`, `Dockerfile`, `docker-compose.yml` | One image for the api, the workers and beat; the compose stack |
-| `../eval-persona-goal-content/` | The bench content, a sibling checkout next to this one (not part of this repository) |
+| `../careerbench-content/` | The bench content, a sibling checkout next to this one (not part of this repository) |
 
 ## Stack
 
 Python 3.14+, Django 5, Django Ninja, Celery with Redis, Postgres, uvicorn.
 
+## Roadmap and contributing
+
+CareerBench v1.0, including this Runner, is released on December 7, 2026, and new versions
+will follow throughout 2027. Contributions to the Runner are welcome after the release, for
+example new target interfaces for other kinds of advisors. Ways to contribute to the bench
+itself are listed in the content README's
+[Roadmap and how to get involved](https://github.com/CareerBench/careerbench-content#roadmap-and-how-to-get-involved).
+
 ## License
 
 CareerBench Runner is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). The names are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
-The bench (personas, goals, and evals) is a separate repository and is not covered by this license.
+The bench (personas, goals, and evals) is a separate repository,
+[careerbench-content](https://github.com/CareerBench/careerbench-content). It is not
+covered by this license; its content is licensed under CC BY 4.0.
 

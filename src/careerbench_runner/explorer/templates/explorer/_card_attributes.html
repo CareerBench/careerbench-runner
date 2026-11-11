@@ -1,0 +1,9 @@
+{% comment %}
+A browse card's label pills. The dot's color names the dimension; the filter sidebar's group
+headings carry the same dots, and the tooltip and screen-reader text spell the dimension out.
+{% endcomment %}
+<div class="flex flex-wrap gap-1.5">
+  {% for attribute in card.attributes %}
+  <span class="cb-badge cb-badge-md cb-dim-{{ attribute.dimension }} gap-1.5 bg-chip font-medium text-ink-2" title="{{ attribute.title }}: {{ attribute.label }}"><span class="cb-dim-dot" aria-hidden="true"></span><span class="sr-only">{{ attribute.title }}: </span>{{ attribute.label }}</span>
+  {% endfor %}
+</div>

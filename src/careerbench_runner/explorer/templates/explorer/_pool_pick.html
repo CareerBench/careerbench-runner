@@ -11,7 +11,7 @@
         <label class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5">
           <input type="checkbox" name="{{ pool.kind }}" value="{{ item.value }}"{% if item.checked %} checked{% endif %}>
           <span class="min-w-0 truncate">{{ item.name }}</span>
-          {% if item.is_draft %}<span class="cb-badge cb-badge-draft">Draft</span>{% endif %}
+          {% if item.is_draft %}<span class="cb-badge cb-badge-draft">Proposed</span>{% endif %}
         </label>
         <a href="{{ item.href }}" target="_blank" rel="noopener" class="cb-link text-[13px]" title="Open {{ item.name }} in a new tab" aria-label="Open {{ item.name }} in a new tab">&#8599;</a>
       </div>

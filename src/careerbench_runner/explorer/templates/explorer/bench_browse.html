@@ -1,6 +1,6 @@
 {% extends "explorer/base.html" %}
 {% load static %}
-{% block title %}{{ page.title }} · {{ project_name }}{% endblock %}
+{% block title %}{{ page.title }} · {{ explorer_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
@@ -15,7 +15,7 @@
     <span class="text-ink-2">Bench content is loaded from the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
   </section>
   {% else %}
-  <form method="get" class="flex flex-wrap items-start gap-7" data-facets data-default-sort="{% if page.sorts %}priority{% endif %}">
+  <form method="get" class="flex flex-wrap items-start gap-7" data-facets data-default-sort="{% if page.sorts %}{{ page.default_sort }}{% endif %}">
     {% include "explorer/_facet_sidebar.html" %}
 
     <section aria-labelledby="results-h" class="flex min-w-0 flex-[999_1_640px] flex-col gap-5">
@@ -29,7 +29,7 @@
           {% if page.draft_count %}
           <label class="flex cursor-pointer items-center gap-2 text-[14px] text-ink-2">
             <input type="checkbox" name="drafts" value="1" class="h-[18px] w-[18px]"{% if page.show_drafts %} checked{% endif %}>
-            Show drafts ({{ page.draft_count }})
+            Show proposed ({{ page.draft_count }})
           </label>
           {% endif %}
           {% if page.sorts %}

@@ -10,6 +10,7 @@ app_name = "explorer"
 
 urlpatterns = [
     path("", views.home, name="home"),
+    path("start/", bench_views.start_here, name="start_here"),
     path("bench/evals/", bench_views.bench_evals, name="bench_evals"),
     path("bench/evals/<str:slug>/", bench_views.bench_eval, name="bench_eval"),
     path("bench/personas/", bench_views.bench_personas, name="bench_personas"),

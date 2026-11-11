@@ -1,12 +1,26 @@
 """Bench explorer pages: browse and read the evals, personas and goals that are loaded."""
 from __future__ import annotations
 
+from pathlib import Path
+
+import markdown
 from django.contrib.admin.views.decorators import staff_member_required
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
 from careerbench_runner.explorer import bench_queries
+
+START_HERE_PATH = Path(__file__).with_name("start_here.md")
+
+
+@staff_member_required
+@require_GET
+def start_here(request: HttpRequest) -> HttpResponse:
+    """The landing page. Its copy is start_here.md, read on every request so edits show on refresh."""
+    text = START_HERE_PATH.read_text(encoding="utf-8")
+    html = markdown.markdown(text, extensions=["tables", "sane_lists"])
+    return render(request, "explorer/start_here.html", {"start_here_html": html})
 
 
 def render_browse(request: HttpRequest, kind: str) -> HttpResponse:

@@ -1,10 +1,10 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Settings &middot; {{ project_name }}{% endblock %}
+{% block title %}Settings &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[960px] flex-col gap-7 px-10 pb-[72px] pt-6">
-  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: provider keys, the bench content and, if you script against the API, a runner API key. Then create a target." %}
+  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: the bench content, provider keys and, if you script against the API, a runner API key. Then create a target." %}
 
   {% if no_login %}
   <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
@@ -15,9 +15,61 @@
   </div>
   {% endif %}
 
+  {% if not content_snapshot %}
+  <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
+    <span class="font-semibold text-ink">No bench content loaded yet.</span>
+    Start with step 1: click <span class="font-semibold text-ink">Load content</span>. Until you do, the Evals,
+    Personas and Goals pages are empty.
+  </div>
+  {% endif %}
+
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-content">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-content" class="m-0 text-[20px] font-bold">1 &middot; Bench content</h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
+        (your bench content checkout: <span class="cb-mono">../eval-persona-goal-content</span> unless
+        <span class="cb-mono">CAREERBENCH_CONTENT_DIR</span> in .env names another folder), proposed items included, with their labels.
+        Load again after pulling new content, but not while a dataset is still generating.
+      </p>
+    </div>
+    <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
+      {% for count in content_counts %}
+      <div class="flex flex-col gap-0.5 rounded-tile bg-tint px-4 py-3">
+        <span class="text-[13px] text-subtle">{{ count.label }}</span>
+        <span class="text-[24px] font-bold leading-tight">{{ count.published }}</span>
+        <span class="text-[13px] text-ink-2">published{% if count.drafts %} &middot; {{ count.drafts }} proposed{% endif %}</span>
+      </div>
+      {% endfor %}
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-tint px-4 py-3 text-[13px]">
+      <span class="text-subtle">Content version</span>
+      {% if content_snapshot %}
+      <span class="cb-mono min-w-0 truncate" title="{{ content_snapshot.version_label }}">{{ content_snapshot.version_label }} &middot; loaded {{ content_snapshot.loaded_at|date:"M j, H:i" }}</span>
+      {% else %}
+      <span class="text-ink-2">Not loaded yet</span>
+      {% endif %}
+    </div>
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="load_content">
+      <button type="submit" class="cb-btn-primary">Load content</button>
+    </form>
+    {% if load_result %}
+    <div class="cb-mono flex flex-col gap-0.5 rounded-tile bg-tint p-4 text-[12px] leading-relaxed" role="status">
+      <div>content commit: {{ load_result.commit }}</div>
+      {% for label, counts in load_rows %}
+      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }} errors={{ counts.errors|length }}</div>
+      {% for error in counts.errors %}<div class="pl-4 text-danger">{{ error }}</div>{% endfor %}
+      {% for warning in counts.warnings %}<div class="pl-4 text-warn-fg">{{ warning }}</div>{% endfor %}
+      {% endfor %}
+    </div>
+    {% endif %}
+  </section>
+
   <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-keys">
     <div class="flex flex-col gap-1.5">
-      <h2 id="step-keys" class="m-0 text-[20px] font-bold">1 &middot; Provider keys</h2>
+      <h2 id="step-keys" class="m-0 text-[20px] font-bold">2 &middot; Provider keys</h2>
       <p class="m-0 text-[14px] text-ink-2">
         Anthropic runs the persona, the judges and <span class="cb-mono">anthropic</span> targets; OpenRouter runs
         <span class="cb-mono">openrouter</span> targets; OpenAI is only for an optional extra judge. A key saved
@@ -57,49 +109,6 @@
       </div>
       {% endfor %}
     </div>
-  </section>
-
-  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-content">
-    <div class="flex flex-col gap-1.5">
-      <h2 id="step-content" class="m-0 text-[20px] font-bold">2 &middot; Bench content</h2>
-      <p class="m-0 text-[14px] text-ink-2">
-        Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
-        (your <span class="cb-mono">../eval-persona-goal-content</span> checkout), drafts included, with their labels.
-        Load again after pulling new content, but not while a dataset is still generating.
-      </p>
-    </div>
-    <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] gap-2.5">
-      {% for count in content_counts %}
-      <div class="flex flex-col gap-0.5 rounded-tile bg-tint px-4 py-3">
-        <span class="text-[13px] text-subtle">{{ count.label }}</span>
-        <span class="text-[24px] font-bold leading-tight">{{ count.published }}</span>
-        <span class="text-[13px] text-ink-2">published{% if count.drafts %} &middot; {{ count.drafts }} draft{{ count.drafts|pluralize }}{% endif %}</span>
-      </div>
-      {% endfor %}
-    </div>
-    <div class="flex flex-wrap items-center justify-between gap-3 rounded-[10px] bg-tint px-4 py-3 text-[13px]">
-      <span class="text-subtle">Content version</span>
-      {% if content_snapshot %}
-      <span class="cb-mono min-w-0 truncate" title="{{ content_snapshot.version_label }}">{{ content_snapshot.version_label }} &middot; loaded {{ content_snapshot.loaded_at|date:"M j, H:i" }}</span>
-      {% else %}
-      <span class="text-ink-2">Not loaded yet</span>
-      {% endif %}
-    </div>
-    <form method="post">
-      {% csrf_token %}
-      <input type="hidden" name="action" value="load_content">
-      <button type="submit" class="cb-btn-primary">Load content</button>
-    </form>
-    {% if load_result %}
-    <div class="cb-mono flex flex-col gap-0.5 rounded-tile bg-tint p-4 text-[12px] leading-relaxed" role="status">
-      <div>content commit: {{ load_result.commit }}</div>
-      {% for label, counts in load_rows %}
-      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }} errors={{ counts.errors|length }}</div>
-      {% for error in counts.errors %}<div class="pl-4 text-danger">{{ error }}</div>{% endfor %}
-      {% for warning in counts.warnings %}<div class="pl-4 text-warn-fg">{{ warning }}</div>{% endfor %}
-      {% endfor %}
-    </div>
-    {% endif %}
   </section>
 
   <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-api">

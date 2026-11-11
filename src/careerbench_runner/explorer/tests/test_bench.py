@@ -13,15 +13,14 @@ from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
 from careerbench_runner.explorer.tests.test_explorer_actions import StaffClientMixin
 
 EVAL_VOCABULARY = {
-    "priority": {"position": 2, "order": ["critical", "core", "nice_to_have"], "values": {"critical": "", "core": "", "nice_to_have": ""}},
     "content_category": {"position": 0, "order": ["resume", "general"], "values": {"resume": "", "general": ""}},
     "skill_area": {"position": 1, "order": ["domain_guidance"], "values": {"domain_guidance": ""}},
-    "confidence": {"position": 3, "order": ["high", "medium", "low", "unvalidated"], "values": {}},
+    "confidence": {"position": 2, "order": ["high", "medium", "low", "pending_validation"], "values": {}},
 }
 
 
-def make_eval(slug: str, priority: str = "core", status: str = "published", **fields) -> EvalDefinition:
-    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "priority": priority, "confidence": "unvalidated"}
+def make_eval(slug: str, status: str = "published", **fields) -> EvalDefinition:
+    labels = {"content_category": ["general"], "skill_area": "domain_guidance", "confidence": "pending_validation"}
     labels.update(fields.pop("labels", {}))
     return EvalDefinition.objects.create(
         content_id=uuid.uuid4(),
@@ -70,10 +69,10 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
     def setUp(self) -> None:
         super().setUp()
         ContentSnapshot.objects.create(commit="3f2a91c0", branch="main", vocabularies={"evals": EVAL_VOCABULARY})
-        make_eval("facts", priority="critical")
+        make_eval("facts")
         make_eval("tailor_to_jd", labels={"content_category": ["resume"]})
-        make_eval("resume_format", priority="nice_to_have")
-        make_eval("draft_eval", status="draft")
+        make_eval("resume_format", labels={"content_category": ["resume"]})
+        make_eval("draft_eval", status="proposed")
 
     def test_lists_published_evals_and_hides_drafts(self) -> None:
         response = self.client.get("/bench/evals/")
@@ -81,7 +80,7 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(shown_heading(html), (3, 3))
         self.assertIn("main @ 3f2a91c", html)
-        self.assertIn("Show drafts (1)", html)
+        self.assertIn("Show proposed (1)", html)
 
     def test_drafts_toggle_includes_drafts(self) -> None:
         html = self.client.get("/bench/evals/?drafts=1").content.decode()
@@ -89,26 +88,41 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertIn("cb-badge-draft", html)
 
     def test_query_string_filters_the_first_render(self) -> None:
-        html = self.client.get("/bench/evals/?priority=critical&priority=nice_to_have").content.decode()
+        html = self.client.get("/bench/evals/?content_category=resume").content.decode()
         self.assertEqual(shown_heading(html), (2, 3))
-        self.assertIn('aria-label="Remove filter Critical"', html)
+        self.assertIn('aria-label="Remove filter Resume"', html)
 
     def test_search_and_filter_combine(self) -> None:
-        html = self.client.get("/bench/evals/?priority=critical&q=tailor").content.decode()
+        html = self.client.get("/bench/evals/?content_category=general&q=tailor").content.decode()
         self.assertEqual(shown_heading(html), (0, 3))
 
-    def test_sort_by_priority_puts_critical_first(self) -> None:
-        cards = bench_queries.browse_page("evals", QueryDict("sort=priority")).cards
-        self.assertEqual(cards[0].slug, "facts")
+    def test_sort_by_name(self) -> None:
         cards = bench_queries.browse_page("evals", QueryDict("sort=name")).cards
         self.assertEqual(cards[0].slug, "draft_eval")
 
     def test_facet_counts_ignore_their_own_group(self) -> None:
-        page = bench_queries.browse_page("evals", QueryDict("priority=critical"))
-        priority = next(group for group in page.groups if group.dimension == "priority")
-        counts = {option.value: option.count for option in priority.options}
-        self.assertEqual(counts, {"critical": 1, "core": 1, "nice_to_have": 1})
+        page = bench_queries.browse_page("evals", QueryDict("content_category=general"))
+        topics = next(group for group in page.groups if group.dimension == "content_category")
+        counts = {option.value: option.count for option in topics.options}
+        self.assertEqual(counts, {"resume": 2, "general": 1})
         self.assertEqual([group.dimension for group in page.groups][:2], ["content_category", "skill_area"])
+
+    def test_goals_filter_by_journey_stage(self) -> None:
+        make_goal("explore_career_paths", labels={"content_category": ["career_exploration"], "goal_type": "learn", "journey_stage": "explore"})
+        make_goal("negotiate_salary", labels={"content_category": ["job_search"], "goal_type": "decide", "journey_stage": "get_the_job"})
+        html = self.client.get("/bench/goals/?journey_stage=get_the_job").content.decode()
+        self.assertEqual(shown_heading(html), (1, 2))
+        self.assertIn("Journey stage", html)
+        self.assertIn('aria-label="Remove filter Get the job"', html)
+
+    def test_demo_items_hide_once_real_content_is_loaded(self) -> None:
+        make_goal("demo_build_a_resume")
+        html = self.client.get("/bench/goals/").content.decode()
+        self.assertIn("Demo Build A Resume", html)
+        make_goal("build_a_resume")
+        html = self.client.get("/bench/goals/").content.decode()
+        self.assertNotIn("Demo Build A Resume", html)
+        self.assertEqual(shown_heading(html), (1, 1))
 
     def test_missing_label_files_still_render(self) -> None:
         make_persona("no_labels_learner")
@@ -126,7 +140,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
     def test_unvalidated_eval_uses_the_deployment_panel(self) -> None:
         make_eval("facts", judge_body="# Facts\n\n## Criteria\n\nIgnore <transcript> tags.\n\n{{transcript}}\n")
         html = self.client.get("/bench/evals/facts/").content.decode()
-        self.assertIn("Unvalidated", html)
+        self.assertIn("Pending validation", html)
         self.assertIn("This deployment&#x27;s judge panel", html)
         self.assertIn("claude-test", html)
         self.assertIn("The conversation transcript is inserted here.", html)
@@ -150,17 +164,65 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn("left: 57.0%; width: 43.0%;", html)
         self.assertIn('href="#gate-gate"', html)
 
+    def test_persona_page_shows_batch_realism(self) -> None:
+        persona = make_persona("graded", labels={"realism": "batch_validated_medium"})
+        persona.persona_config = {"model": "anthropic/claude-sonnet-4-6", "effort": "none"}
+        persona.validation_stats = {
+            "method": "batch", "batch": "cb3 combined panels", "realism_score": 0.552,
+            "ci_low": 0.49, "ci_high": 0.61, "n": 252, "grader_kappa": 0.12,
+        }
+        persona.save()
+
+        card = bench_queries.persona_page("graded").realism
+        self.assertTrue(card.validated)
+        self.assertEqual((card.score_pct, card.ci_low_pct, card.ci_high_pct, card.bar_width), (55, 49, 61, 12))
+        self.assertIn("“cb3 combined panels”", card.explanation)
+        self.assertIn("κ 0.12", card.caution)
+
+        html = self.client.get("/bench/personas/graded/").content.decode()
+        self.assertIn("Batch validated medium", html)
+        self.assertIn("anthropic/claude-sonnet-4-6", html)
+        self.assertIn("49–61%", html)
+
+    def test_persona_page_without_stats_is_pending(self) -> None:
+        make_persona("ungraded", labels={"realism": "pending_validation"})
+        card = bench_queries.persona_page("ungraded").realism
+        self.assertFalse(card.validated)
+        self.assertEqual(card.label, "Pending validation")
+        self.assertIn("Pending validation", self.client.get("/bench/personas/ungraded/").content.decode())
+
+    def test_persona_card_shows_every_attribute_as_one_row_of_pills(self) -> None:
+        located = make_persona("located", labels={"career_stage": "experienced", "region": "western_africa", "engagement_style": "terse"})
+        unlocated = make_persona("unlocated", labels={"career_stage": "experienced", "region": "unspecified", "engagement_style": "terse"})
+
+        located_pills = []
+        for attribute in bench_queries.persona_card(located).attributes:
+            located_pills.append((attribute.dimension, attribute.label))
+        self.assertEqual(
+            located_pills,
+            [("career_stage", "Experienced"), ("region", "Western Africa"), ("engagement_style", "Terse")],
+        )
+        unlocated_labels = [attribute.label for attribute in bench_queries.persona_card(unlocated).attributes]
+        self.assertEqual(unlocated_labels, ["Experienced", "Terse"])
+
+    def test_card_pills_are_colored_by_dimension_with_the_sidebar_as_legend(self) -> None:
+        make_persona("abena", labels={"career_stage": "experienced", "engagement_style": "terse", "realism": "pending_validation"})
+        html = self.client.get("/bench/personas/").content.decode()
+        self.assertIn('title="How they engage: Terse"', html)
+        self.assertIn('<span class="cb-dim-dot cb-dim-engagement_style" aria-hidden="true"></span>How they engage', html)
+        self.assertNotIn("cb-dim-realism", html)
+
     def test_unknown_slug_is_404(self) -> None:
         self.assertEqual(self.client.get("/bench/evals/missing/").status_code, 404)
         self.assertEqual(self.client.get("/bench/personas/missing/").status_code, 404)
 
     def test_persona_page_ranks_similar_personas_by_shared_labels(self) -> None:
-        base = {"engagement_style": "terse", "career_stage": "college", "content_category": ["resume", "interview"]}
+        base = {"engagement_style": "terse", "career_stage": "college"}
         make_persona("subject", labels=base)
-        make_persona("close_match", labels={"engagement_style": "terse", "career_stage": "college", "content_category": ["resume"]})
+        make_persona("close_match", labels={"engagement_style": "terse", "career_stage": "college"})
         make_persona("partial_match", labels={"engagement_style": "terse", "career_stage": "senior"})
         make_persona("no_match", labels={"engagement_style": "detailed", "career_stage": "senior"})
-        make_persona("draft_match", labels=base, status="draft")
+        make_persona("draft_match", labels=base, status="proposed")
 
         page = bench_queries.persona_page("subject")
         self.assertEqual([card.slug for card in page.similar], ["close_match", "partial_match"])
@@ -184,10 +246,12 @@ class BenchDetailTests(StaffClientMixin, TestCase):
 
 class ConfidenceBandTests(SimpleTestCase):
     def test_bands_follow_the_content_rule(self) -> None:
-        self.assertEqual(bench_queries.confidence_band(None), "unvalidated")
+        self.assertEqual(bench_queries.confidence_band(None), "pending_validation")
         self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.7, "ci_low": 0.45}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.7, "ci_low": 0.3}), "low")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.61, "ci_low": 0.2}), "high")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "medium")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "medium")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "low")
 
     def test_bold_labels_become_headings(self) -> None:
         text = bench_queries.bold_labels_to_headings("**Summary:** Short.\n\n**How she writes**: Briefly.")

@@ -33,6 +33,10 @@ What the containers see:
 | `docs/` | `/src/app/docs` (read-only) | Served at `/docs/` as you edit |
 | `reports/` | `/src/app/reports` | Where `just eval-report` writes |
 
+The content checkout doesn't have to be called `eval-persona-goal-content`: set
+`CAREERBENCH_CONTENT_DIR` in `.env` to its path (relative to this folder, or absolute) and
+run `just up -d`. The path inside the containers stays `/eval-persona-goal-content`.
+
 ## First-time setup
 
 ```bash
@@ -164,7 +168,9 @@ just load-fixtures
 
 Then open the Explorer at http://127.0.0.1:1080/. The fixture is self-contained:
 its personas, goals and evals are separate `demo_*` items, so it sits next to
-whatever `just load-content` loads and never overwrites it. See
+whatever `just load-content` loads and never overwrites it. Once real content is
+loaded, the bench pages and the job and evaluation pickers hide the `demo_*`
+items, though the demo runs still open. See
 [Eval Explorer](../features/explorer.md) for what the UI shows.
 
 ## Building the image

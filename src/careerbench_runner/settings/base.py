@@ -38,6 +38,7 @@ LOCAL_NO_LOGIN = CAREERBENCH.django.local_no_login
 BIND_HOST = CAREERBENCH.django.bind_host
 ENVIRONMENT_NAME = CAREERBENCH.django.environment
 PROJECT_NAME = CAREERBENCH.django.project_name
+EXPLORER_NAME = CAREERBENCH.django.explorer_name
 
 INSTALLED_APPS = [
     "django.contrib.admin",

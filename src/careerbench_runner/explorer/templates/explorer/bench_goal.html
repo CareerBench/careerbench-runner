@@ -1,5 +1,5 @@
 {% extends "explorer/base.html" %}
-{% block title %}{{ page.card.name }} · Goals · {{ project_name }}{% endblock %}
+{% block title %}{{ page.card.name }} · Goals · {{ explorer_name }}{% endblock %}
 
 {% block body %}
 {% with card=page.card %}
@@ -8,7 +8,7 @@
 
   <section class="flex max-w-[860px] flex-col gap-3">
     <div class="flex flex-wrap gap-1.5">
-      {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Draft</span>{% endif %}
+      {% if card.is_draft %}<span class="cb-badge cb-badge-lg cb-badge-draft">Proposed</span>{% endif %}
       {% for pill in card.pills %}<span class="cb-badge cb-badge-lg bg-accent-tint text-accent">{{ pill }}</span>{% endfor %}
       {% for topic in card.topic_names %}<span class="cb-badge cb-badge-lg bg-white font-medium text-ink-2">{{ topic }}</span>{% endfor %}
     </div>
@@ -39,7 +39,6 @@
         {% for eval_card in page.evals %}
         <a href="{{ eval_card.url }}" class="flex items-center justify-between gap-3 no-underline">
           <span class="min-w-0 truncate text-[14px] font-semibold">{{ eval_card.name }}</span>
-          {% if eval_card.priority_label %}<span class="cb-badge {{ eval_card.priority_classes }}">{{ eval_card.priority_label }}</span>{% endif %}
         </a>
         {% empty %}
         <span class="text-[14px] text-ink-2">No published eval applies yet.</span>

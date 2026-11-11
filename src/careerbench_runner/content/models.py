@@ -24,9 +24,22 @@ class PersonaManager(models.Manager.from_queryset(PersonaQuerySet)):
     """Manager exposing PersonaQuerySet methods."""
 
 
+# The Explorer demo fixture (explorer/fixtures/explorer_demo.json) names its personas, goals and
+# evals demo_*, so they never collide with real bench content.
+DEMO_SLUG_PREFIX = "demo_"
+
+
+def without_demo(queryset: models.QuerySet) -> models.QuerySet:
+    """Drop the demo fixture's items once real bench content is loaded, so the two don't mix."""
+    real = queryset.exclude(slug__startswith=DEMO_SLUG_PREFIX)
+    if real.exclude(slug="").exists():
+        return real
+    return queryset
+
+
 class ContentStatus(models.TextChoices):
     PUBLISHED = "published", "Published"
-    DRAFT = "draft", "Draft"
+    PROPOSED = "proposed", "Proposed"
 
 
 class Persona(UUIDModel, TimestampedModel):
@@ -63,7 +76,7 @@ class Persona(UUIDModel, TimestampedModel):
 
 
 class GoalDefinition(UUIDModel, TimestampedModel):
-    """Goal fixture from goals/<slug>/goal.md, published or draft."""
+    """Goal fixture from goals/<slug>/goal.md, published or proposed."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)
@@ -91,7 +104,7 @@ class GoalDefinition(UUIDModel, TimestampedModel):
 
 
 class EvalDefinition(UUIDModel, TimestampedModel):
-    """Eval fixture from evals/<slug>/, published or draft."""
+    """Eval fixture from evals/<slug>/, published or proposed."""
 
     content_id = models.UUIDField(unique=True, db_index=True)
     slug = models.CharField(max_length=255, db_index=True)

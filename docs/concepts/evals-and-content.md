@@ -37,7 +37,7 @@ each item's hash is `git rev-parse HEAD:<folder>`. So:
   folders, and `load-content` then fails on them with a `rev-parse` error.
 - Run the validator in the **content repo**, not the runner:
   `uv run python scripts/validate_content.py .` (the same check its pull requests run).
-- Set `status: published` in the frontmatter for an item to load; anything else is a draft.
+- Set `status: published` in the frontmatter for an item to load; anything else (normally `status: proposed`) loads as proposed.
 
 `load-content` prints the content commit, then one line per kind:
 
@@ -48,7 +48,7 @@ content commit: 3f2c1a9...
   personas: created=2 updated=0 skipped=10 errors=0
 ```
 
-`skipped` counts both unchanged items and drafts. A yellow line under `goals`, such as
+`skipped` counts both unchanged items and proposed ones. A yellow line under `goals`, such as
 `goals/explore-trades: can't run on my_advisor targets: ...`, means an installed
 interface would refuse that goal at job submission (usually a missing entry in the goal
 refs map). The shipped interfaces accept every goal, so with only those you see none.

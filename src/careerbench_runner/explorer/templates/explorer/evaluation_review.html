@@ -1,6 +1,6 @@
 {% extends "explorer/base.html" %}
 
-{% block title %}Review costs &middot; {{ project_name }}{% endblock %}
+{% block title %}Review costs &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[900px] flex-col gap-7 px-10 pb-[72px] pt-6">
@@ -11,7 +11,7 @@
     <dl class="m-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-5 gap-y-2 text-[14px]">
       <dt class="text-subtle">Dataset</dt><dd class="m-0 font-semibold">{{ form.cleaned_data.dataset.name }}</dd>
       <dt class="text-subtle">Conversations</dt><dd class="m-0 font-semibold">{{ form.conversation_count }}</dd>
-      <dt class="text-subtle">Evals</dt><dd class="m-0 font-semibold">{{ form.chosen_evals|length }}{% if form.cleaned_data.include_drafts %} (drafts included){% endif %}</dd>
+      <dt class="text-subtle">Evals</dt><dd class="m-0 font-semibold">{{ form.chosen_evals|length }}{% if form.cleaned_data.include_drafts %} (proposed evals included){% endif %}</dd>
       <dt class="text-subtle">Judges</dt><dd class="m-0 font-semibold">{% if form.is_override %}Override: <span class="cb-mono">{{ form.cleaned_data.judge_model }}</span>{% else %}As configured{% endif %}</dd>
     </dl>
   </div>

@@ -23,7 +23,7 @@ from django.urls import reverse
 from markdown.extensions.toc import slugify as toc_slugify
 
 from careerbench_runner.content import labels as content_labels
-from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona, without_demo
 
 KIND_EVALS = "evals"
 KIND_PERSONAS = "personas"
@@ -31,9 +31,17 @@ KIND_GOALS = "goals"
 
 # The facet groups each browse page offers, in sidebar order.
 BROWSE_DIMENSIONS = {
-    KIND_EVALS: ["content_category", "skill_area", "priority", "confidence"],
-    KIND_PERSONAS: ["content_category", "career_stage", "region", "engagement_style", "realism"],
-    KIND_GOALS: ["content_category", "goal_type"],
+    KIND_EVALS: ["content_category", "skill_area", "confidence"],
+    KIND_PERSONAS: ["career_stage", "region", "engagement_style", "realism"],
+    KIND_GOALS: ["content_category", "goal_type", "journey_stage"],
+}
+
+# The labels a browse card shows as pills, in order. Each has a dot color (.cb-dim-* in
+# explorer.css) that the filter sidebar repeats on its group heading, so the sidebar is the legend.
+CARD_DIMENSIONS = {
+    KIND_EVALS: ["skill_area", "content_category"],
+    KIND_PERSONAS: ["career_stage", "region", "engagement_style"],
+    KIND_GOALS: ["journey_stage", "goal_type", "content_category"],
 }
 
 BROWSE_COPY = {
@@ -41,7 +49,7 @@ BROWSE_COPY = {
         "title": "Explore the evals",
         "lede": (
             "Each eval judges one behavior of an AI advisor across a whole conversation. Filter by career "
-            "topic, the skill being judged, how much a failure matters, or how far to trust the judge."
+            "topic, the skill being judged, or how far to trust the judge."
         ),
         "singular": "eval",
         "with_article": "an eval",
@@ -49,8 +57,9 @@ BROWSE_COPY = {
     KIND_PERSONAS: {
         "title": "Explore the personas",
         "lede": (
-            "Each persona is a simulated learner with a background, a way of talking and things they want "
-            "help with. Filter by topic, career stage, region or how they engage."
+            "Each persona is a simulated learner with a background and a way of talking. What they want "
+            "help with comes from the goal they're paired with. Filter by career stage, region, how they "
+            "engage or how realistic they've been rated."
         ),
         "singular": "persona",
         "with_article": "a persona",
@@ -58,39 +67,36 @@ BROWSE_COPY = {
     KIND_GOALS: {
         "title": "Explore the goals",
         "lede": (
-            "Each goal is what a simulated learner wants out of one conversation. Filter by career topic "
-            "or the kind of goal."
+            "Each goal is what a simulated learner wants out of one conversation. Filter by career topic, "
+            "the kind of goal, or where the learner is in their career journey."
         ),
         "singular": "goal",
         "with_article": "a goal",
     },
 }
 
-EVAL_SORTS = [("priority", "Priority"), ("confidence", "Confidence"), ("name", "A–Z")]
+EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
+EVAL_DEFAULT_SORT = "confidence"
 
-PRIORITY_BADGE_CLASSES = {
-    "critical": "bg-danger-soft text-danger",
-    "core": "bg-accent-tint text-accent",
-    "nice_to_have": "bg-na-bg text-ink-2",
-}
+CONFIDENCE_LEVELS = {"pending_validation": 0, "low": 1, "medium": 2, "high": 3}
 
-CONFIDENCE_LEVELS = {"unvalidated": 0, "low": 1, "medium": 2, "high": 3}
-
-# The validation tool's pass bar, and the line the confidence card's tick marks.
-KAPPA_PASS_BAR = 0.6
-CI_LOW_PASS_BAR = 0.4
+# The explainer's judge tiers (the content repo's evals/README.md#labels): Gold (high) is
+# Cohen's kappa above 0.6, Silver (medium) 0.4 to 0.6, Bronze (low) below 0.4. The confidence
+# card's tick marks the Gold line.
+KAPPA_HIGH_ABOVE = 0.6
+KAPPA_MEDIUM_MIN = 0.4
 
 CONFIDENCE_EXPLANATIONS = {
-    "high": "The whole 95% interval sits above 0.6, so the judge agrees with expert labels reliably. The tick marks 0.6.",
+    "high": "Gold tier: the judge's agreement with expert labels (κ) is above 0.6. The tick marks 0.6.",
     "medium": (
-        "Agreement with expert labels clears 0.6, but the low end of the interval sits under it, so this is "
-        "medium rather than high. The tick marks 0.6."
+        "Silver tier: the judge's agreement with expert labels (κ) is between 0.4 and 0.6. "
+        "The tick marks 0.6, the Gold line."
     ),
     "low": (
-        "The judge was compared with expert labels, but its agreement is below the pass bar "
-        "(κ at least 0.6 and an interval starting at 0.4 or more). Read its verdicts with care."
+        "Bronze tier: the judge was compared with expert labels, but its agreement (κ) is below 0.4. "
+        "Read its verdicts with care."
     ),
-    "unvalidated": (
+    "pending_validation": (
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
         "Treat its verdicts as provisional."
     ),
@@ -102,12 +108,19 @@ NUMBER_WORDS = {2: "two", 3: "three", 4: "four", 5: "five"}
 
 AVATAR_TINTS = 5
 
-SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage", "content_category"]
+SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
 
 
 # ── Cards ─────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class CardAttribute:
+    dimension: str
+    title: str
+    label: str
 
 
 @dataclass
@@ -119,12 +132,10 @@ class BenchCard:
     url: str
     is_draft: bool
     labels: dict[str, list[str]]
-    topic_names: list[str]
+    topic_names: list[str] = field(default_factory=list)
+    attributes: list[CardAttribute] = field(default_factory=list)
     visible: bool = True
     # Evals
-    priority: str = ""
-    priority_label: str = ""
-    priority_classes: str = ""
     skill_area: str = ""
     confidence: str = ""
     confidence_label: str = ""
@@ -136,20 +147,12 @@ class BenchCard:
     pills: list[str] = field(default_factory=list)
 
     @property
-    def topics(self) -> str:
-        return ", ".join(self.topic_names)
-
-    @property
     def labels_json(self) -> str:
         return json.dumps(self.labels)
 
     @property
     def search_text(self) -> str:
         return f"{self.name} {self.description} {self.slug}".lower()
-
-    @property
-    def priority_rank(self) -> int:
-        return content_labels.value_rank("priority", self.priority)
 
     @property
     def confidence_rank(self) -> int:
@@ -181,12 +184,11 @@ def humanized_list(labels: Mapping[str, list[str]], dimension: str) -> list[str]
 def confidence_band(stats: Mapping[str, Any] | None) -> str:
     """The content repo's rule (evals/README.md#labels) applied to one validation_stats block."""
     if not stats:
-        return "unvalidated"
+        return "pending_validation"
     kappa = float(stats.get("cohens_kappa") or 0)
-    ci_low = float(stats.get("ci_low") or 0)
-    if ci_low >= KAPPA_PASS_BAR:
+    if kappa > KAPPA_HIGH_ABOVE:
         return "high"
-    if kappa >= KAPPA_PASS_BAR and ci_low >= CI_LOW_PASS_BAR:
+    if kappa >= KAPPA_MEDIUM_MIN:
         return "medium"
     return "low"
 
@@ -221,11 +223,23 @@ def avatar_tint(slug: str) -> int:
     return checksum % AVATAR_TINTS
 
 
+def card_attributes(kind: str, labels: Mapping[str, list[str]]) -> list[CardAttribute]:
+    """The card's pills, in CARD_DIMENSIONS order; "unspecified" values say nothing, so they're left out."""
+    attributes = []
+    for dimension in CARD_DIMENSIONS[kind]:
+        title = content_labels.dimension_title(kind, dimension)
+        for value in labels.get(dimension) or []:
+            if value == "unspecified":
+                continue
+            label = content_labels.humanize_value(dimension, value)
+            attributes.append(CardAttribute(dimension=dimension, title=title, label=label))
+    return attributes
+
+
 def eval_card(eval_definition: EvalDefinition) -> BenchCard:
     labels = normalized_labels(eval_definition.labels or {})
     confidence = eval_confidence(eval_definition)
     labels["confidence"] = [confidence]
-    priority = first_label(labels, "priority")
     skill_area = first_label(labels, "skill_area")
     topics = humanized_list(labels, "content_category")
     return BenchCard(
@@ -234,12 +248,10 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
         name=eval_definition.name,
         description=eval_definition.description,
         url=reverse("explorer:bench_eval", args=[eval_definition.slug]),
-        is_draft=eval_definition.status == ContentStatus.DRAFT,
+        is_draft=eval_definition.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
-        priority=priority,
-        priority_label=content_labels.humanize_value("priority", priority) if priority else "",
-        priority_classes=PRIORITY_BADGE_CLASSES.get(priority, "bg-chip text-ink-2"),
+        attributes=card_attributes(KIND_EVALS, labels),
         skill_area=content_labels.humanize_value("skill_area", skill_area) if skill_area else "",
         confidence=confidence,
         confidence_label=content_labels.humanize_value("confidence", confidence),
@@ -256,22 +268,24 @@ def persona_meta(labels: Mapping[str, list[str]], second_dimension: str) -> str:
     return " · ".join(parts)
 
 
+def region_names(labels: Mapping[str, list[str]]) -> list[str]:
+    regions = [value for value in labels.get("region") or [] if value != "unspecified"]
+    return humanized_list({"region": regions}, "region")
+
+
 def persona_card(persona: Persona) -> BenchCard:
     labels = normalized_labels(persona.labels or {})
-    topics = humanized_list(labels, "content_category")
     return BenchCard(
         kind=KIND_PERSONAS,
         slug=persona.slug,
         name=persona.display_name,
         description=persona.description,
         url=reverse("explorer:bench_persona", args=[persona.slug]),
-        is_draft=persona.status == ContentStatus.DRAFT,
+        is_draft=persona.status == ContentStatus.PROPOSED,
         labels=labels,
-        topic_names=topics,
         initials=initials_for(persona.display_name),
         tint=avatar_tint(persona.slug),
-        meta=persona_meta(labels, "region"),
-        pills=humanized_list(labels, "engagement_style"),
+        attributes=card_attributes(KIND_PERSONAS, labels),
     )
 
 
@@ -284,32 +298,31 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
         name=goal.name,
         description=goal.description,
         url=reverse("explorer:bench_goal", args=[goal.slug]),
-        is_draft=goal.status == ContentStatus.DRAFT,
+        is_draft=goal.status == ContentStatus.PROPOSED,
         labels=labels,
         topic_names=topics,
-        pills=humanized_list(labels, "goal_type"),
+        attributes=card_attributes(KIND_GOALS, labels),
+        pills=humanized_list(labels, "journey_stage") + humanized_list(labels, "goal_type"),
     )
 
 
 def all_cards(kind: str) -> list[BenchCard]:
     cards = []
     if kind == KIND_EVALS:
-        for eval_definition in EvalDefinition.objects.all():
+        for eval_definition in without_demo(EvalDefinition.objects.all()):
             cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
-        for persona in Persona.objects.exclude(slug=""):
+        for persona in without_demo(Persona.objects.exclude(slug="")):
             cards.append(persona_card(persona))
     else:
-        for goal in GoalDefinition.objects.all():
+        for goal in without_demo(GoalDefinition.objects.all()):
             cards.append(goal_card(goal))
     return cards
 
 
 def sort_cards(cards: list[BenchCard], sort: str) -> list[BenchCard]:
     """Same order as facets.js: the chosen rank, then name."""
-    if sort == "priority":
-        return sorted(cards, key=lambda card: (card.priority_rank, card.name.lower()))
     if sort == "confidence":
         return sorted(cards, key=lambda card: (card.confidence_rank, card.name.lower()))
     return sorted(cards, key=lambda card: card.name.lower())
@@ -350,6 +363,8 @@ class BrowsePage:
     shown_count: int
     total_count: int
     content_version: str
+    card_dimensions: list[str]
+    default_sort: str = EVAL_DEFAULT_SORT
 
 
 def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
@@ -364,11 +379,11 @@ def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelect
 def browse_sort(kind: str, params: QueryDict) -> str:
     if kind != KIND_EVALS:
         return "name"
-    requested = params.get("sort", "priority")
+    requested = params.get("sort", EVAL_DEFAULT_SORT)
     known = [value for value, _label in EVAL_SORTS]
     if requested in known:
         return requested
-    return "priority"
+    return EVAL_DEFAULT_SORT
 
 
 def text_matches(card: BenchCard, query: str) -> bool:
@@ -457,6 +472,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         shown_count=shown_count,
         total_count=len(pool),
         content_version=content_version(),
+        card_dimensions=CARD_DIMENSIONS[kind],
     )
 
 
@@ -601,7 +617,7 @@ class ConfidenceCard:
     ci_high: float | None = None
     bar_left: float = 0
     bar_width: float = 0
-    tick: float = KAPPA_PASS_BAR * 100
+    tick: float = KAPPA_HIGH_ABOVE * 100
     explanation: str = ""
 
 
@@ -632,14 +648,36 @@ class EvalPage:
 
 
 @dataclass
+class RealismCard:
+    """A persona's realism result, from the validation_stats and persona_config in persona.md."""
+
+    validated: bool
+    label: str
+    method: str = ""
+    batch: str = ""
+    score_pct: int | None = None
+    ci_low_pct: int | None = None
+    ci_high_pct: int | None = None
+    bar_width: int = 0
+    n: int | None = None
+    kappa: float | None = None
+    model: str = ""
+    effort: str = ""
+    explanation: str = ""
+    caution: str = ""
+
+
+@dataclass
 class PersonaPage:
     persona: Persona
     card: BenchCard
     stage_names: list[str]
     region_names: list[str]
+    style_names: list[str]
     prompt: RenderedPrompt
     labels: list[LabelLink]
     similar: list[BenchCard]
+    realism: RealismCard
 
 
 @dataclass
@@ -792,7 +830,7 @@ def shared_label_count(first: Mapping[str, list[str]], second: Mapping[str, list
 
 
 def similar_personas(card: BenchCard, limit: int = 3) -> list[BenchCard]:
-    """Published personas ranked by shared engagement style, career stage and topics."""
+    """Published personas ranked by shared engagement style and career stage."""
     scored = []
     for other in all_cards(KIND_PERSONAS):
         if other.slug == card.slug or other.is_draft:
@@ -806,20 +844,81 @@ def similar_personas(card: BenchCard, limit: int = 3) -> list[BenchCard]:
     return [other for _score, other in scored[:limit]]
 
 
+# Below this, graders agree too little for the score to mean much on its own.
+REALISM_KAPPA_CAUTION = 0.4
+
+
+def as_percent(value: Any) -> int | None:
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return round(value * 100)
+    return None
+
+
+def realism_card(persona: Persona, labels: Mapping[str, list[str]]) -> RealismCard:
+    level = first_label(labels, "realism") or "pending_validation"
+    label = content_labels.humanize_value("realism", level)
+    stats = persona.validation_stats if isinstance(persona.validation_stats, dict) else {}
+    score = as_percent(stats.get("realism_score"))
+    if not stats or score is None:
+        return RealismCard(
+            validated=False,
+            label=label,
+            explanation="Realism hasn't been measured for this persona yet.",
+        )
+    config = persona.persona_config if isinstance(persona.persona_config, dict) else {}
+    method = str(stats.get("method") or "")
+    batch = str(stats.get("batch") or "")
+    kappa = stats.get("grader_kappa")
+    n = stats.get("n")
+    measured = (
+        "Raters saw a real learner conversation next to a synthetic one and picked the one they thought "
+        f"was real. They picked the synthetic one {score}% of the time; 50% means they couldn't tell the "
+        "two apart."
+    )
+    if method == "batch":
+        scope = (
+            f"This persona was graded with the rest of its set{f', “{batch}”' if batch else ''}, so the "
+            "numbers describe the whole set, not this persona alone."
+        )
+    else:
+        scope = "This persona was graded on its own."
+    caution = ""
+    if isinstance(kappa, (int, float)) and kappa < REALISM_KAPPA_CAUTION:
+        caution = f"Graders agreed with each other only weakly (κ {kappa:.2f}), so treat the score as rough."
+    ci_low_pct = as_percent(stats.get("ci_low"))
+    ci_high_pct = as_percent(stats.get("ci_high"))
+    return RealismCard(
+        validated=True,
+        label=label,
+        method=method,
+        batch=batch,
+        score_pct=score,
+        ci_low_pct=ci_low_pct,
+        ci_high_pct=ci_high_pct,
+        bar_width=max(ci_high_pct - ci_low_pct, 1) if ci_low_pct is not None and ci_high_pct is not None else 0,
+        n=n if isinstance(n, int) else None,
+        kappa=kappa if isinstance(kappa, (int, float)) else None,
+        model=str(config.get("model") or ""),
+        effort="no reasoning" if config.get("effort") == "none" else f"{config.get('effort')} effort" if config.get("effort") else "",
+        explanation=f"{measured} {scope}",
+        caution=caution,
+    )
+
+
 def persona_page(slug: str) -> PersonaPage:
     persona = find_by_slug(Persona, slug)
     card = persona_card(persona)
     body = bold_labels_to_headings(persona.user_persona)
-    regions = [value for value in card.labels.get("region") or [] if value != "unspecified"]
-    region_names = humanized_list({"region": regions}, "region")
     return PersonaPage(
         persona=persona,
         card=card,
         stage_names=humanized_list(card.labels, "career_stage"),
-        region_names=region_names,
+        region_names=region_names(card.labels),
+        style_names=humanized_list(card.labels, "engagement_style"),
         prompt=render_prompt(body),
         labels=label_links(KIND_PERSONAS, card.labels),
         similar=similar_personas(card),
+        realism=realism_card(persona, card.labels),
     )
 
 
@@ -835,8 +934,8 @@ def evals_for_topics(topics: set[str]) -> list[BenchCard]:
             specific.append(card)
         elif "general" in eval_topics:
             general.append(card)
-    specific = sort_cards(specific, "priority")
-    general = sort_cards(general, "priority")
+    specific = sort_cards(specific, "confidence")
+    general = sort_cards(general, "confidence")
     return specific + general
 
 
