@@ -75,12 +75,13 @@ docker compose up -d --build
 ([`just`](https://github.com/casey/just) users: `just build && just up -d` does the same. Every
 `just` command is a one-line `docker compose` command; see the [`justfile`](./justfile).)
 
-**3. Open http://127.0.0.1:1080/** and go to **Settings**. Click **Load content** to load the
-personas, goals and evals. No account or password is needed while the Runner only listens on
-this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
+**3. Load the bench content.** Open http://127.0.0.1:1080/settings/ and click **Load content**.
+This copies the personas, goals and evals into the Runner's database; until you do it, the
+**Bench content** pages are empty. No account or password is needed while the Runner only
+listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
 
-You can now browse the bench under **Bench content**. To run it, add a provider key on
-**Settings**, then create a target and start a job from **New job**.
+**4. Open http://127.0.0.1:1080/** and browse the bench under **Bench content**. To run it, add
+a provider key on **Settings**, then create a target and start a job from **New job**.
 [Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
 with Swagger or curl. `just admin`, `just load-content` and `just apikey-create` do the same
 from a terminal.
@@ -134,6 +135,7 @@ before a job starts.
 |---|---|
 | API and Swagger | http://127.0.0.1:1080/api/docs |
 | Eval Explorer (targets, new jobs, results) | http://127.0.0.1:1080/ |
+| Settings (load content, provider keys) | http://127.0.0.1:1080/settings/ |
 | Documentation | http://127.0.0.1:1080/docs/ |
 | Admin | http://127.0.0.1:1080/admin/ |
 

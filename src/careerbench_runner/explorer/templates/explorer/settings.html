@@ -4,7 +4,7 @@
 
 {% block body %}
 <main class="mx-auto flex max-w-[960px] flex-col gap-7 px-10 pb-[72px] pt-6">
-  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: provider keys, the bench content and, if you script against the API, a runner API key. Then create a target." %}
+  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: the bench content, provider keys and, if you script against the API, a runner API key. Then create a target." %}
 
   {% if no_login %}
   <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
@@ -15,53 +15,17 @@
   </div>
   {% endif %}
 
-  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-keys">
-    <div class="flex flex-col gap-1.5">
-      <h2 id="step-keys" class="m-0 text-[20px] font-bold">1 &middot; Provider keys</h2>
-      <p class="m-0 text-[14px] text-ink-2">
-        Anthropic runs the persona, the judges and <span class="cb-mono">anthropic</span> targets; OpenRouter runs
-        <span class="cb-mono">openrouter</span> targets; OpenAI is only for an optional extra judge. A key saved
-        here replaces the one in .env and takes effect without a restart. Saved keys are never shown again.
-      </p>
-    </div>
-    <div class="flex flex-col">
-      {% for status in key_statuses %}
-      <div class="flex flex-col gap-2.5 border-t border-divider py-4 first:border-t-0 first:pt-0">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <span class="text-[16px] font-bold">{{ status.label }}</span>
-          {% if status.source %}
-          <span class="cb-badge bg-accent-tint text-accent">Set</span>
-          <span class="cb-mono text-[12px] text-ink-2">&hellip;{{ status.last_four }}</span>
-          <span class="text-[13px] text-subtle">from the {{ status.source }}</span>
-          {% else %}
-          <span class="cb-badge bg-chip text-subtle">Not set</span>
-          {% endif %}
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5">
-          <form method="post" class="cb-form flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="save_provider_key">
-            <input type="hidden" name="provider" value="{{ status.provider }}">
-            <input type="password" name="value" autocomplete="off" placeholder="Paste a new {{ status.label }} key" class="min-w-[240px] flex-1" aria-label="{{ status.label }} API key">
-            <button type="submit" class="cb-btn-primary cb-btn-sm">Save</button>
-          </form>
-          {% if status.source == "settings page" %}
-          <form method="post">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="remove_provider_key">
-            <input type="hidden" name="provider" value="{{ status.provider }}">
-            <button type="submit" class="cb-btn-secondary cb-btn-sm">Remove</button>
-          </form>
-          {% endif %}
-        </div>
-      </div>
-      {% endfor %}
-    </div>
-  </section>
+  {% if not content_snapshot %}
+  <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
+    <span class="font-semibold text-ink">No bench content loaded yet.</span>
+    Start with step 1: click <span class="font-semibold text-ink">Load content</span>. Until you do, the Evals,
+    Personas and Goals pages are empty.
+  </div>
+  {% endif %}
 
   <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-content">
     <div class="flex flex-col gap-1.5">
-      <h2 id="step-content" class="m-0 text-[20px] font-bold">2 &middot; Bench content</h2>
+      <h2 id="step-content" class="m-0 text-[20px] font-bold">1 &middot; Bench content</h2>
       <p class="m-0 text-[14px] text-ink-2">
         Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
         (your bench content checkout: <span class="cb-mono">../eval-persona-goal-content</span> unless
@@ -101,6 +65,50 @@
       {% endfor %}
     </div>
     {% endif %}
+  </section>
+
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-keys">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-keys" class="m-0 text-[20px] font-bold">2 &middot; Provider keys</h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Anthropic runs the persona, the judges and <span class="cb-mono">anthropic</span> targets; OpenRouter runs
+        <span class="cb-mono">openrouter</span> targets; OpenAI is only for an optional extra judge. A key saved
+        here replaces the one in .env and takes effect without a restart. Saved keys are never shown again.
+      </p>
+    </div>
+    <div class="flex flex-col">
+      {% for status in key_statuses %}
+      <div class="flex flex-col gap-2.5 border-t border-divider py-4 first:border-t-0 first:pt-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="text-[16px] font-bold">{{ status.label }}</span>
+          {% if status.source %}
+          <span class="cb-badge bg-accent-tint text-accent">Set</span>
+          <span class="cb-mono text-[12px] text-ink-2">&hellip;{{ status.last_four }}</span>
+          <span class="text-[13px] text-subtle">from the {{ status.source }}</span>
+          {% else %}
+          <span class="cb-badge bg-chip text-subtle">Not set</span>
+          {% endif %}
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <form method="post" class="cb-form flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_provider_key">
+            <input type="hidden" name="provider" value="{{ status.provider }}">
+            <input type="password" name="value" autocomplete="off" placeholder="Paste a new {{ status.label }} key" class="min-w-[240px] flex-1" aria-label="{{ status.label }} API key">
+            <button type="submit" class="cb-btn-primary cb-btn-sm">Save</button>
+          </form>
+          {% if status.source == "settings page" %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove_provider_key">
+            <input type="hidden" name="provider" value="{{ status.provider }}">
+            <button type="submit" class="cb-btn-secondary cb-btn-sm">Remove</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
   </section>
 
   <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-api">

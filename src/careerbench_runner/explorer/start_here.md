@@ -48,8 +48,8 @@ The main parts of the menu on the left:
 
 ## How to start
 
-1. **Check that the content is loaded.** If the Evals, Personas and Goals pages are
-   empty, go to **Settings** and click **Load content**.
+1. **Load the bench content.** Go to [Settings](/settings/) and click **Load content**.
+   Until you do, the Evals, Personas and Goals pages are empty.
 2. **Browse the evals.** Open **Evals** and read a few evals in a topic you know well.
    Each eval page shows the full grading prompt, the models that act as its judge, and
    how well the judge agrees with expert human graders. Browsing needs no API keys.
