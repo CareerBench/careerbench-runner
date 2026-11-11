@@ -24,6 +24,7 @@ from markdown.extensions.toc import slugify as toc_slugify
 
 from careerbench_runner.content import labels as content_labels
 from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona, without_demo
+from careerbench_runner.evals.tool_servers import describe_tools
 
 KIND_EVALS = "evals"
 KIND_PERSONAS = "personas"
@@ -645,6 +646,8 @@ class EvalPage:
     prompt: RenderedPrompt
     gate: RenderedPrompt | None
     labels: list[LabelLink]
+    judge_tools: str = ""
+    gate_tools: str = ""
 
 
 @dataclass
@@ -817,6 +820,8 @@ def eval_page(slug: str) -> EvalPage:
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
         labels=label_links(KIND_EVALS, card.labels),
+        judge_tools=describe_tools(eval_definition.judge_tools),
+        gate_tools=describe_tools(eval_definition.applicability_tools),
     )
 
 

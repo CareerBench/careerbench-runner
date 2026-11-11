@@ -28,9 +28,16 @@
       <div class="font-mono mt-[22px] text-[11px] uppercase tracking-[.06em] text-subtle">Judge prompt</div>
       <div class="mt-2 max-h-[240px] overflow-auto whitespace-pre-wrap rounded-[11px] border border-line bg-tint px-4 py-3.5 text-[13px] leading-relaxed text-ink">{{ view.judge_body }}</div>
 
+      {% if view.judge_tools %}
+      <div class="mt-2 font-mono text-xs text-subtle">Tools: {{ view.judge_tools }}</div>
+      {% endif %}
+
       {% if view.applicability_body %}
       <div class="font-mono mt-5 text-[11px] uppercase tracking-[.06em] text-subtle">Applicability prompt</div>
       <div class="mt-2 max-h-[200px] overflow-auto whitespace-pre-wrap rounded-[11px] border border-line bg-tint px-4 py-3.5 text-[13px] leading-relaxed text-ink">{{ view.applicability_body }}</div>
+      {% if view.applicability_tools %}
+      <div class="mt-2 font-mono text-xs text-subtle">Tools: {{ view.applicability_tools }}</div>
+      {% endif %}
       {% endif %}
 
       <div class="font-mono mt-5 text-[11px] uppercase tracking-[.06em] text-subtle">

@@ -181,7 +181,7 @@
                   data-status="{{ er.status }}"
                   data-name="{{ er.name|lower }} {{ er.slug|lower }}"
                   {% if er.content_id %}
-                  hx-get="{% url 'explorer:eval_definition' run.uuid er.content_id %}"
+                  hx-get="{% url 'explorer:eval_result' run.uuid conv.transcript_uuid er.content_id %}"
                   hx-target="#modal-root" hx-swap="innerHTML"
                   {% endif %}>
             <span class="mt-1.5 h-2.5 w-2.5 flex-none rounded-full
@@ -194,6 +194,10 @@
               {% elif er.judge %}
               <div class="mt-1 text-xs italic text-subtle">{{ er.judge }}</div>
               {% endif %}
+              {% for call in er.tool_calls %}
+              <div class="mt-1 truncate font-mono text-[11px] {% if call.is_error %}text-fail-fg{% else %}text-subtle{% endif %}"
+                   title="{{ call.stage }}: {{ call.tool }} {{ call.args }} &rarr; {{ call.result }}">{{ call.stage }} &middot; {{ call.tool }} {{ call.args }} &rarr; {{ call.result|default:"(no result)" }}</div>
+              {% endfor %}
             </div>
             <span class="mt-0.5 flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
               {% if er.status == 'pass' %}bg-pass-bg text-pass-fg{% elif er.status == 'fail' %}bg-fail-bg text-fail-fg{% elif er.status == 'na' %}bg-na-bg text-na-fg{% else %}bg-warn-bg text-warn-fg{% endif %}">

@@ -93,6 +93,9 @@
           <p class="m-0 mb-2 text-[14px] text-subtle">The conversation being graded is inserted where the callout shows.</p>
         </div>
         <div class="cb-prose">{{ page.prompt.html|safe }}</div>
+        {% if page.judge_tools %}
+        <p class="m-0 mt-4 font-mono text-[13px] text-subtle">The judges can call these MCP tools while they grade: {{ page.judge_tools }}</p>
+        {% endif %}
       </article>
 
       {% if page.gate %}
@@ -103,6 +106,9 @@
           <p class="m-0 mb-2 text-[14px] text-subtle">Read first. Conversations the gate marks not applicable are left out of the pass rate instead of being judged.</p>
         </div>
         <div class="cb-prose">{{ page.gate.html|safe }}</div>
+        {% if page.gate_tools %}
+        <p class="m-0 mt-4 font-mono text-[13px] text-subtle">The gate can call these MCP tools: {{ page.gate_tools }}</p>
+        {% endif %}
       </article>
       {% endif %}
     </div>
