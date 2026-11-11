@@ -118,6 +118,13 @@ expired once, and settles the run through the same reconciler. Batches cost half
 and count against separate limits; they can take up to a day. Judges on a
 provider without a batch client run synchronously inside a batch run.
 
+## Dynamic evals
+
+An eval can also ground its verdict in data fetched while it judges: its prompts may call
+tools on an MCP server, and an `output.schema.json` makes the judge return its working as
+data next to the verdict. [Dynamic evals](../dynamic-evals/overview.md) explains both, with
+[Tool servers](../dynamic-evals/tool-servers.md) and [Structured output](../dynamic-evals/structured-output.md).
+
 ## Generate with goals
 
 `POST /api/generate-synthetic-data` takes top-level `persona_ids` × `goal_ids` (optional `multiplier`, optional job-wide `target_options` in the interface's shape). The same payload can pin the eval run: `eval_ids`, `judges` (each may carry Anthropic `effort`), `applicability_model` / `applicability_provider`, `judge_mode`. Those are stored on the job and used by auto-eval. The interface validates the goals and the job stamps `goal` / tree hashes on the chat. Guidance is always the goal body.

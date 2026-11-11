@@ -72,7 +72,7 @@ The action pages build the same schemas the API accepts and call the same servic
 | Page | Route | Shows |
 |------|-------|-------|
 | Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
-| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. Also the published goals the eval applies to (up to eight). See all opens Goals filtered to those topics; See coverage opens Coverage filtered to this eval |
+| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts with the MCP tools each may call, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. Also the published goals the eval applies to (up to eight). See all opens Goals filtered to those topics; See coverage opens Coverage filtered to this eval |
 | Personas, Goals | `/bench/personas/`, `/bench/goals/` | The same browser for personas and goals |
 | Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels. A goal page lists the evals that apply (up to eight): ones on its topics, then the general evals. See all opens Evals filtered to those topics; See coverage opens Coverage filtered to this goal |
 | Coverage | `/bench/coverage/` | Goals down the side, evals across the top, a check where the eval applies: green when they share a topic, rose when the eval is general. The marks come from the `content_category` labels: they say which evals should probably grade a goal, not which ones a run executes (a run uses its `eval_ids`). Above the matrix, the same pairs counted by topic: click a number to show that goal topic and eval topic, or a topic name for the whole row or column (`?goal_category=resume&eval_category=interview`). The sidebar lists each goal and each eval once, to narrow further (`?goal=build_a_resume`). Proposed items stay out. `?format=csv` downloads the matrix on screen |
@@ -122,8 +122,9 @@ runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversat
 | Run detail | `/runs/<uuid>/` | Pipeline (advisor, persona roleplay, applicability gate, judge panel) and run parameters |
 | Grid | `/runs/<uuid>/grid/` | Heatmap of persona rows × goal columns; each cell is one conversation |
 | Evals list | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
-| Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt, scope, and its failing conversations |
-| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics |
+| Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt and the tools each may call, scope, and its failing conversations |
+| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Under a verdict's reasoning, one line per MCP tool call behind it (`gate` or `judge`, the tool, its input and the start of its result; errors in red). Clicking a verdict opens its result |
+| Eval result | `/runs/<uuid>/conversation/<transcript_uuid>/evals/<eval_id>/` (a modal) | One conversation × eval: each judge's verdict, model and reasoning; for an eval with an `output.schema.json`, the judge's working laid out in the schema's order with each field's description (lists of objects as tables); and every tool call, expandable to its full input and stored result. Links on to the eval definition |
 | Axis prompt | `/runs/<uuid>/axis/<persona\|goal>/<uuid>/` | The seed prompt behind a grid row or column |
 
 ## How the numbers are computed

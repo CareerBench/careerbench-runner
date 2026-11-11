@@ -14,6 +14,11 @@ sections:
       - {slug: concepts/evals-and-content, title: Bench content and evals, file: concepts/evals-and-content.md}
       - {slug: concepts/personas, title: Personas, file: concepts/personas.md}
       - {slug: concepts/opportunity-at-work, title: Opportunity@Work, file: concepts/opportunity-at-work.md}
+  - title: Dynamic evals
+    pages:
+      - {slug: dynamic-evals/overview, title: Dynamic evals, file: dynamic-evals/overview.md}
+      - {slug: dynamic-evals/tool-servers, title: Tool servers, file: dynamic-evals/tool-servers.md}
+      - {slug: dynamic-evals/structured-output, title: Structured output, file: dynamic-evals/structured-output.md}
   - title: Architecture
     pages:
       - {slug: architecture/overview, title: System overview, file: architecture/overview.md}

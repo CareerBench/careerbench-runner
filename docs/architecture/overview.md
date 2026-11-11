@@ -11,6 +11,7 @@ and every hand-off (job finished, start the eval run) is a task on another queue
                               ▼
                             Redis ──▶ worker      ──▶ the advisor (through its target interface)
                                   ──▶ worker-eval ──▶ judge LLMs (one call per pair, or a provider batch)
+                                                  ──▶ tool servers (MCP, through Anthropic's connector)
                               beat: judge-batch poller, metrics
 ```
 

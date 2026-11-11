@@ -10,7 +10,8 @@ shape: `models.py` for the schema, `services.py` for the behaviour as classes,
 src/careerbench_runner/
 ├── settings/ · conf.py · urls.py · api.py · celery.py · asgi.py   the project: conf, settings, URL and API roots
 ├── core/               the platform app: the User model, health middleware, API-key auth,
-│                       provider keys saved on Settings (provider_keys.py), metrics (+ contributor
+│                       provider keys saved on Settings (provider_keys.py), tool servers' OAuth tokens
+│                       (ToolServerToken), metrics (+ contributor
 │                       registry), abstract models, admin helpers, commands
 ├── content/            bench content: Persona, GoalDefinition (+ external_refs), EvalDefinition, the loader
 ├── targets/            the Target row, the interface registry, its hooks and the session contract
@@ -21,7 +22,9 @@ src/careerbench_runner/
 ├── conversation/       ConversationRunner, PersonaAgent, persona prompts (+ the interface's addendum)
 ├── jobs/               SyntheticJob, Transcript, Message, TranscriptEvent, EvalRun, EvalResult, JudgeBatch;
 │                       dispatch, queues, admission gate, the job_terminal signal
-├── evals/              judge panel, applicability, eval runs (sync or batch), reporting, the eval_run_terminal signal
+├── evals/              judge panel, applicability, eval runs (sync or batch), reporting, the eval_run_terminal signal;
+│                       tool servers: bindings (tool_servers.py) and tokens (tool_auth.py); a judge's
+│                       structured output (output_schema.py)
 ├── compare/            GET /api/compare over eval runs, applicability drift
 ├── explorer/           the Eval Explorer UI (Django templates + HTMX): queries.py builds the view models,
 │                       forms.py the target, dataset and evaluate forms, which call the same services as the API,

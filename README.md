@@ -115,6 +115,7 @@ over `.env`.
 | `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
 | `OPENAI_API_KEY` | Criteria whose LLM judges include OpenAI models. Each criterion's page in the Explorer lists its judges under **Judged by**. Without the key, those judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
+| `JUDGE_TOOL_SERVERS` | Evals that call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. Without a binding those evals are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
 
 **Judges from other vendors.** A criterion's LLM judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes
