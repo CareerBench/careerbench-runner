@@ -120,6 +120,21 @@ class EvalDefinition(UUIDModel, TimestampedModel):
     validation_stats = models.JSONField(null=True, blank=True, help_text="Agreement with expert labels, from judge.md frontmatter.")
     judge_body = models.TextField()
     applicability_body = models.TextField(blank=True, default="")
+    judge_tools = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="MCP tools the judge may call, from judge.md frontmatter: [{server, allow}]. Null: none.",
+    )
+    applicability_tools = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="MCP tools the applicability gate may call, from applicability.md frontmatter. Null: none.",
+    )
+    output_schema = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="output.schema.json next to judge.md: the shape the judge returns, verdict and working. Null: {passed, reasoning}.",
+    )
     content_hash = models.CharField(max_length=64)
     source_commit = models.CharField(max_length=64, blank=True, default="")
 

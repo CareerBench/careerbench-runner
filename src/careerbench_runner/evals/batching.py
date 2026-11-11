@@ -5,7 +5,9 @@ a gate (pairs without one are applicable by definition). When stage 1 has ended,
 stage 2 materialises the judge rows for every pair that passed and submits one
 judge request per row. Each stage is one batch per provider and model; a
 provider without a batch client (``llm.batch.batch_client_for`` returns None)
-is served synchronously, as one Celery task per row, inside the same run.
+is served synchronously, as one Celery task per row, inside the same run. So is
+an eval whose gate or judge calls MCP tools (a tool loop can't run in a batch), or
+whose judge returns its own output.schema.json shape.
 
 Beat calls :meth:`JudgeBatchService.poll` every ``JUDGE_BATCH_POLL_S``: ended
 batches are ingested, requests the provider failed or expired are resubmitted
@@ -128,7 +130,8 @@ class JudgeBatchService:
                 if not (stub.eval_definition.applicability_body or "").strip():
                     ungated_ids.append(stub.pk)
                     continue
-                if client is None:
+                # A gate that calls tools needs a live tool loop, which the Batch API can't run.
+                if client is None or stub.eval_definition.applicability_tools:
                     EvalResult.objects.filter(pk=stub.pk).update(status=EvalResultStatus.IN_PROGRESS)
                     self._gate_synchronously(stub, provider, model)
                     continue
@@ -193,12 +196,16 @@ class JudgeBatchService:
 
         try:
             verdict = async_to_sync(run_applicability)(
-                stub.eval_definition.applicability_body, format_transcript(stub.transcript), provider, model
+                stub.eval_definition.applicability_body,
+                format_transcript(stub.transcript),
+                provider,
+                model,
+                stub.eval_definition.applicability_tools,
             )
         except Exception as exc:  # noqa: BLE001 - recorded on the row
-            self._applicability_failed(stub, f"Applicability error: {exc}")
+            self._applicability_failed(stub, f"Applicability error: {exc}", tool_calls=getattr(exc, "tool_calls", []))
             return
-        self._record_applicability(stub, verdict)
+        self._record_applicability(stub, verdict, tool_calls=verdict.tool_calls)
 
     # ── stage 2 ──────────────────────────────────────────────────────────────
 
@@ -245,7 +252,7 @@ class JudgeBatchService:
                 judges = slots_for(run, stub.eval_definition)
                 for row in materialize_judge_rows(stub, judges, stub.applicability_reasoning):
                     client = self.client_for(row.judge_provider)
-                    if client is None:
+                    if client is None or stub.eval_definition.judge_tools or stub.eval_definition.output_schema:
                         from careerbench_runner.evals.tasks import run_judge_row
 
                         run_judge_row.delay(str(row.uuid))
@@ -416,8 +423,10 @@ class JudgeBatchService:
             reasoning=verdict.reasoning.strip(), completed_at=timezone.now(), **usage,
         )
 
-    def _record_applicability(self, row: EvalResult, verdict: ApplicabilityVerdict, usage: dict | None = None) -> None:
-        usage = usage or {}
+    def _record_applicability(
+        self, row: EvalResult, verdict: ApplicabilityVerdict, usage: dict | None = None, tool_calls: list | None = None
+    ) -> None:
+        usage = {**(usage or {}), "applicability_tool_calls": tool_calls or []}
         if verdict.applicable:
             EvalResult.objects.filter(pk=row.pk).update(applicable=True, applicability_reasoning=verdict.reasoning.strip(), **usage)
         else:
@@ -426,10 +435,12 @@ class JudgeBatchService:
                 status=EvalResultStatus.COMPLETED, passed=None, error=False, completed_at=timezone.now(), **usage,
             )
 
-    def _applicability_failed(self, row: EvalResult, reason: str, usage: dict | None = None) -> None:
+    def _applicability_failed(
+        self, row: EvalResult, reason: str, usage: dict | None = None, tool_calls: list | None = None
+    ) -> None:
         judges = slots_for(row.eval_run, row.eval_definition) or [{}]
         EvalResult.objects.filter(pk=row.pk).update(
-            applicable=True, applicability_reasoning=reason,
+            applicable=True, applicability_reasoning=reason, applicability_tool_calls=tool_calls or [],
             judge_provider=judges[0].get("provider", ""), judge_model=judges[0].get("model_identifier", ""),
             status=EvalResultStatus.COMPLETED, passed=None, error=True, reasoning="Applicability gate failed",
             completed_at=timezone.now(), **(usage or {}),

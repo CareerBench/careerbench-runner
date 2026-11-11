@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Sequence
 from pathlib import Path
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from careerbench_runner.content.loader import ContentLoader
 from careerbench_runner.content.models import (
@@ -357,3 +357,79 @@ class CandidateLoaderTests(TestCase):
         self.assertEqual(len(result.candidate_personas.errors), 1)
         self.assertEqual(result.candidate_personas.deleted, 0)
         self.assertTrue(Candidate.objects.filter(kind="personas", content_id=self.persona_id).exists())
+
+
+TOOL_JUDGE = """---
+id: {content_id}
+name: Grounded
+status: published
+tools:
+  - server: occupation_reference
+    allow: [find_occupation, related_occupations]
+---
+Grade each recommendation against the reference list.
+"""
+
+TOOL_GATE = """---
+tools:
+  - server: occupation_reference
+    allow: [find_occupation]
+---
+Does the user have a job the reference data covers?
+"""
+
+
+class EvalToolsLoaderTests(TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.grounded_id, self.plain_id = uuid.uuid4(), uuid.uuid4()
+        grounded = self.root / "evals" / "grounded"
+        grounded.mkdir(parents=True)
+        (grounded / "judge.md").write_text(TOOL_JUDGE.format(content_id=self.grounded_id))
+        (grounded / "applicability.md").write_text(TOOL_GATE)
+        plain = self.root / "evals" / "plain"
+        plain.mkdir(parents=True)
+        (plain / "judge.md").write_text(EVAL_JUDGE.format(content_id=self.plain_id, name="plain", status="published"))
+        (plain / "applicability.md").write_text("Is it about a resume?\n")
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    @override_settings(JUDGE_TOOL_SERVERS={"occupation_reference": {"url": "https://mcp.example.org/"}})
+    def test_each_prompts_tools_are_stored_and_the_gate_body_stays_prompt_only(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual((result.evals.errors, result.evals.warnings), ([], []))
+        grounded = EvalDefinition.objects.get(content_id=self.grounded_id)
+        self.assertEqual(grounded.judge_tools, [{"server": "occupation_reference", "allow": ["find_occupation", "related_occupations"]}])
+        self.assertEqual(grounded.applicability_tools, [{"server": "occupation_reference", "allow": ["find_occupation"]}])
+        self.assertEqual(grounded.applicability_body, "Does the user have a job the reference data covers?")
+        plain = EvalDefinition.objects.get(content_id=self.plain_id)
+        self.assertEqual((plain.judge_tools, plain.applicability_tools), (None, None))
+        self.assertEqual(plain.applicability_body, "Is it about a resume?")
+
+    def test_an_output_schema_is_stored(self) -> None:
+        scored = self.root / "evals" / "scored"
+        scored.mkdir()
+        scored_id = uuid.uuid4()
+        (scored / "judge.md").write_text(
+            f"---\nid: {scored_id}\nname: Scored\nstatus: proposed\n---\nJudge and show your working.\n"
+        )
+        (scored / "output.schema.json").write_text('{"type": "object", "required": ["passed", "reasoning"]}')
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "scored")
+        ContentLoader(self.root).load()
+        row = EvalDefinition.objects.get(content_id=scored_id)
+        self.assertEqual(row.output_schema, {"type": "object", "required": ["passed", "reasoning"]})
+        self.assertIsNone(EvalDefinition.objects.get(content_id=self.plain_id).output_schema)
+
+    @override_settings(JUDGE_TOOL_SERVERS={})
+    def test_an_eval_whose_server_is_unbound_loads_with_a_warning(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.errors, [])
+        self.assertEqual(len(result.evals.warnings), 1)
+        self.assertIn("evals/grounded", result.evals.warnings[0])
+        self.assertIn("occupation_reference", result.evals.warnings[0])

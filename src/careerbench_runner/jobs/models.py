@@ -260,6 +260,11 @@ class EvalRun(AbstractJob):
         blank=True,
         help_text="Judge slots per eval content id, resolved from each eval's judge_config at submission.",
     )
+    tool_servers = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="URL of each tool server the run's evals call, bound at submission ({name: url}; never a token).",
+    )
 
     objects = EvalRunManager()
 
@@ -334,6 +339,13 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
+    applicability_tool_calls = models.JSONField(
+        default=list, blank=True, help_text="The applicability gate's MCP tool calls: [{server, tool, input, result, is_error}]."
+    )
+    tool_calls = models.JSONField(default=list, blank=True, help_text="This judge's MCP tool calls, in the same shape.")
+    details = models.JSONField(
+        default=dict, blank=True, help_text="Everything a judge with an output.schema.json returned: its working as well as the verdict."
+    )
     prompt_tokens = models.IntegerField(default=0)
     completion_tokens = models.IntegerField(default=0)
     total_cost = models.FloatField(default=0.0)
