@@ -26,7 +26,7 @@ from careerbench_runner.llm.config import (
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
 from careerbench_runner.evals.tool_servers import describe_tools
-from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_judges_label
+from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_gates_label, run_judges_label
 from careerbench_runner.explorer.cost_estimate import (
     EvalRunEstimate,
     estimate_eval_run,
@@ -623,7 +623,7 @@ def build_run_detail(run: EvalRun) -> RunDetail:
         ),
         PipelineStage(
             stage="Applicability gate",
-            model=run.applicability_model or "—",
+            model=run_gates_label(run),
             note="Decides whether each non-universal criterion applies before it reaches the judge.",
         ),
         PipelineStage(

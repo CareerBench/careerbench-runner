@@ -56,7 +56,8 @@ connector: the runner sends the server's URL and a live token with the request, 
 only the allowed tools, and Anthropic makes the calls. The runner itself never connects to
 the server. So the URL must be reachable from the internet, and every judge of such an
 eval must be an Anthropic model. Give the eval its own `judge_config` with an Anthropic
-judge if the deployment panel has another provider.
+judge if the deployment panel has another provider. The same holds for a gate that calls
+tools: every judge in its `applicability.md` `judge_config` must be Anthropic.
 
 The verdict is the usual one: the gate returns applicable or not, the judge pass or fail.
 An `output.schema.json` makes the judge return its working too

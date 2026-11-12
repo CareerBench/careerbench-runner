@@ -180,7 +180,7 @@ class PairRecordingTests(ToolEvalFixture, TestCase):
         gate._tool_calls = [CALL]
         judge = JudgeVerdict(passed=True, reasoning="In the list.")
         judge._tool_calls = [CALL, CALL]
-        with patch("careerbench_runner.evals.services.run_applicability", AsyncMock(return_value=gate)) as gate_call, \
+        with patch("careerbench_runner.evals.executor.run_applicability", AsyncMock(return_value=gate)) as gate_call, \
                 patch("careerbench_runner.evals.services.run_judge", AsyncMock(return_value=judge)) as judge_call:
             row = self.run_pair()
         self.assertEqual(gate_call.await_args.args[4], TOOLS)
@@ -189,7 +189,7 @@ class PairRecordingTests(ToolEvalFixture, TestCase):
 
     def test_a_failed_judge_keeps_the_calls_it_made(self) -> None:
         gate = ApplicabilityVerdict(applicable=True, reasoning="Has a job.")
-        with patch("careerbench_runner.evals.services.run_applicability", AsyncMock(return_value=gate)), \
+        with patch("careerbench_runner.evals.executor.run_applicability", AsyncMock(return_value=gate)), \
                 patch("careerbench_runner.evals.services.run_judge", AsyncMock(side_effect=ToolLoopError("paused", [CALL]))):
             row = self.run_pair()
         self.assertEqual((row.error, row.passed, row.tool_calls), (True, None, [CALL]))
@@ -242,7 +242,7 @@ class BatchModeTests(ToolEvalFixture, TestCase):
         )
         batch_client = MagicMock()
         with patch("careerbench_runner.evals.batching.batch_client_for", return_value=batch_client), \
-                patch("careerbench_runner.evals.batching.run_applicability", AsyncMock(return_value=gate)) as gate_call, \
+                patch("careerbench_runner.evals.executor.run_applicability", AsyncMock(return_value=gate)) as gate_call, \
                 patch("careerbench_runner.evals.tasks.run_judge_row") as judge_task:
             start_eval_run(str(run.uuid), [str(self.tx.uuid)], [str(self.tool_eval.content_id)])
         batch_client.submit.assert_not_called()

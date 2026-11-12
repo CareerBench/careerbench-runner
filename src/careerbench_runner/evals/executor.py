@@ -1,6 +1,7 @@
 """Applicability + judge execution for eval pairs."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from asgiref.sync import sync_to_async
@@ -15,12 +16,21 @@ from careerbench_runner.llm import create_llm_client
 logger = logging.getLogger(__name__)
 
 
+class GateUndecided(Exception):
+    """Too many of a gate's votes failed for the rest to reach a majority."""
+
+    def __init__(self, message: str, tool_calls: list[dict]) -> None:
+        super().__init__(message)
+        self.tool_calls = tool_calls
+
+
 async def run_applicability(
     applicability_body: str,
     transcript: str,
     provider: str,
     model: str,
     tools: list[dict] | None = None,
+    effort: str | None = None,
 ) -> ApplicabilityVerdict:
     """Score applicability once for a chat×eval pair; ``tools`` is the gate's ``tools`` frontmatter."""
     if not applicability_body.strip():
@@ -29,14 +39,70 @@ async def run_applicability(
         )
     prompt = inject_transcript(applicability_body, transcript)
     if tools:
-        return await run_with_tools(prompt, provider, model, None, ApplicabilityVerdict, tools, max_tokens=1000)
-    client = create_llm_client(provider)
+        return await run_with_tools(prompt, provider, model, effort, ApplicabilityVerdict, tools, max_tokens=1000)
+    client = create_llm_client(provider, thinking_effort=effort)
     try:
         return await client.generate_structured(
             prompt, model, ApplicabilityVerdict, temperature=0.0, max_tokens=1000
         )
     finally:
         await client.aclose()
+
+
+async def run_gate(
+    applicability_body: str,
+    transcript: str,
+    slots: list[dict],
+    tools: list[dict] | None = None,
+) -> ApplicabilityVerdict:
+    """The gate's verdict for a chat×eval pair: one call per slot (``evals.judges`` gate slots), by majority."""
+    if len(slots) == 1 or not applicability_body.strip():
+        slot = slots[0]
+        return await run_applicability(
+            applicability_body, transcript, slot["provider"], slot["model_identifier"], tools, slot.get("effort")
+        )
+    outcomes = await asyncio.gather(
+        *(
+            run_applicability(applicability_body, transcript, s["provider"], s["model_identifier"], tools, s.get("effort"))
+            for s in slots
+        ),
+        return_exceptions=True,
+    )
+    return decide_gate(slots, outcomes)
+
+
+def decide_gate(slots: list[dict], outcomes: list[ApplicabilityVerdict | BaseException]) -> ApplicabilityVerdict:
+    """A majority of the votes decides; a failed vote counts only when the others can't reach one."""
+    needed = len(slots) // 2 + 1
+    repeated = len({s["model_identifier"] for s in slots}) < len(slots)
+    applies = 0
+    declines = 0
+    lines = []
+    tool_calls: list[dict] = []
+    for slot, outcome in zip(slots, outcomes):
+        name = slot["model_identifier"] + (f" (vote {slot.get('vote_index', 0) + 1})" if repeated else "")
+        if isinstance(outcome, BaseException):
+            lines.append(f"{name}: failed: {outcome}")
+            tool_calls += getattr(outcome, "tool_calls", [])
+            continue
+        tool_calls += outcome.tool_calls
+        if outcome.applicable:
+            applies += 1
+            lines.append(f"{name}: applies. {outcome.reasoning.strip()}")
+        else:
+            declines += 1
+            lines.append(f"{name}: does not apply. {outcome.reasoning.strip()}")
+    if applies < needed and declines < needed:
+        raise GateUndecided(
+            f"{applies} applies, {declines} does not, of {len(slots)} votes: no majority. " + " | ".join(lines),
+            tool_calls,
+        )
+    verdict = ApplicabilityVerdict(
+        applicable=applies >= needed,
+        reasoning=f"{applies} of {len(slots)} judges say it applies.\n" + "\n".join(lines),
+    )
+    verdict._tool_calls = tool_calls
+    return verdict
 
 
 async def run_judge(

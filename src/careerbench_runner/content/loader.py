@@ -142,12 +142,12 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
-def read_applicability(path: Path) -> tuple[str, list[dict[str, Any]] | None]:
-    """The gate prompt and the tools it may call; the rest of its frontmatter (its own judge_config) is not read."""
+def read_applicability(path: Path) -> tuple[str, list[dict[str, Any]] | None, dict[str, Any] | None]:
+    """The gate prompt, the tools it may call and its own judge_config."""
     if not path.exists():
-        return "", None
+        return "", None, None
     post = frontmatter.load(path)
-    return post.content.strip(), post.metadata.get("tools")
+    return post.content.strip(), post.metadata.get("tools"), post.metadata.get("judge_config")
 
 
 def read_output_schema(path: Path) -> dict[str, Any] | None:
@@ -323,7 +323,9 @@ class ContentLoader:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
                 content_id = uuid.UUID(str(meta["id"]))
-                applicability_body, applicability_tools = read_applicability(item_dir / "applicability.md")
+                applicability_body, applicability_tools, applicability_judge_config = read_applicability(
+                    item_dir / "applicability.md"
+                )
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
@@ -334,6 +336,7 @@ class ContentLoader:
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
                     "applicability_body": applicability_body,
+                    "applicability_judge_config": applicability_judge_config,
                     "judge_tools": meta.get("tools"),
                     "applicability_tools": applicability_tools,
                     "output_schema": read_output_schema(item_dir / "output.schema.json"),
