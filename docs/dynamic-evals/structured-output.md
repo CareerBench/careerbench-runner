@@ -67,7 +67,9 @@ to keep grading conversations it should have ruled out.
    eval's tools when it declares any. That makes Anthropic judges a requirement for an eval
    with a schema, tools or not.
 2. It checks the output against the schema. The API keeps the shape; the schema may say more
-   (an `enum`, a minimum) than the API enforces, and output that breaks it is an error row.
+   (an `enum`, a minimum) than the API enforces, and output that breaks it is an error row:
+   the reason goes in its reasoning and the rejected output in its `details`. So does output
+   that is applicable but has no `true` or `false` verdict.
 3. It reads the verdict: `applicable` (`true` when the field is absent), `passed` (it must be
    `true` or `false` when applicable) and `reasoning`.
 4. It stores the whole output as the result's `details`. `GET /api/retrieve-eval-run` returns

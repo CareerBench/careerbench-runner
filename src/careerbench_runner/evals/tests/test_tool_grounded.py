@@ -193,6 +193,7 @@ class PairRecordingTests(ToolEvalFixture, TestCase):
                 patch("careerbench_runner.evals.services.run_judge", AsyncMock(side_effect=ToolLoopError("paused", [CALL]))):
             row = self.run_pair()
         self.assertEqual((row.error, row.passed, row.tool_calls), (True, None, [CALL]))
+        self.assertEqual(row.reasoning, "Judge call or parse failed: paused")
 
 
 class SubmissionGuardTests(ToolEvalFixture, TestCase):

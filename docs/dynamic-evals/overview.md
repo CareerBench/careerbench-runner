@@ -71,7 +71,7 @@ recompute the verdict from the stored numbers to catch arithmetic the judge got 
    the eval not applicable itself, so the gate becomes optional.
 3. **Each judge slot.** One model call with the tools, as above. A slot that fails (a tool
    error, output that breaks the schema, a refused token) is an error row that still carries
-   the tool calls it made.
+   the tool calls it made, with the reason in its reasoning.
 4. **Settling.** The pair's verdict is the majority of its slots, as for any eval.
 
 In batch mode these evals run synchronously inside the batch run: a tool loop can't run in a
