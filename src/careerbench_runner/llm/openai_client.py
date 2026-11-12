@@ -10,6 +10,7 @@ from django.conf import settings
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 
+from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
 from careerbench_runner.llm.errors import OpenAIError
 from careerbench_runner.llm.base import BaseLLMClient
 from careerbench_runner.llm.ratelimit import RateLimitGuard
@@ -29,7 +30,11 @@ def _openai_sdk_base_url(base_url: str) -> str:
 
 
 class OpenAIClient(BaseLLMClient):
-    """Client for OpenAI chat completions."""
+    """Client for OpenAI chat completions.
+
+    ``reasoning_effort`` (``low``, ``medium``, ``high``; ``none`` turns it off) is a
+    judge's effort; when set, the model is called as a reasoning model.
+    """
 
     provider = "openai"
 
@@ -40,10 +45,12 @@ class OpenAIClient(BaseLLMClient):
         timeout: float = 60.0,
         max_retries: int | None = None,
         rate_limits: RateLimitGuard | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
         super().__init__(rate_limits)
         self.api_key = api_key or settings.OPENAI_API_KEY
         self.base_url = (base_url or settings.OPENAI_BASE_URL).rstrip("/")
+        self.reasoning_effort = None if reasoning_effort == "none" else reasoning_effort
         self.timeout = timeout
         self.max_retries = (
             max_retries if max_retries is not None else settings.PERSONA_MAX_RETRIES
@@ -57,7 +64,10 @@ class OpenAIClient(BaseLLMClient):
             timeout=self.timeout,
             max_retries=0,
         )
-        self._instructor = instructor.from_openai(self._client)
+        # Chat completions refuse function tools alongside reasoning_effort, so a reasoning
+        # model gets its verdict through a JSON schema response format instead.
+        mode = instructor.Mode.JSON_SCHEMA if self.reasoning_effort else instructor.Mode.TOOLS
+        self._instructor = instructor.from_openai(self._client, mode=mode)
 
     async def aclose(self) -> None:
         await self._client.close()
@@ -128,6 +138,16 @@ class OpenAIClient(BaseLLMClient):
 
         raise last_error or OpenAIError("Failed after retries")
 
+    def _structured_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
+        """Sampling arguments of a structured call.
+
+        Reasoning models reject ``max_tokens`` and any temperature but the default, and
+        their reasoning counts toward the ceiling; ``max_completion_tokens`` works on every model.
+        """
+        if not self.reasoning_effort:
+            return {"temperature": temperature, "max_completion_tokens": max_tokens}
+        return {"reasoning_effort": self.reasoning_effort, "max_completion_tokens": THINKING_MAX_TOKENS}
+
     async def generate_structured(
         self,
         prompt: str,
@@ -146,8 +166,7 @@ class OpenAIClient(BaseLLMClient):
                     model=model,
                     messages=[{"role": "user", "content": prompt}],
                     response_model=response_model,
-                    temperature=temperature,
-                    max_tokens=max_tokens,
+                    **self._structured_kwargs(temperature, max_tokens),
                 )
             except Exception as e:
                 last_error = OpenAIError(str(e))

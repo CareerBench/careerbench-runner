@@ -20,7 +20,8 @@ def create_llm_client(
         thinking_effort: Thinking effort (``low``, ``medium``, ``high``), or
             ``none`` to turn thinking off. When set, the Anthropic client uses
             adaptive thinking at that effort and the OpenRouter client asks for
-            reasoning at it, instead of the ``ANTHROPIC_THINKING_*`` settings.
+            reasoning at it, instead of the ``ANTHROPIC_THINKING_*`` settings;
+            the OpenAI client sends it as ``reasoning_effort``.
 
     Returns:
         Configured LLM client instance.
@@ -32,7 +33,7 @@ def create_llm_client(
 
     if resolved == "openai":
         from careerbench_runner.llm.openai_client import OpenAIClient
-        return OpenAIClient()
+        return OpenAIClient(reasoning_effort=thinking_effort)
 
     if resolved == "anthropic":
         from careerbench_runner.llm.anthropic_client import AnthropicClient

@@ -70,3 +70,6 @@ class OpenRouterClient(OpenAIClient):
             "max_tokens": THINKING_MAX_TOKENS,
             "extra_body": {"reasoning": {"effort": self.reasoning_effort}},
         }
+
+    def _structured_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
+        return {"temperature": temperature, "max_tokens": max_tokens}
