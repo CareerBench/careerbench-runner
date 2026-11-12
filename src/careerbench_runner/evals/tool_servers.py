@@ -22,9 +22,39 @@ def server_names(tools: list[dict[str, Any]] | None) -> list[str]:
 
 
 def eval_server_names(eval_definition) -> list[str]:
-    """Every server the eval's judge or applicability gate calls, once each."""
+    """Every server the eval's judge, applicability gate or llm steps call, once each."""
     names = server_names(eval_definition.judge_tools) + server_names(eval_definition.applicability_tools)
+    for step in ((getattr(eval_definition, "dag", None) or {}).get("steps") or {}).values():
+        names += server_names(step.get("tools"))
     return list(dict.fromkeys(names))
+
+
+def dag_problem(eval_definition, slots: list[dict[str, Any]] | None = None) -> str | None:
+    """Why this deployment can't run a DAG eval (``slots``: the judge slots, when known), or None."""
+    from careerbench_runner.evals.dag.spec import SpecError, parse_spec
+
+    if not getattr(eval_definition, "dag", None):
+        return None
+    slug = eval_definition.slug
+    try:
+        spec = parse_spec(eval_definition.dag)
+    except SpecError as exc:
+        return f"{slug}: eval.yml can't run: {exc}"
+    for step in spec.steps.values():
+        if step.type == "llm" and step.model and not step.model.startswith(f"{TOOL_PROVIDER}/"):
+            return f"{slug}: llm step {step.id!r} pins {step.model}; llm steps run on {TOOL_PROVIDER} models"
+        if step.type == "decision":
+            model = step.model or settings.DECISION_MODEL
+            if not model.startswith("fastino/"):
+                return f"{slug}: decision step {step.id!r} uses {model}; decision steps run on fastino/* models"
+            if not settings.FASTINO_API_KEY:
+                return f"{slug} has a decision step, and FASTINO_API_KEY is not set"
+        if step.type == "python" and not settings.DAG_PYTHON_STEPS_ENABLED:
+            return f"{slug} has a python step, and DAG_PYTHON_STEPS_ENABLED is off"
+    unpinned_llm = any(step.type == "llm" and not step.model for step in spec.steps.values())
+    if unpinned_llm and slots and any(slot["provider"] != TOOL_PROVIDER for slot in slots):
+        return f"{slug} has llm steps that run on the judge slots' models, so every judge must be {TOOL_PROVIDER}"
+    return None
 
 
 def unbound_servers(eval_definition) -> list[str]:
@@ -54,7 +84,7 @@ def run_problem(eval_definition, slots: list[dict[str, Any]], applicability_prov
     """Why this deployment can't run the eval with these judges, or None when it can."""
     from careerbench_runner.evals.output_schema import output_schema_problem
 
-    problem = output_schema_problem(eval_definition)
+    problem = output_schema_problem(eval_definition) or dag_problem(eval_definition, slots)
     if problem:
         return problem
     unbound = unbound_servers(eval_definition)
@@ -89,7 +119,7 @@ def find_unrunnable_evals(evals: Iterable) -> list[str]:
 
     problems = []
     for eval_definition in evals:
-        problem = output_schema_problem(eval_definition)
+        problem = output_schema_problem(eval_definition) or dag_problem(eval_definition)
         if problem:
             problems.append(f"evals/{problem}")
             continue

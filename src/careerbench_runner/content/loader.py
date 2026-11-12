@@ -220,6 +220,11 @@ class ContentLoader:
         published_evals = []
         for item_dir in self._iter_item_dirs("evals"):
             judge_path = item_dir / "judge.md"
+            if (item_dir / "eval.yml").exists():
+                eval_definition = self._load_dag_eval(item_dir, commit, labels, counts)
+                if eval_definition is not None and eval_definition.status == ContentStatus.PUBLISHED:
+                    published_evals.append(eval_definition)
+                continue
             if not judge_path.exists():
                 counts.errors.append(f"evals/{item_dir.name}: missing judge.md")
                 continue
@@ -241,6 +246,7 @@ class ContentLoader:
                     "judge_tools": meta.get("tools"),
                     "applicability_tools": applicability_tools,
                     "output_schema": read_output_schema(item_dir / "output.schema.json"),
+                    "dag": None,
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
                 eval_definition = sync_row(EvalDefinition, content_id, fields, commit, counts)
@@ -251,6 +257,35 @@ class ContentLoader:
                 counts.errors.append(f"evals/{item_dir.name}: {exc}")
         counts.warnings.extend(find_unrunnable_evals(published_evals))
         return counts
+
+    def _load_dag_eval(self, item_dir: Path, commit: str, labels: dict[str, dict[str, Any]], counts: LoadCounts):
+        """An eval declared as steps: eval.yml plus the files its steps name, inlined into ``dag``."""
+        from careerbench_runner.evals.dag.spec import read_spec
+
+        try:
+            meta, spec = read_spec(item_dir)
+            content_id = uuid.UUID(str(meta["id"]))
+            fields = {
+                "slug": item_dir.name,
+                "name": str(meta.get("name") or item_dir.name),
+                "description": str(meta.get("description") or ""),
+                "status": content_status(meta),
+                "labels": labels.get(item_dir.name, {}),
+                "judge_config": meta.get("judge_config"),
+                "validation_stats": meta.get("validation_stats"),
+                "judge_body": "",
+                "applicability_body": "",
+                "judge_tools": None,
+                "applicability_tools": None,
+                "output_schema": None,
+                "dag": spec,
+                "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
+            }
+            return sync_row(EvalDefinition, content_id, fields, commit, counts)
+        except Exception as exc:
+            logger.exception("Failed loading eval %s", item_dir.name)
+            counts.errors.append(f"evals/{item_dir.name}: {exc}")
+            return None
 
     def _load_goals(
         self, commit: str, goal_map: dict[str, dict[str, str]], labels: dict[str, dict[str, Any]]

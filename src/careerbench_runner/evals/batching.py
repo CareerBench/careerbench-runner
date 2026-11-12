@@ -127,6 +127,13 @@ class JudgeBatchService:
         for page in self._stub_pages(run, stubs):
             ungated_ids: list[int] = []
             for stub in page:
+                # An eval declared as steps runs as a whole pair, synchronously: its steps can't be batched.
+                if stub.eval_definition.dag:
+                    from careerbench_runner.evals.tasks import run_eval_pair
+
+                    EvalResult.objects.filter(pk=stub.pk).update(status=EvalResultStatus.IN_PROGRESS)
+                    run_eval_pair.delay(str(stub.uuid))
+                    continue
                 if not (stub.eval_definition.applicability_body or "").strip():
                     ungated_ids.append(stub.pk)
                     continue
@@ -223,6 +230,7 @@ class JudgeBatchService:
             EvalResult.objects.filter(
                 eval_run=run, status=EvalResultStatus.IN_PROGRESS, applicable=True, error=False, judge_provider=""
             )
+            .filter(eval_definition__dag__isnull=True)  # DAG pairs run whole, in run_eval_pair
             .select_related("transcript", "eval_definition")
             .prefetch_related("transcript__messages")
             .order_by("pk")
@@ -378,7 +386,8 @@ class JudgeBatchService:
         if EvalResult.objects.filter(eval_run=run, status=EvalResultStatus.PENDING).exists():
             return
         awaiting_judges = EvalResult.objects.filter(
-            eval_run=run, status=EvalResultStatus.IN_PROGRESS, applicable=True, error=False, judge_provider=""
+            eval_run=run, status=EvalResultStatus.IN_PROGRESS, applicable=True, error=False, judge_provider="",
+            eval_definition__dag__isnull=True,
         ).exists()
         if awaiting_judges:
             self.start_judge_stage(run, deadline)

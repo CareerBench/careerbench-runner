@@ -223,6 +223,13 @@ JUDGE_MODE = CAREERBENCH.judge.mode
 JUDGE_BATCH_POLL_S = CAREERBENCH.judge.batch_poll_s
 JUDGE_TOOL_SERVERS = CAREERBENCH.judge.tool_servers
 JUDGE_TOOL_MAX_CONTINUATIONS = CAREERBENCH.judge.tool_max_continuations
+DECISION_MODEL = CAREERBENCH.dag.decision_model
+FASTINO_API_KEY = CAREERBENCH.dag.fastino_api_key
+FASTINO_BASE_URL = CAREERBENCH.dag.fastino_base_url
+DECISION_TIMEOUT_S = CAREERBENCH.dag.decision_timeout_s
+DAG_PYTHON_STEPS_ENABLED = CAREERBENCH.dag.python_steps_enabled
+DAG_PYTHON_TIMEOUT_S = CAREERBENCH.dag.python_timeout_s
+DAG_MAX_STEPS = CAREERBENCH.dag.max_steps
 # Batch-mode eval runs live in provider batches; beat polls them (a no-op when none is open).
 CELERY_BEAT_SCHEDULE["evals-poll-batches"] = {"task": "evals.poll_batches", "schedule": float(JUDGE_BATCH_POLL_S)}
 

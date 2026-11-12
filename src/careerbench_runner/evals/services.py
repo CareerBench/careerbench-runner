@@ -407,8 +407,25 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
         )
 
 
+def write_dag_outcome(result: EvalResult, outcome: Any) -> None:
+    """Record one judge slot's run of a DAG eval: its verdict or error, every step, every tool call."""
+    usage = outcome.usage()
+    EvalResult.objects.filter(pk=result.pk).update(
+        status=EvalResultStatus.COMPLETED,
+        applicable=outcome.applicable,
+        passed=outcome.passed if outcome.applicable else None,
+        error=bool(outcome.error),
+        reasoning=(f"DAG step failed: {outcome.error}" if outcome.error else outcome.reasoning),
+        details=outcome.details(),
+        tool_calls=outcome.tool_calls(),
+        prompt_tokens=usage["input_tokens"],
+        completion_tokens=usage["output_tokens"],
+        completed_at=timezone.now(),
+    )
+
+
 class EvalPairExecutor:
-    """Applicability then parallel panel judges for one transcript×eval stub."""
+    """Applicability then parallel panel judges for one transcript×eval stub (or an eval's steps)."""
 
     def execute(self, stub: EvalResult) -> EvalResult:
         run = stub.eval_run
@@ -423,6 +440,8 @@ class EvalPairExecutor:
         stub.refresh_from_db()
 
         transcript_text = format_transcript(stub.transcript)
+        if stub.eval_definition.dag:
+            return self._execute_dag(stub, judges, transcript_text)
         try:
             app = async_to_sync(run_applicability)(
                 stub.eval_definition.applicability_body,
@@ -471,6 +490,28 @@ class EvalPairExecutor:
         EvalResult.objects.filter(pk=stub.pk).update(applicability_tool_calls=app.tool_calls)
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
+        stub.refresh_from_db()
+        return stub
+
+    @staticmethod
+    def _execute_dag(stub: EvalResult, judges: list[dict[str, Any]], transcript_text: str) -> EvalResult:
+        """An eval declared as steps: one row per judge slot, the shared steps run once."""
+        from careerbench_runner.evals.dag.executor import run_pair
+        from careerbench_runner.evals.dag.spec import parse_spec
+        from careerbench_runner.evals.dag.steps import Slot
+
+        rows = materialize_judge_rows(stub, judges, "Decided by the eval's steps.")
+        slots = [Slot(provider=row.judge_provider, model=row.judge_model, effort=row_effort(row)) for row in rows]
+        try:
+            spec = parse_spec(stub.eval_definition.dag)
+            outcomes = async_to_sync(run_pair)(spec, transcript_text, slots, stub.eval_tree)
+        except Exception as exc:  # noqa: BLE001 - recorded on the rows
+            logger.exception("DAG eval failed transcript=%s eval=%s", stub.transcript.uuid, stub.eval_definition.slug)
+            for row in rows:
+                write_judge_outcome(row, exc)
+        else:
+            for row, outcome in zip(rows, outcomes, strict=True):
+                write_dag_outcome(row, outcome)
         stub.refresh_from_db()
         return stub
 

@@ -135,6 +135,11 @@ class EvalDefinition(UUIDModel, TimestampedModel):
         blank=True,
         help_text="output.schema.json next to judge.md: the shape the judge returns, verdict and working. Null: {passed, reasoning}.",
     )
+    dag = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="An eval declared as steps (eval.yml): the steps with every file they name inlined, and the verdict. Null for a judge.md eval.",
+    )
     content_hash = models.CharField(max_length=64)
     source_commit = models.CharField(max_length=64, blank=True, default="")
 
