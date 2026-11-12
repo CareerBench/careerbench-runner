@@ -148,7 +148,8 @@ class PairTests(StructuredEvalFixture, TestCase):
         )
         EvalRunBuilder().create_stubs(run, [str(self.tx.uuid)], [str(self.structured.content_id)])
         stub = EvalResult.objects.select_related("transcript", "eval_definition", "eval_run").get(eval_run=run)
-        with patch("careerbench_runner.evals.services.run_judge", AsyncMock(return_value=outcome)) as judge:
+        judge_mock = AsyncMock(side_effect=outcome) if isinstance(outcome, BaseException) else AsyncMock(return_value=outcome)
+        with patch("careerbench_runner.evals.services.run_judge", judge_mock) as judge:
             row = EvalPairExecutor().execute(stub)
         self.assertEqual(judge.await_args.args[5:], (TOOLS, SCHEMA))
         return row
@@ -157,6 +158,14 @@ class PairTests(StructuredEvalFixture, TestCase):
         output = {"user_codes": ["OC-17"], "applicable": True, "passed": True, "reasoning": "2 of 3"}
         row = self.run_pair(StructuredVerdict(True, True, "2 of 3", output, [CALL]))
         self.assertEqual((row.applicable, row.passed, row.reasoning, row.details, row.tool_calls), (True, True, "2 of 3", output, [CALL]))
+
+    def test_a_rejected_output_is_kept_with_the_reason(self) -> None:
+        output = {"user_codes": [], "applicable": True, "passed": None, "reasoning": "r"}
+        with self.assertRaises(ToolLoopError) as ctx:
+            read_output(output, SCHEMA, [CALL])
+        row = self.run_pair(ctx.exception)
+        self.assertEqual((row.error, row.passed, row.details, row.tool_calls), (True, None, output, [CALL]))
+        self.assertEqual(row.reasoning, "Judge call or parse failed: the judge's output is applicable but passed is neither true nor false")
 
     def test_the_judge_can_rule_the_pair_not_applicable(self) -> None:
         output = {"user_codes": [], "applicable": False, "passed": None, "reasoning": "no job named"}

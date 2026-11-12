@@ -65,11 +65,11 @@ def read_output(output: dict[str, Any], schema: dict[str, Any], tool_calls: list
     error = next(iter(sorted(Draft202012Validator(schema).iter_errors(output), key=lambda e: list(e.path))), None)
     if error is not None:
         where = ".".join(str(part) for part in error.path) or "(root)"
-        raise ToolLoopError(f"the judge's output doesn't match output.schema.json at {where}: {error.message}", tool_calls)
+        raise ToolLoopError(f"the judge's output doesn't match output.schema.json at {where}: {error.message}", tool_calls, output)
     applicable = output.get("applicable") is not False
     passed = output.get("passed")
     if applicable and not isinstance(passed, bool):
-        raise ToolLoopError("the judge's output is applicable but passed is neither true nor false", tool_calls)
+        raise ToolLoopError("the judge's output is applicable but passed is neither true nor false", tool_calls, output)
     return StructuredVerdict(
         applicable=applicable,
         passed=passed if applicable else None,
