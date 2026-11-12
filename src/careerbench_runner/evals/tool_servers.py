@@ -50,8 +50,8 @@ def bind(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return bound
 
 
-def run_problem(eval_definition, slots: list[dict[str, Any]], applicability_provider: str) -> str | None:
-    """Why this deployment can't run the eval with these judges, or None when it can."""
+def run_problem(eval_definition, slots: list[dict[str, Any]], gates: list[dict[str, Any]]) -> str | None:
+    """Why this deployment can't run the eval with these judge and applicability slots, or None when it can."""
     from careerbench_runner.evals.output_schema import output_schema_problem
 
     problem = output_schema_problem(eval_definition)
@@ -64,8 +64,8 @@ def run_problem(eval_definition, slots: list[dict[str, Any]], applicability_prov
         return f"{eval_definition.slug} has an output.schema.json, so every judge must be {TOOL_PROVIDER}"
     if eval_definition.judge_tools and any(slot["provider"] != TOOL_PROVIDER for slot in slots):
         return f"{eval_definition.slug} calls tools, so every judge must be {TOOL_PROVIDER}"
-    if eval_definition.applicability_tools and applicability_provider != TOOL_PROVIDER:
-        return f"{eval_definition.slug}'s applicability gate calls tools, so it must run on {TOOL_PROVIDER}"
+    if eval_definition.applicability_tools and any(gate["provider"] != TOOL_PROVIDER for gate in gates):
+        return f"{eval_definition.slug}'s applicability gate calls tools, so every gate judge must be {TOOL_PROVIDER}"
     return None
 
 
