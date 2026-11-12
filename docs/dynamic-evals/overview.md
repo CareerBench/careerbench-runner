@@ -91,3 +91,5 @@ when a result moves.
   the judge reaches them, what is checked and recorded.
 - [Structured output](structured-output.md): writing an `output.schema.json`, what the runner
   reads from it, and the bundled example.
+- [Evals declared as steps](dags.md): an `eval.yml` that splits a rubric into llm, decision
+  and python steps, so judgment stays with a model and the arithmetic doesn't.

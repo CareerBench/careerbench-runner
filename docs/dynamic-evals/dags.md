@@ -1,0 +1,107 @@
+# Evals declared as steps
+
+A judge prompt that reads the conversation, looks things up, and then counts, compares and
+applies thresholds does all of it in one model call, arithmetic included, and the arithmetic
+is where its verdicts drift between runs. An eval can instead be declared as a small graph of
+**steps** in `eval.yml`, each step of the kind that suits it. The rubric's logic stays in the
+content repo, in the eval's folder; the runner only knows the step types.
+
+## Step types
+
+| `type` | Runs | Use it for |
+|---|---|---|
+| `llm` | A prompt answered as JSON in the step's output schema by an Anthropic model, which may call the step's MCP tools through the connector | Judgment: does the eval apply, what did the advisor suggest, re-checking uncertain answers |
+| `decision` | Typed questions to a decision model (`fastino/*`): yes/no, one of a set of options, or a level; every answer comes back with a confidence | Classification among known options, such as which entry of a reference list a suggestion is |
+| `python` | A pure function stored in the eval folder, standard library only, called in a worker thread with a timeout | Arithmetic and rules: shares, thresholds, rank rules |
+
+A decision model can't write text, count or call tools, and a python step can't read the
+conversation, so keep reading and judgment in `llm` steps and move every number into a
+`python` step.
+
+## The format
+
+The content repo's `evals/README.md` documents `eval.yml` and the step files in full; in
+short:
+
+```yaml
+id: <uuid>
+name: ...
+status: published
+judge_config: {type: single, model: anthropic/claude-opus-5-5, effort: medium}
+steps:
+  applicability: {type: llm, model: anthropic/claude-opus-5-5, prompt: prompts/applicability.md,
+                  tools: [{server: occupation_reference, allow: [find_occupation, related_occupations]}],
+                  output: output_schemas/applicability.json}
+  suggestions:   {type: llm, needs: [applicability], when: {ref: steps.applicability.output.applicable, eq: true},
+                  prompt: prompts/suggestions.md, output: output_schemas/suggestions.json}
+  reference:     {type: python, needs: [applicability], function: functions/reference.py:reference,
+                  input: {results: steps.applicability.tool_results.related_occupations}, ...}
+  match:         {type: decision, needs: [suggestions, reference], decision: decisions/match.json, ...}
+  score:         {type: python, needs: [match, reference], function: functions/score.py:score, ...}
+verdict:
+  applicable: steps.score.output.gradable
+  passed: steps.score.output.passed
+  reasoning: [steps.score.output.rule, steps.applicability.output.reasoning]
+```
+
+- **References** are dotted paths: `transcript`, `steps.<id>.output.<path>`, and
+  `steps.<id>.tool_results.<tool>`, everything that tool returned when that llm step called
+  it, parsed, one entry per call. A later step gets reference data exactly as the server sent
+  it, without a model copying it.
+- **Conditions** (`when`): `{ref, eq | ne | lt | le | gt | ge | in: value}` or `all` / `any`.
+  A false condition skips the step and its output is null; a condition on a null value is
+  false (only `eq: null` holds), so steps conditioned on a skipped step are skipped too.
+- **The verdict** maps references to `applicable`, `passed` and `reasoning`. A null or false
+  `applicable` makes the result not applicable; `reasoning` may list references, and the first
+  non-null one is used.
+
+## How the runner runs one
+
+1. **Loading.** `load_content` reads `eval.yml` and inlines every file it names (prompts,
+   decision files, function sources, output schemas) into `EvalDefinition.dag`, after checking
+   the step graph: known needs, no cycles, references to ancestors only, tool results from an
+   llm step allowed to call that tool. The eval's `content_hash` is its folder's git tree hash,
+   so every file is pinned.
+2. **Submission.** A named eval that can't run here rejects the run, and a run of all evals
+   leaves it out: a tool server not bound in `JUDGE_TOOL_SERVERS`, a decision step without
+   `FASTINO_API_KEY`, a python step while `DAG_PYTHON_STEPS_ENABLED` is off, or llm steps that
+   run on the judge slots' models while a judge isn't Anthropic.
+3. **Each pair.** `judge_config` still defines the judge slots, one result row each. Steps
+   that don't depend on a slot's model (an llm step with a pinned `model`, and decision and
+   python steps that only depend on such steps) run once and are shared by every slot; an llm
+   step without `model` runs on each slot's model, and so does everything after it. Within a
+   slot, steps whose needs are done run concurrently.
+4. **Recording.** Each row stores its verdict, `details.steps` (every step's type, status,
+   model, output, error and token usage), its tool calls tagged with their step, and the token
+   totals. The first failed step stops the slot and makes its row an error that names the
+   step.
+
+These evals always run synchronously, also inside a batch run: their steps can't be batched.
+
+## Python steps are trusted code
+
+Python steps run in the runner's process, with its environment. Anyone who can merge to the
+content repo can run code here, so review them like code. `DAG_PYTHON_STEPS_ENABLED=0` turns
+them off for a deployment that runs content it doesn't control; such evals are then rejected
+with the reason. `DAG_PYTHON_TIMEOUT_S` bounds a step's run, and its row becomes an error,
+but the function's thread can't be stopped, so keep functions pure and fast. The content
+repo's CI runs each function's golden cases.
+
+## Authoring
+
+`manage.py run_eval_dag <slug> --transcript <uuid> [--until <step>] [--model <vendor/model>]`
+runs an eval on one stored conversation and prints every step's output, tool calls and
+tokens, then the verdict. It writes nothing. Load the content after each change, then run it
+on a few conversations.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `DECISION_MODEL` | `fastino/glide` | Model of decision steps that don't name one |
+| `FASTINO_API_KEY` | (empty) | Required for decision steps |
+| `FASTINO_BASE_URL` | `https://api.fastino.ai` | |
+| `DECISION_TIMEOUT_S` | `60` | Per decision request |
+| `DAG_PYTHON_STEPS_ENABLED` | `1` | `0` rejects evals with a python step |
+| `DAG_PYTHON_TIMEOUT_S` | `30` | Per python step |
+| `DAG_MAX_STEPS` | `20` | Most steps an `eval.yml` may declare |
