@@ -1,4 +1,4 @@
-"""The eval result panel: one conversation × eval's verdict, the judge's working and its tool calls."""
+"""The eval result panel: one conversation × eval's verdict per judge; the layout of a step's output."""
 from __future__ import annotations
 
 import uuid
@@ -40,11 +40,11 @@ DETAILS = {
 
 
 class DetailFieldsTests(SimpleTestCase):
-    def test_fields_follow_the_schemas_required_order_and_skip_the_verdict(self) -> None:
+    def test_fields_follow_the_schemas_required_order(self) -> None:
         # jsonb drops object key order, so properties above are shuffled on purpose.
         fields = detail_fields(DETAILS, SCHEMA)
-        self.assertEqual([f.name for f in fields], ["user_codes", "items", "supported_share", "extra"])
-        codes, items, share, extra = fields
+        self.assertEqual([f.name for f in fields], ["user_codes", "items", "supported_share", "applicable", "passed", "reasoning", "extra"])
+        codes, items, share, *_verdict, extra = fields
         self.assertEqual((codes.hint, codes.value), ("Step 1: the user's codes.", "OC-23"))
         self.assertEqual(items.columns, ["stated", "code", "status"])
         self.assertEqual(items.rows, [["Office coordinator", "5600", "pass"], ["Billing", "—", "na"]])
@@ -61,13 +61,12 @@ class EvalResultViewTests(TestCase):
         job = SyntheticJob.objects.create(name="j", target=target, status=JobStatus.COMPLETED)
         self.tx = Transcript.objects.create(parent_job=job, persona=Persona.objects.create(user_persona="p", slug="p"), status=TranscriptStatus.COMPLETED)
         self.eval = EvalDefinition.objects.create(content_id=uuid.uuid4(), slug="grounded", name="Grounded", content_hash="h",
-                                                  judge_body="J {{transcript}}", output_schema=SCHEMA)
+                                                  judge_body="J {{transcript}}")
         self.run = EvalRun.objects.create(name="r", synthetic_job=job)
         EvalResult.objects.create(
             eval_run=self.run, transcript=self.tx, eval_definition=self.eval, eval_tree="h", status=EvalResultStatus.COMPLETED,
-            judge_provider="anthropic", judge_model="claude-opus-4-6", passed=True, reasoning="2 of 3", details=DETAILS,
+            judge_provider="anthropic", judge_model="claude-opus-4-6", passed=True, reasoning="2 of 3",
             applicability_reasoning="No applicability gate; always applies.",
-            tool_calls=[{"server": "occupation_reference", "tool": "find_occupation", "input": {"query": "receptionist"}, "result": "OC-17", "is_error": False}],
         )
         self.client = Client()
         self.client.force_login(User.objects.create_user(email="staff@example.com", password="pw", is_staff=True))
@@ -75,9 +74,9 @@ class EvalResultViewTests(TestCase):
     def url(self, transcript_uuid=None) -> str:
         return reverse("explorer:eval_result", args=[self.run.uuid, transcript_uuid or self.tx.uuid, self.eval.content_id])
 
-    def test_the_panel_shows_the_verdict_the_working_and_the_calls(self) -> None:
+    def test_the_panel_shows_each_judges_verdict(self) -> None:
         body = self.client.get(self.url()).content.decode()
-        for expected in ("PASS", "anthropic/claude-opus-4-6", "2 of 3", "user_codes", "Office coordinator", "1 tool call", "find_occupation", "&quot;query&quot;: &quot;receptionist&quot;"):
+        for expected in ("PASS", "anthropic/claude-opus-4-6", "2 of 3"):
             self.assertIn(expected, body)
         self.assertNotIn("No applicability gate", body)  # the stock line for an eval without a gate
 

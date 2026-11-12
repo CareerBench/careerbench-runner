@@ -128,20 +128,10 @@ class EvalDefinition(UUIDModel, TimestampedModel):
             "frontmatter. Null: the run's applicability model."
         ),
     )
-    judge_tools = models.JSONField(
+    dag = models.JSONField(
         null=True,
         blank=True,
-        help_text="MCP tools the judge may call, from judge.md frontmatter: [{server, allow}]. Null: none.",
-    )
-    applicability_tools = models.JSONField(
-        null=True,
-        blank=True,
-        help_text="MCP tools the applicability gate may call, from applicability.md frontmatter. Null: none.",
-    )
-    output_schema = models.JSONField(
-        null=True,
-        blank=True,
-        help_text="output.schema.json next to judge.md: the shape the judge returns, verdict and working. Null: {passed, reasoning}.",
+        help_text="An eval declared as steps (eval.yml): the steps with every file they name inlined, and the verdict. Null for a judge.md eval.",
     )
     content_hash = models.CharField(max_length=64)
     source_commit = models.CharField(max_length=64, blank=True, default="")

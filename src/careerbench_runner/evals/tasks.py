@@ -109,26 +109,22 @@ def run_eval_pair(self, result_uuid: str) -> None:
 
 @shared_task(bind=True, name="evals.run_judge_row", acks_late=True, reject_on_worker_lost=True)
 def run_judge_row(self, result_uuid: str) -> None:
-    """One judge call for one already-materialised row of a batch-mode run: a provider without a
-    batch API, or an eval whose judge calls tools or has an output.schema.json (the Batch API
-    can't run a tool loop, and its requests use the fixed verdict schema)."""
+    """One judge call for one already-materialised row: a batch-mode run's provider without a batch API."""
     from asgiref.sync import async_to_sync
 
     from careerbench_runner.evals.executor import row_effort, run_judge
-    from careerbench_runner.evals.transcript import format_transcript
+    from careerbench_runner.evals.transcript import format_transcript, inject_transcript
 
     result = EvalResult.objects.select_related("transcript", "eval_definition", "eval_run").get(uuid=result_uuid)
     EvalResult.objects.filter(pk=result.pk).update(celery_task_id=self.request.id)
-    eval_definition = result.eval_definition
     try:
+        prompt_transcript = format_transcript(result.transcript)
         outcome = async_to_sync(run_judge)(
-            eval_definition.judge_body,
-            format_transcript(result.transcript),
+            result.eval_definition.judge_body,
+            prompt_transcript,
             result.judge_provider,
             result.judge_model,
             row_effort(result),
-            eval_definition.judge_tools,
-            eval_definition.output_schema,
         )
     except Exception as exc:  # noqa: BLE001 - recorded on the row
         outcome = exc

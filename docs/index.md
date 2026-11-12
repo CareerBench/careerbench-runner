@@ -33,7 +33,7 @@ Two things make it more than a script:
 | Bench content | Personas, goals and evals, loaded from the content repository. Read-only at runtime; the fixed instrument. | `careerbench_runner/content/` |
 | Targets | The interface registry and hooks, the session contract, `Target` rows; the reference `echo` interface | `careerbench_runner/targets/` |
 | Conversations | The persona loop, persistence of messages and tool events | `careerbench_runner/conversation/`, `careerbench_runner/jobs/` |
-| Evaluation | Judge panel, applicability checks, eval runs and results, synchronous or through the providers' Batch API; evals whose prompts call MCP tools, and judges that return their working as structured output | `careerbench_runner/evals/` |
+| Evaluation | Judge panel, applicability checks, eval runs and results, synchronous or through the providers' Batch API; evals declared as steps (llm steps that may call MCP tools, decision and python steps) | `careerbench_runner/evals/` |
 | Compare | Two eval runs side by side, per eval, with applicability drift flagged | `careerbench_runner/compare/` |
 | Surfaces | REST API, the Eval Explorer UI, these docs | `careerbench_runner/api.py`, `careerbench_runner/explorer/`, `careerbench_runner/docs/` |
 | Platform | Users, health, metrics, auth, shared model mixins | `careerbench_runner/core/`; settings and configuration in `careerbench_runner/settings/`, `conf.py` |

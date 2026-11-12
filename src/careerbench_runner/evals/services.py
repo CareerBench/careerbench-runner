@@ -24,11 +24,9 @@ from careerbench_runner.evals.executor import (
 )
 from careerbench_runner.content.models import ContentStatus, EvalDefinition
 from careerbench_runner.evals import tool_servers
-from careerbench_runner.evals.output_schema import StructuredVerdict
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
-    eval_gate_slots,
     eval_judge_slots,
     gate_slot,
     resolve_eval_gates,
@@ -187,7 +185,7 @@ class EvalRunSubmissionService:
             .strip()
             .lower()
         )
-        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges, gate_slot(app_provider, app_model))
+        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges)
         eval_judges = resolve_eval_judges(evals, judge_source)
         eval_gates = resolve_eval_gates(evals, judge_source)
 
@@ -254,9 +252,9 @@ class EvalRunSubmissionService:
 
     @staticmethod
     def _runnable_evals(
-        evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]], default_gate: dict[str, Any]
+        evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]]
     ) -> list[EvalDefinition]:
-        """Evals that call tools need their servers bound and Anthropic judges.
+        """Evals declared as steps need what their steps use: tool servers bound, Anthropic judges, keys.
 
         A named eval that can't run here rejects the run. When every published eval was
         asked for, the ones that can't run here are left out, so an unbound tool server
@@ -265,8 +263,7 @@ class EvalRunSubmissionService:
         problems = {}
         for eval_definition in evals:
             slots = eval_judge_slots(eval_definition, judge_source, judges)
-            gates = eval_gate_slots(eval_definition, judge_source, default_gate)
-            problem = tool_servers.run_problem(eval_definition, slots, gates)
+            problem = tool_servers.run_problem(eval_definition, slots)
             if problem:
                 problems[eval_definition.pk] = problem
         if not problems:
@@ -340,7 +337,6 @@ def materialize_judge_rows(
     """Turn a gated-in stub into one in-progress row per judge slot (the stub is the first).
 
     ``judges`` are slots from ``evals.judges.slots_for``: repeated votes by one model differ by ``vote_index``.
-    Every row carries the gate's reasoning and tool calls, as recorded on the stub.
     """
     first = judges[0]
     EvalResult.objects.filter(pk=stub.pk).update(
@@ -370,7 +366,6 @@ def materialize_judge_rows(
                 "effort": judge.get("effort") or "",
                 "applicable": True,
                 "applicability_reasoning": app_reasoning,
-                "applicability_tool_calls": stub.applicability_tool_calls,
                 "status": EvalResultStatus.IN_PROGRESS,
             },
         )
@@ -398,31 +393,35 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             tool_calls=getattr(outcome, "tool_calls", []),
             completed_at=now,
         )
-    elif isinstance(outcome, StructuredVerdict):
-        # A judge with an output.schema.json may rule the eval not applicable, and returns its working.
-        EvalResult.objects.filter(pk=result.pk).update(
-            status=EvalResultStatus.COMPLETED,
-            applicable=outcome.applicable,
-            passed=outcome.passed,
-            error=False,
-            reasoning=outcome.reasoning,
-            details=outcome.details,
-            tool_calls=outcome.tool_calls,
-            completed_at=now,
-        )
     else:
         EvalResult.objects.filter(pk=result.pk).update(
             status=EvalResultStatus.COMPLETED,
             passed=outcome.passed,
             error=False,
             reasoning=outcome.reasoning.strip(),
-            tool_calls=outcome.tool_calls,
             completed_at=now,
         )
 
 
+def write_dag_outcome(result: EvalResult, outcome: Any) -> None:
+    """Record one judge slot's run of a DAG eval: its verdict or error, every step, every tool call."""
+    usage = outcome.usage()
+    EvalResult.objects.filter(pk=result.pk).update(
+        status=EvalResultStatus.COMPLETED,
+        applicable=outcome.applicable,
+        passed=outcome.passed if outcome.applicable else None,
+        error=bool(outcome.error),
+        reasoning=(f"DAG step failed: {outcome.error}" if outcome.error else outcome.reasoning),
+        details=outcome.details(),
+        tool_calls=outcome.tool_calls(),
+        prompt_tokens=usage["input_tokens"],
+        completion_tokens=usage["output_tokens"],
+        completed_at=timezone.now(),
+    )
+
+
 class EvalPairExecutor:
-    """Applicability then parallel panel judges for one transcript×eval stub."""
+    """Applicability then parallel panel judges for one transcript×eval stub (or an eval's steps)."""
 
     def execute(self, stub: EvalResult) -> EvalResult:
         run = stub.eval_run
@@ -437,12 +436,13 @@ class EvalPairExecutor:
         stub.refresh_from_db()
 
         transcript_text = format_transcript(stub.transcript)
+        if stub.eval_definition.dag:
+            return self._execute_dag(stub, judges, transcript_text)
         try:
             app = async_to_sync(run_gate)(
                 stub.eval_definition.applicability_body,
                 transcript_text,
                 gates,
-                stub.eval_definition.applicability_tools,
             )
         except Exception as exc:
             logger.exception(
@@ -453,7 +453,6 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=True,
                 applicability_reasoning=f"Applicability error: {exc}",
-                applicability_tool_calls=getattr(exc, "tool_calls", []),
                 judge_provider=judges[0]["provider"],
                 judge_model=judges[0]["model_identifier"],
                 status=EvalResultStatus.COMPLETED,
@@ -469,7 +468,6 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
                 applicability_reasoning=app.reasoning.strip(),
-                applicability_tool_calls=app.tool_calls,
                 judge_provider="",
                 judge_model="",
                 status=EvalResultStatus.COMPLETED,
@@ -481,9 +479,30 @@ class EvalPairExecutor:
             return stub
 
         app_reasoning = app.reasoning.strip()
-        EvalResult.objects.filter(pk=stub.pk).update(applicability_tool_calls=app.tool_calls)
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
+        stub.refresh_from_db()
+        return stub
+
+    @staticmethod
+    def _execute_dag(stub: EvalResult, judges: list[dict[str, Any]], transcript_text: str) -> EvalResult:
+        """An eval declared as steps: one row per judge slot, the shared steps run once."""
+        from careerbench_runner.evals.dag.executor import run_pair
+        from careerbench_runner.evals.dag.spec import parse_spec
+        from careerbench_runner.evals.dag.steps import Slot
+
+        rows = materialize_judge_rows(stub, judges, "Decided by the eval's steps.")
+        slots = [Slot(provider=row.judge_provider, model=row.judge_model, effort=row_effort(row)) for row in rows]
+        try:
+            spec = parse_spec(stub.eval_definition.dag)
+            outcomes = async_to_sync(run_pair)(spec, transcript_text, slots, stub.eval_tree)
+        except Exception as exc:  # noqa: BLE001 - recorded on the rows
+            logger.exception("DAG eval failed transcript=%s eval=%s", stub.transcript.uuid, stub.eval_definition.slug)
+            for row in rows:
+                write_judge_outcome(row, exc)
+        else:
+            for row, outcome in zip(rows, outcomes, strict=True):
+                write_dag_outcome(row, outcome)
         stub.refresh_from_db()
         return stub
 
@@ -492,19 +511,17 @@ class EvalPairExecutor:
         results: list[EvalResult],
         transcript_text: str,
     ) -> None:
-        eval_definition = results[0].eval_definition
+        judge_body = results[0].eval_definition.judge_body
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
                 *[
                     run_judge(
-                        eval_definition.judge_body,
+                        judge_body,
                         transcript_text,
                         r.judge_provider,
                         r.judge_model,
                         row_effort(r),
-                        eval_definition.judge_tools,
-                        eval_definition.output_schema,
                     )
                     for r in results
                 ],
@@ -728,7 +745,6 @@ class EvalRunRetrievalService:
             passed=result.passed,
             error=result.error,
             reasoning=result.reasoning or None,
-            applicability_tool_calls=result.applicability_tool_calls,
             tool_calls=result.tool_calls,
             details=result.details,
             prompt_tokens=result.prompt_tokens,

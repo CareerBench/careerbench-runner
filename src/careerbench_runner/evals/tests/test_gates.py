@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from asgiref.sync import async_to_sync
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import SimpleTestCase, TestCase
 
 from careerbench_runner.content.loader import read_applicability
 from careerbench_runner.content.models import EvalDefinition, Persona
@@ -18,7 +18,6 @@ from careerbench_runner.evals.schemas import ApplicabilityVerdict, EvalRunSubmis
 from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder, EvalRunSubmissionService
 from careerbench_runner.evals.tasks import start_eval_run
 from careerbench_runner.evals.tests.test_batch_judging import FakeBatchClient
-from careerbench_runner.evals.tests.test_tool_grounded import BOUND, TOOLS
 from careerbench_runner.explorer.cost_estimate import call_cost, estimate_eval_run
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Transcript
@@ -49,11 +48,11 @@ class ReadApplicabilityTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "applicability.md"
             path.write_text("---\njudge_config:\n  type: single\n  model: anthropic/claude-opus-5-5\n---\nApplies? {{transcript}}\n")
-            body, tools, config = read_applicability(path)
-        self.assertEqual((body, tools, config), ("Applies? {{transcript}}", None, {"type": "single", "model": "anthropic/claude-opus-5-5"}))
+            body, meta = read_applicability(path)
+        self.assertEqual((body, meta["judge_config"]), ("Applies? {{transcript}}", {"type": "single", "model": "anthropic/claude-opus-5-5"}))
 
     def test_no_file_is_no_gate(self) -> None:
-        self.assertEqual(read_applicability(Path("/nonexistent/applicability.md")), ("", None, None))
+        self.assertEqual(read_applicability(Path("/nonexistent/applicability.md")), ("", {}))
 
 
 class ResolveEvalGatesTests(SimpleTestCase):
@@ -86,12 +85,10 @@ class DecideGateTests(SimpleTestCase):
         self.assertTrue(verdict.applicable)
         self.assertIn("gpt-6.1-sol: failed: HTTP 500", verdict.reasoning)
 
-    def test_no_majority_left_is_an_error_that_keeps_the_tool_calls(self) -> None:
-        voted = says(True)
-        voted._tool_calls = [{"tool": "t"}]
+    def test_no_majority_left_is_an_error(self) -> None:
         with self.assertRaises(GateUndecided) as ctx:
-            decide_gate(SLOTS, [voted, RuntimeError("HTTP 500"), says(False)])
-        self.assertEqual(ctx.exception.tool_calls, [{"tool": "t"}])
+            decide_gate(SLOTS, [says(True), RuntimeError("HTTP 500"), says(False)])
+        self.assertIn("no majority", str(ctx.exception))
 
     def test_votes_of_one_model_are_numbered(self) -> None:
         votes = [{"provider": "anthropic", "model_identifier": "claude-opus-5-5", "vote_index": i} for i in range(3)]
@@ -103,7 +100,7 @@ class RunGateTests(SimpleTestCase):
     def test_every_member_is_called_with_its_own_model_and_effort(self) -> None:
         with patch("careerbench_runner.evals.executor.run_applicability", AsyncMock(return_value=says(True))) as call:
             async_to_sync(run_gate)("Applies? {{transcript}}", "chat", SLOTS)
-        made = sorted((c.args[2], c.args[3], c.args[5]) for c in call.await_args_list)
+        made = sorted((c.args[2], c.args[3], c.args[4]) for c in call.await_args_list)
         self.assertEqual(made, [("anthropic", "claude-opus-5-5", "high"), ("openai", "gpt-6-astra", "medium"), ("openai", "gpt-6.1-sol", "medium")])
 
     def test_a_single_gate_is_one_call_and_its_verdict(self) -> None:
@@ -147,14 +144,6 @@ class SubmissionTests(GateRunFixture, TestCase):
         run = self.submit(self.panel_eval, judges=[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}])
         self.assertEqual(run.eval_gates, {})
 
-    @override_settings(JUDGE_TOOL_SERVERS=BOUND)
-    def test_a_gate_that_calls_tools_cant_have_openai_members(self) -> None:
-        EvalDefinition.objects.filter(pk=self.panel_eval.pk).update(applicability_tools=TOOLS)
-        self.panel_eval.refresh_from_db()
-        with self.assertRaises(ValueError) as ctx:
-            self.submit(self.panel_eval)
-        self.assertIn("every gate judge must be anthropic", str(ctx.exception))
-
 
 class PairTests(GateRunFixture, TestCase):
     def test_the_panel_gates_the_pair_by_majority(self) -> None:
@@ -164,7 +153,7 @@ class PairTests(GateRunFixture, TestCase):
         by_model = {"claude-opus-5-5": says(False), "gpt-6.1-sol": says(False), "gpt-6-astra": says(True)}
         with patch(
             "careerbench_runner.evals.executor.run_applicability",
-            AsyncMock(side_effect=lambda body, text, provider, model, tools, effort: by_model[model]),
+            AsyncMock(side_effect=lambda body, text, provider, model, effort: by_model[model]),
         ), patch("careerbench_runner.evals.services.run_judge", AsyncMock(return_value=JudgeVerdict(passed=True, reasoning="ok"))) as judge:
             EvalPairExecutor().execute(stub)
         row = EvalResult.objects.get(eval_run=run)

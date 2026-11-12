@@ -36,6 +36,12 @@ def bench_evals(request: HttpRequest) -> HttpResponse:
 
 @staff_member_required
 @require_GET
+def bench_dynamic_evals(request: HttpRequest) -> HttpResponse:
+    return render_browse(request, bench_queries.KIND_DYNAMIC_EVALS)
+
+
+@staff_member_required
+@require_GET
 def bench_personas(request: HttpRequest) -> HttpResponse:
     return render_browse(request, bench_queries.KIND_PERSONAS)
 
@@ -50,7 +56,9 @@ def bench_goals(request: HttpRequest) -> HttpResponse:
 @require_GET
 def bench_eval(request: HttpRequest, slug: str) -> HttpResponse:
     page = bench_queries.eval_page(slug)
-    return render(request, "explorer/bench_eval.html", {"page": page})
+    # One page for both kinds of eval; the sidebar marks the catalogue it is listed in.
+    nav_section = "dynamic_evals" if page.eval_definition.dag else "evals"
+    return render(request, "explorer/bench_eval.html", {"page": page, "nav_section": nav_section})
 
 
 @staff_member_required

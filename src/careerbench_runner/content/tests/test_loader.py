@@ -204,7 +204,9 @@ Does the user have a job the reference data covers?
 """
 
 
-class EvalToolsLoaderTests(TestCase):
+class SinglePromptEvalLoaderTests(TestCase):
+    """A judge.md eval returns {passed, reasoning}; calling tools or an output schema needs eval.yml."""
+
     def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -212,7 +214,6 @@ class EvalToolsLoaderTests(TestCase):
         grounded = self.root / "evals" / "grounded"
         grounded.mkdir(parents=True)
         (grounded / "judge.md").write_text(TOOL_JUDGE.format(content_id=self.grounded_id))
-        (grounded / "applicability.md").write_text(TOOL_GATE)
         plain = self.root / "evals" / "plain"
         plain.mkdir(parents=True)
         (plain / "judge.md").write_text(EVAL_JUDGE.format(content_id=self.plain_id, name="plain", status="published"))
@@ -224,37 +225,92 @@ class EvalToolsLoaderTests(TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
+    def test_a_judge_with_tools_is_an_error_and_the_rest_load(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(len(result.evals.errors), 1)
+        self.assertIn("evals/grounded", result.evals.errors[0])
+        self.assertIn("eval.yml", result.evals.errors[0])
+        self.assertFalse(EvalDefinition.objects.filter(content_id=self.grounded_id).exists())
+        self.assertEqual(EvalDefinition.objects.get(content_id=self.plain_id).applicability_body, "Is it about a resume?")
+
+    def test_a_gate_with_tools_is_an_error(self) -> None:
+        (self.root / "evals" / "plain" / "applicability.md").write_text(TOOL_GATE)
+        _git(self.root, "commit", "-qam", "gate tools")
+        errors = ContentLoader(self.root).load().evals.errors
+        self.assertTrue(any("evals/plain" in error and "tools" in error for error in errors))
+
+    def test_an_output_schema_is_an_error(self) -> None:
+        (self.root / "evals" / "plain" / "output.schema.json").write_text('{"type": "object"}')
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "schema")
+        errors = ContentLoader(self.root).load().evals.errors
+        self.assertTrue(any("evals/plain" in error and "output schema" in error for error in errors))
+
+
+DAG_EVAL_YML = """id: {content_id}
+name: Stepped
+description: An eval declared as steps.
+status: published
+judge_config: {{type: single, model: anthropic/claude-opus-4-6, effort: medium}}
+steps:
+  extract:
+    type: llm
+    prompt: prompts/extract.md
+    tools:
+      - server: occupation_reference
+        allow: [find_occupation]
+    output: output_schemas/extract.json
+  score:
+    type: python
+    needs: [extract]
+    input: {{items: steps.extract.output.items}}
+    function: functions/score.py:score
+    output: output_schemas/score.json
+verdict:
+  passed: steps.score.output.passed
+  reasoning: steps.score.output.rule
+"""
+
+
+class DagEvalLoaderTests(TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.content_id = uuid.uuid4()
+        folder = self.root / "evals" / "stepped"
+        for sub in ("prompts", "functions", "output_schemas"):
+            (folder / sub).mkdir(parents=True)
+        (folder / "eval.yml").write_text(DAG_EVAL_YML.format(content_id=self.content_id))
+        (folder / "prompts" / "extract.md").write_text("List the items.\n\n{{transcript}}\n")
+        (folder / "functions" / "score.py").write_text("def score(input):\n    return {'passed': True, 'rule': 'ok'}\n")
+        (folder / "output_schemas" / "extract.json").write_text('{"type": "object"}')
+        (folder / "output_schemas" / "score.json").write_text('{"type": "object"}')
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
     @override_settings(JUDGE_TOOL_SERVERS={"occupation_reference": {"url": "https://mcp.example.org/"}})
-    def test_each_prompts_tools_are_stored_and_the_gate_body_stays_prompt_only(self) -> None:
+    def test_an_eval_yml_is_stored_with_its_files_inlined(self) -> None:
         result = ContentLoader(self.root).load()
         self.assertEqual((result.evals.errors, result.evals.warnings), ([], []))
-        grounded = EvalDefinition.objects.get(content_id=self.grounded_id)
-        self.assertEqual(grounded.judge_tools, [{"server": "occupation_reference", "allow": ["find_occupation", "related_occupations"]}])
-        self.assertEqual(grounded.applicability_tools, [{"server": "occupation_reference", "allow": ["find_occupation"]}])
-        self.assertEqual(grounded.applicability_body, "Does the user have a job the reference data covers?")
-        plain = EvalDefinition.objects.get(content_id=self.plain_id)
-        self.assertEqual((plain.judge_tools, plain.applicability_tools), (None, None))
-        self.assertEqual(plain.applicability_body, "Is it about a resume?")
-
-    def test_an_output_schema_is_stored(self) -> None:
-        scored = self.root / "evals" / "scored"
-        scored.mkdir()
-        scored_id = uuid.uuid4()
-        (scored / "judge.md").write_text(
-            f"---\nid: {scored_id}\nname: Scored\nstatus: proposed\n---\nJudge and show your working.\n"
-        )
-        (scored / "output.schema.json").write_text('{"type": "object", "required": ["passed", "reasoning"]}')
-        _git(self.root, "add", ".")
-        _git(self.root, "commit", "-q", "-m", "scored")
-        ContentLoader(self.root).load()
-        row = EvalDefinition.objects.get(content_id=scored_id)
-        self.assertEqual(row.output_schema, {"type": "object", "required": ["passed", "reasoning"]})
-        self.assertIsNone(EvalDefinition.objects.get(content_id=self.plain_id).output_schema)
+        stepped = EvalDefinition.objects.get(content_id=self.content_id)
+        self.assertEqual((stepped.name, stepped.status, stepped.judge_body), ("Stepped", ContentStatus.PUBLISHED, ""))
+        self.assertEqual(stepped.judge_config["model"], "anthropic/claude-opus-4-6")
+        self.assertEqual(stepped.dag["steps"]["extract"]["prompt"], "List the items.\n\n{{transcript}}\n")
+        self.assertEqual(stepped.dag["steps"]["score"]["function"]["name"], "score")
+        self.assertEqual(stepped.dag["verdict"]["passed"], "steps.score.output.passed")
 
     @override_settings(JUDGE_TOOL_SERVERS={})
-    def test_an_eval_whose_server_is_unbound_loads_with_a_warning(self) -> None:
+    def test_an_unbound_server_in_a_step_is_a_warning(self) -> None:
         result = ContentLoader(self.root).load()
-        self.assertEqual(result.evals.errors, [])
-        self.assertEqual(len(result.evals.warnings), 1)
-        self.assertIn("evals/grounded", result.evals.warnings[0])
         self.assertIn("occupation_reference", result.evals.warnings[0])
+
+    def test_a_broken_eval_yml_is_an_error_not_a_crash(self) -> None:
+        (self.root / "evals" / "stepped" / "eval.yml").write_text(
+            DAG_EVAL_YML.format(content_id=self.content_id).replace("needs: [extract]", "needs: [missing]"))
+        _git(self.root, "commit", "-qam", "break")
+        result = ContentLoader(self.root).load()
+        self.assertIn("missing", result.evals.errors[0])

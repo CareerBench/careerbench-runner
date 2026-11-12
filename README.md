@@ -97,8 +97,8 @@ change the ports in `.env` (`CAREERBENCH_PORT` and friends), because both use po
 
 [`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) is a small
 stand-in for the bench content: two personas and three goals, enough to try a job, and one eval: a
-dynamic eval whose judge calls an MCP tool server and returns its working as structured output, so it
-runs only where `JUDGE_TOOL_SERVERS` binds that server ([Dynamic evals](./docs/dynamic-evals/overview.md)).
+dynamic eval declared as steps, whose llm step calls an MCP tool server and whose decision step needs
+`FASTINO_API_KEY`, so it runs only where both are set ([Dynamic evals](./docs/dynamic-evals/overview.md)).
 Any repository in the bench content layout (published `personas/`, `goals/` and `evals/`, see
 [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in for the bench
 content.
@@ -115,7 +115,7 @@ over `.env`.
 | `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
 | `OPENAI_API_KEY` | Evals whose judges include OpenAI models. Each eval's page in the Explorer lists its judges under **Judged by**. Without the key, those evals' judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
-| `JUDGE_TOOL_SERVERS` | Evals that call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. Without a binding those evals are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
+| `JUDGE_TOOL_SERVERS` | Evals whose steps call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. Without a binding those evals are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
 
 **Judges from other vendors.** An eval's judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes

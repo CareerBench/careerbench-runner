@@ -325,8 +325,20 @@ class JudgeConfig(Section):
     panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one", parse=judge_panel)
     mode: str = setting("JUDGE_MODE", "sync", "Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat)")
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
-    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Judges reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
-    tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests a tool-calling judge may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
+    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
+    tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
+
+
+@dataclass(frozen=True)
+class DagConfig(Section):
+    title = "Eval DAG steps"
+    decision_model: str = setting("DECISION_MODEL", "fastino/glide", "Decision model for an eval's decision steps that don't name one (vendor/model)")
+    fastino_api_key: str = setting("FASTINO_API_KEY", "", "Fastino API key: decision steps on fastino/* models need it")
+    fastino_base_url: str = setting("FASTINO_BASE_URL", "https://api.fastino.ai", "Fastino API base URL")
+    decision_timeout_s: float = setting("DECISION_TIMEOUT_S", 60.0, "Seconds a decision-model request may take")
+    python_steps_enabled: bool = setting("DAG_PYTHON_STEPS_ENABLED", True, "1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one")
+    python_timeout_s: float = setting("DAG_PYTHON_TIMEOUT_S", 30.0, "Seconds a python step may run before its row is an error")
+    max_steps: int = setting("DAG_MAX_STEPS", 20, "Most steps an eval.yml may declare")
 
 
 @dataclass(frozen=True)
@@ -347,6 +359,7 @@ class Config:
     persona: PersonaConfig
     content: BenchContentConfig
     judge: JudgeConfig
+    dag: DagConfig
     docs: DocsConfig
 
     @classmethod
@@ -363,6 +376,7 @@ class Config:
             persona=PersonaConfig.from_env(env),
             content=BenchContentConfig.from_env(env),
             judge=JudgeConfig.from_env(env),
+            dag=DagConfig.from_env(env),
             docs=DocsConfig.from_env(env),
         )
 
@@ -370,7 +384,7 @@ class Config:
         """Every section, nested ones included, in documentation order."""
         return [
             self.django, self.database, self.celery, self.admission, self.compare,
-            self.metrics, self.providers, self.persona, self.content, self.judge, self.docs,
+            self.metrics, self.providers, self.persona, self.content, self.judge, self.dag, self.docs,
         ]
 
 

@@ -1,0 +1,94 @@
+{% extends "explorer/base.html" %}
+{% comment %}
+An eval declared as steps, across one run: the step graph, then one row per conversation and
+judge slot with one square per step (as Airflow's grid view does for task instances), and the
+verdict. A square opens that conversation's result at that step.
+{% endcomment %}
+{% block title %}{{ grid.name }} &middot; steps &middot; {{ summary.name }}{% endblock %}
+
+{% block body %}
+<div class="flex h-screen flex-col">
+  {% include "explorer/_run_header.html" with summary=summary active_view="evals" %}
+  <div class="min-h-0 flex-1 overflow-auto">
+    <div class="mx-auto max-w-[1360px] px-10 pb-20 pt-6">
+      <a href="{% url 'explorer:evals' run.uuid %}" class="cb-link text-[14px]">&larr; All evals in this run</a>
+      <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-accent">Step grid</div>
+          <h1 class="mt-1 text-[26px] font-bold text-ink">{{ grid.name }}</h1>
+          <div class="mt-0.5 font-mono text-[12px] text-subtle">{{ grid.slug }} &middot; {{ grid.rows|length }} result{{ grid.rows|length|pluralize }}</div>
+        </div>
+        <div class="flex items-center gap-3">
+          <button type="button" class="cb-btn-secondary cb-btn-sm"
+                  hx-get="{% url 'explorer:eval_definition' run.uuid grid.content_id %}" hx-target="#modal-root" hx-swap="innerHTML">Eval definition</button>
+          <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:bench_eval' grid.slug %}">Eval page</a>
+        </div>
+      </div>
+
+      <section class="cb-card mt-5 px-6 py-5">
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-subtle">Steps</div>
+        <div class="mt-2">{% include "explorer/_dag_graph.html" with graph=grid.graph legend=True %}</div>
+      </section>
+
+      <section class="cb-card mt-5 overflow-hidden">
+        {% if grid.rows %}
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-left text-[13px]">
+            <thead class="bg-tint">
+              <tr>
+                <th class="sticky left-0 z-10 min-w-[280px] border-b border-line bg-tint px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Conversation &middot; judge</th>
+                {% for col in grid.columns %}
+                <th class="cb-step-{{ col.type }} border-b border-line px-2 py-3 text-center align-bottom">
+                  <div class="flex flex-col items-center gap-1">
+                    <span class="font-mono text-[12px] font-semibold text-ink">{{ col.id }}</span>
+                    <span class="cb-step-badge">{{ col.type_label }}</span>
+                  </div>
+                </th>
+                {% endfor %}
+                <th class="border-b border-line px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Verdict</th>
+              </tr>
+              <tr class="text-[11px] text-subtle">
+                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time</td>
+                {% for col in grid.columns %}
+                <td class="border-b border-line px-2 py-2 text-center font-mono" title="{{ col.ran }} ran, {{ col.skipped }} skipped, {{ col.errors }} failed, {{ col.not_run }} not run">
+                  <span class="text-pass-fg">{{ col.ran }}</span> &middot; {{ col.skipped }} &middot; <span class="{% if col.errors %}font-semibold text-fail-fg{% endif %}">{{ col.errors }}</span>
+                  {% if col.avg_duration %}<div>{{ col.avg_duration }}</div>{% endif %}
+                </td>
+                {% endfor %}
+                <td class="border-b border-line px-4 py-2"></td>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in grid.rows %}
+              <tr class="hover:bg-tint">
+                <td class="sticky left-0 z-10 border-b border-divider bg-white px-4 py-2.5">
+                  <a class="font-semibold text-ink hover:underline" href="{% url 'explorer:conversation' run.uuid row.transcript_uuid %}">{{ row.persona }} &times; {{ row.goal }}</a>
+                  <div class="font-mono text-[11px] text-subtle">{{ row.judge }}</div>
+                </td>
+                {% for cell in row.cells %}
+                <td class="border-b border-divider px-2 py-2.5 text-center">
+                  <button type="button" class="cb-status-sq cursor-pointer" data-status="{{ cell.status }}"
+                          title="{{ cell.step }}: {{ cell.label }}" aria-label="{{ cell.step }}: {{ cell.label }}"
+                          hx-get="{% url 'explorer:eval_result' run.uuid row.transcript_uuid grid.content_id %}?step={{ cell.step }}"
+                          hx-target="#modal-root" hx-swap="innerHTML"></button>
+                </td>
+                {% endfor %}
+                <td class="border-b border-divider px-4 py-2.5">
+                  <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+                    {% if row.verdict == 'pass' %}bg-pass-bg text-pass-fg{% elif row.verdict == 'fail' %}bg-fail-bg text-fail-fg{% elif row.verdict == 'na' %}bg-na-bg text-na-fg{% else %}bg-warn-bg text-warn-fg{% endif %}">
+                    {% if row.verdict == 'pass' %}PASS{% elif row.verdict == 'fail' %}FAIL{% elif row.verdict == 'na' %}N/A{% else %}ERR{% endif %}
+                  </span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="py-12 text-center text-sm text-subtle">No results for this eval in this run yet.</div>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

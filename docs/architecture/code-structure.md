@@ -23,8 +23,8 @@ src/careerbench_runner/
 ├── jobs/               SyntheticJob, Transcript, Message, TranscriptEvent, EvalRun, EvalResult, JudgeBatch;
 │                       dispatch, queues, admission gate, the job_terminal signal
 ├── evals/              judge panel, applicability, eval runs (sync or batch), reporting, the eval_run_terminal signal;
-│                       tool servers: bindings (tool_servers.py) and tokens (tool_auth.py); a judge's
-│                       structured output (output_schema.py)
+│                       tool servers: bindings (tool_servers.py) and tokens (tool_auth.py); evals declared
+│                       as steps (dag/: the spec, the step types, the executor)
 ├── compare/            GET /api/compare over eval runs, applicability drift
 ├── explorer/           the Eval Explorer UI (Django templates + HTMX): queries.py builds the view models,
 │                       forms.py the target, dataset and evaluate forms, which call the same services as the API,

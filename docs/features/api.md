@@ -146,22 +146,21 @@ Newest first. Each item carries `target`, `target_options`, and per-status trans
 
 `POST /api/evaluate-job` → **202** / **429** / **400`
 
-Multi-panel LLM-as-judge. See [Bench content and evals](../concepts/evals-and-content.md), and [Dynamic evals](../dynamic-evals/overview.md) for evals that call tools or return a structured output.
+Multi-panel LLM-as-judge. See [Bench content and evals](../concepts/evals-and-content.md), and [Dynamic evals](../dynamic-evals/overview.md) for evals declared as steps.
 
 | Field | Notes |
 |-------|--------|
 | `eval_run_name`, `synthetic_job_id` | Required. Only the job's completed transcripts are judged |
-| `eval_ids`, `transcript_uuids` | Subsets; omit for all published evals / all completed transcripts. An eval that can't run on this deployment (a tool server not bound in `JUDGE_TOOL_SERVERS`, an `output.schema.json` that doesn't require the verdict fields, a non-Anthropic judge for an eval that calls tools or has a schema) is **400** when named here and left out when all evals were asked for |
+| `eval_ids`, `transcript_uuids` | Subsets; omit for all published evals / all completed transcripts. An eval that can't run on this deployment (a tool server not bound in `JUDGE_TOOL_SERVERS`, a decision step without `FASTINO_API_KEY`, a python step while `DAG_PYTHON_STEPS_ENABLED` is off, a non-Anthropic judge for llm steps that run on the judges' models) is **400** when named here and left out when all evals were asked for |
 | `judges`, `applicability_model`, `applicability_provider` | The panel (one model per provider, an `anthropic` judge required, `openai` only as an optional additional judge) and the gate (`anthropic` only). Each judge may carry `effort` (`low`/`medium`/`high`, Anthropic only). Omit: the job's `eval_spec` if it stored those fields, else `JUDGE_PANEL` / `APPLICABILITY_LLM` |
-| `judge_mode` | `sync` or `batch`. Omit: the job's `eval_spec`, else `JUDGE_MODE`. `sync`: one judge call per pair as it is dispatched, verdicts in minutes at full price. `batch`: the providers' Batch API, one batch per provider and model per stage (applicability first, then the judges of every pair that passed), polled by beat every `JUDGE_BATCH_POLL_S`; up to a day, usually well under an hour, half price, separate rate limits. A provider without a batch client (OpenAI today) is served synchronously inside the same run, and so are evals that call tools or have an `output.schema.json` (a tool loop can't run in a batch, and batch requests use the fixed verdict schema). Requests the provider fails or expires are resubmitted once; invalid ones become error rows |
+| `judge_mode` | `sync` or `batch`. Omit: the job's `eval_spec`, else `JUDGE_MODE`. `sync`: one judge call per pair as it is dispatched, verdicts in minutes at full price. `batch`: the providers' Batch API, one batch per provider and model per stage (applicability first, then the judges of every pair that passed), polled by beat every `JUDGE_BATCH_POLL_S`; up to a day, usually well under an hour, half price, separate rate limits. A provider without a batch client (OpenAI today) is served synchronously inside the same run, and so are evals declared as steps (their steps can't be batched). Requests the provider fails or expires are resubmitted once; invalid ones become error rows |
 
 `GET /api/retrieve-eval-run?eval_run_id=<uuid>&page=1&page_size=50`
 
 Each result item has `passed` (bool|null), `error` (bool), `applicable`, and for batch-judged rows the
-`prompt_tokens` and `completion_tokens` the provider reported. Evals that call MCP tools add
-`applicability_tool_calls` and `tool_calls` (each `{server, tool, input, result, is_error}`, the result
-cut to 4,000 characters), and an eval with an `output.schema.json` adds `details`: everything the
-judge returned, its working as well as the verdict. The run carries `judge_mode`, `tool_servers` (the
+`prompt_tokens` and `completion_tokens` the provider reported. Evals declared as steps add `details`
+(`steps`: each step's type, status, model, output, error and usage) and `tool_calls` (each
+`{step, server, tool, input, result, is_error}`, the result cut to 4,000 characters). The run carries `judge_mode`, `tool_servers` (the
 URL of each tool server its evals called, never a token) and, for batch runs, `batches`: one entry per provider, model,
 stage and attempt with the provider's batch id, status (`open`, `ended`, `canceled`, `failed`) and
 request counts.

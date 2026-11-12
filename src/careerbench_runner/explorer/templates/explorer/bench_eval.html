@@ -1,10 +1,10 @@
 {% extends "explorer/base.html" %}
-{% block title %}{{ page.card.name }} · Evals · {{ explorer_name }}{% endblock %}
+{% block title %}{{ page.card.name }} · {{ page.catalogue_name|capfirst }} · {{ explorer_name }}{% endblock %}
 
 {% block body %}
 {% with card=page.card confidence=page.confidence judges=page.judges %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
-  <a href="{% url 'explorer:bench_evals' %}" class="cb-link self-start text-[14px]">&larr; All evals</a>
+  <a href="{{ page.catalogue_url }}" class="cb-link self-start text-[14px]">&larr; All {{ page.catalogue_name }}</a>
 
   <section class="flex max-w-[860px] flex-col gap-3.5">
     <div class="flex flex-wrap items-center gap-1.5">
@@ -57,13 +57,35 @@
         <span class="whitespace-nowrap text-[13px] text-ink-2">{{ row.effort|capfirst }} effort</span>
       </div>
       {% endfor %}
-      <p class="m-0 text-[14px] text-ink-2">{{ judges.note }}</p>
+      <p class="m-0 text-[14px] text-ink-2">{% if page.steps %}LLM steps without a model of their own run on these judges; each judge gets its own result, and steps that don't depend on a judge run once and are shared.{% else %}{{ judges.note }}{% endif %}</p>
     </div>
   </section>
 
+  {% if page.steps %}
+  <section aria-labelledby="graph-h" class="cb-card px-8 pb-7 pt-6">
+    <div class="flex flex-wrap items-baseline justify-between gap-3">
+      <div class="flex flex-col gap-1">
+        <span class="text-[14px] font-semibold text-accent">Declared as steps</span>
+        <h2 id="graph-h" class="m-0 text-[24px] font-bold">How a conversation is scored</h2>
+      </div>
+      <p class="m-0 max-w-[62ch] text-[14px] text-subtle">Each step reads the conversation or earlier steps' results and returns JSON in its own shape. Steps run left to right; a step whose condition is false is skipped. Click a step to read it.</p>
+    </div>
+    <div class="mt-4">{% include "explorer/_dag_graph.html" with graph=page.graph legend=True %}</div>
+  </section>
+  {% endif %}
+
   <div class="flex flex-wrap items-start gap-7">
     <aside aria-label="On this page" class="flex min-w-0 max-w-full flex-[1_1_240px] flex-col gap-5">
-      {% if page.prompt.sections or page.gate %}
+      {% if page.steps %}
+      <nav aria-label="Steps" class="cb-card cb-toc flex flex-col gap-0.5 px-3 py-[18px]">
+        <span class="px-2.5 pb-2 text-[15px] font-bold">Steps</span>
+        <ul>
+          {% for step in page.steps %}
+          <li><a href="#step-{{ step.id }}" class="!flex items-center gap-2"><span class="cb-step-{{ step.type }} inline-block h-2.5 w-2.5 flex-none rounded-full" style="background: var(--step-fg);"></span><span class="font-mono text-[13px]">{{ step.id }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </nav>
+      {% elif page.prompt.sections or page.gate %}
       <nav aria-label="Prompt sections" class="cb-card cb-toc flex flex-col gap-0.5 px-3 py-[18px]">
         <span class="px-2.5 pb-2 text-[15px] font-bold">On this page</span>
         <ul>
@@ -86,6 +108,21 @@
     </aside>
 
     <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-7">
+      {% if page.steps %}
+      <article aria-labelledby="steps-h" class="cb-card px-11 pb-11 pt-9">
+        <div class="flex max-w-[74ch] flex-col gap-1.5">
+          <span class="text-[14px] font-semibold text-accent">Steps</span>
+          <h2 id="steps-h" class="m-0 mb-1.5 text-[26px] font-bold">What each step reads, does and returns</h2>
+        </div>
+        <div class="mt-4 flex flex-col gap-4">
+          {% for step in page.steps %}
+          {% with anchor="step-"|add:step.id %}
+          {% include "explorer/_dag_step_definition.html" with step=step anchor=anchor anchor_prefix="step-" %}
+          {% endwith %}
+          {% endfor %}
+        </div>
+      </article>
+      {% else %}
       <article aria-labelledby="prompt-h" class="cb-card px-11 pb-11 pt-9">
         <div class="flex max-w-[74ch] flex-col gap-1.5">
           <span class="text-[14px] font-semibold text-accent">Judge prompt</span>
@@ -93,9 +130,6 @@
           <p class="m-0 mb-2 text-[14px] text-subtle">The conversation being graded is inserted where the callout shows.</p>
         </div>
         <div class="cb-prose">{{ page.prompt.html|safe }}</div>
-        {% if page.judge_tools %}
-        <p class="m-0 mt-4 font-mono text-[13px] text-subtle">The judges can call these MCP tools while they grade: {{ page.judge_tools }}</p>
-        {% endif %}
       </article>
 
       {% if page.gate %}
@@ -106,10 +140,8 @@
           <p class="m-0 mb-2 text-[14px] text-subtle">Read first. Conversations the gate marks not applicable are left out of the pass rate instead of being judged.</p>
         </div>
         <div class="cb-prose">{{ page.gate.html|safe }}</div>
-        {% if page.gate_tools %}
-        <p class="m-0 mt-4 font-mono text-[13px] text-subtle">The gate can call these MCP tools: {{ page.gate_tools }}</p>
-        {% endif %}
       </article>
+      {% endif %}
       {% endif %}
     </div>
   </div>
