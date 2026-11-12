@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,10 +32,15 @@ class StepRun:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     tool_results: dict[str, list[Any]] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
+    duration_ms: int | None = None
+    trace: dict[str, Any] = field(default_factory=dict)
 
     def stored(self) -> dict[str, Any]:
-        return {"type": self.type, "status": self.status, "model": self.model, "output": self.output,
-                "error": self.error, "usage": self.usage}
+        stored = {"type": self.type, "status": self.status, "model": self.model, "output": self.output,
+                  "error": self.error, "usage": self.usage, "duration_ms": self.duration_ms}
+        if self.trace:
+            stored["trace"] = self.trace
+        return stored
 
 
 @dataclass
@@ -101,15 +107,21 @@ async def run_step(spec: Spec, step_id: str, context: dict[str, Any], slot: Slot
     if not holds(step.when, context):
         return StepRun(type=step.type, status=SKIPPED)
     inputs = {name: resolve(ref, context) for name, ref in step.input.items()}
+    started = time.perf_counter()
+
+    def elapsed() -> int:
+        return round((time.perf_counter() - started) * 1000)
+
     try:
         result = await registry.get(step.type).run(step, inputs, context["transcript"], slot, eval_version)
     except StepError as exc:
-        return StepRun(type=step.type, status=ERROR, error=str(exc), output=exc.output, tool_calls=exc.tool_calls)
+        return StepRun(type=step.type, status=ERROR, error=str(exc), output=exc.output, tool_calls=exc.tool_calls,
+                       duration_ms=elapsed())
     except Exception as exc:  # noqa: BLE001 - recorded on the row
         logger.exception("DAG step %s failed", step_id)
-        return StepRun(type=step.type, status=ERROR, error=f"step {step_id!r}: {exc!r}")
+        return StepRun(type=step.type, status=ERROR, error=f"step {step_id!r}: {exc!r}", duration_ms=elapsed())
     return StepRun(type=step.type, status=RAN, model=result.model, output=result.output, tool_calls=result.tool_calls,
-                   tool_results=result.tool_results, usage=result.usage)
+                   tool_results=result.tool_results, usage=result.usage, duration_ms=elapsed(), trace=result.trace)
 
 
 def verdict(spec: Spec, context: dict[str, Any], runs: dict[str, StepRun]) -> DagOutcome:

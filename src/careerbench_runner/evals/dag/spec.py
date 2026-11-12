@@ -75,9 +75,17 @@ def read_spec(folder: Path) -> tuple[dict[str, Any], dict[str, Any]]:
         if "output" in step:
             stored["output_schema"] = json.loads(_read(folder, step["output"]))
         steps[step_id] = stored
-    spec = {"steps": steps, "verdict": raw.get("verdict") or {}}
+    # Postgres jsonb doesn't keep object key order, so the declaration order is stored as a list.
+    spec = {"order": list(steps), "steps": steps, "verdict": raw.get("verdict") or {}}
     parse_spec(spec)
     return metadata, spec
+
+
+def ordered_steps(data: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    """The stored spec's steps in declaration order (``order``), any others after them."""
+    steps = data.get("steps") or {}
+    order = [step_id for step_id in data.get("order") or [] if step_id in steps]
+    return [(step_id, steps[step_id]) for step_id in order + [s for s in steps if s not in order]]
 
 
 def _read(folder: Path, relative: str) -> str:
@@ -119,7 +127,7 @@ def parse_spec(data: dict[str, Any]) -> Spec:
         problems.append(f"{len(raw_steps)} steps; DAG_MAX_STEPS is {settings.DAG_MAX_STEPS}")
 
     steps: dict[str, Step] = {}
-    for step_id, raw in raw_steps.items():
+    for step_id, raw in ordered_steps(data):
         kind = raw.get("type")
         if not STEP_ID.match(str(step_id)):
             problems.append(f"step id {step_id!r} must be snake_case")

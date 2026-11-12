@@ -46,6 +46,7 @@ class StepResult:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     tool_results: dict[str, list[Any]] = field(default_factory=dict)
     usage: dict[str, int] = field(default_factory=dict)
+    trace: dict[str, Any] = field(default_factory=dict)  # what the step sent, kept for reviewers (a decision step's questions)
 
 
 @dataclass(frozen=True)
@@ -191,7 +192,7 @@ class DecisionStep(StepType):
         }
         check_output(step, output)
         usage = {"input_tokens": int(((response.get("usage") or {}).get("input_tokens")) or 0), "output_tokens": 0}
-        return StepResult(output=output, model=model, usage=usage)
+        return StepResult(output=output, model=model, usage=usage, trace={"questions": questions})
 
 
 def decision_state(decision: dict[str, Any], inputs: dict[str, Any], transcript: str) -> Any:
