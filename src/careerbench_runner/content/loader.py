@@ -248,6 +248,7 @@ class ContentLoader:
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
                     "applicability_body": applicability_body,
+                    "applicability_judge_config": applicability_meta.get("judge_config"),
                     "dag": None,
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
@@ -277,6 +278,7 @@ class ContentLoader:
                 "validation_stats": meta.get("validation_stats"),
                 "judge_body": "",
                 "applicability_body": "",
+                "applicability_judge_config": None,
                 "dag": spec,
                 "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
             }

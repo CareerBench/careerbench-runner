@@ -15,6 +15,7 @@ signal as the synchronous path.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
@@ -27,7 +28,7 @@ from django.db.models import F
 from django.utils import timezone
 from pydantic import ValidationError
 
-from careerbench_runner.evals.executor import row_effort, run_applicability
+from careerbench_runner.evals.executor import row_effort, run_gate
 from careerbench_runner.evals.judges import slots_for
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
 from careerbench_runner.evals.transcript import format_transcript, inject_transcript
@@ -50,6 +51,8 @@ logger = logging.getLogger(__name__)
 
 APPLICABILITY_MAX_TOKENS = 1000
 JUDGE_MAX_TOKENS = 2000
+# Pairs gated at once when their gate can't go in a batch; a panel gate makes one call per member.
+SYNC_GATE_CONCURRENCY = 8
 
 
 def _judge_batch_request(run: EvalRun, row: EvalResult, prompt: str, model: str) -> BatchRequest:
@@ -60,6 +63,18 @@ def _judge_batch_request(run: EvalRun, row: EvalResult, prompt: str, model: str)
         model=model,
         schema=JudgeVerdict,
         max_tokens=THINKING_MAX_TOKENS if effort else JUDGE_MAX_TOKENS,
+        effort=effort,
+    )
+
+
+def _gate_batch_request(row: EvalResult, prompt: str, gate: dict) -> BatchRequest:
+    effort = gate.get("effort")
+    return BatchRequest(
+        custom_id=custom_id(JudgeBatchStage.APPLICABILITY, row),
+        prompt=prompt,
+        model=gate["model_identifier"],
+        schema=ApplicabilityVerdict,
+        max_tokens=THINKING_MAX_TOKENS if effort else APPLICABILITY_MAX_TOKENS,
         effort=effort,
     )
 
@@ -102,29 +117,32 @@ class JudgeBatchService:
         Returns False when ``deadline`` passed with stubs still pending: the caller
         runs ``start`` again to continue from them.
         """
-        from careerbench_runner.evals.services import split_applicability_model
+        from careerbench_runner.evals.services import gate_slots_for
 
-        provider, model = split_applicability_model(run)
-        client = self.client_for(provider)
         texts: dict[int, str] = {}
-        requests: list[BatchRequest] = []
-        request_pks: list[int] = []
-        # Running total: summing r.size on every append re-encodes every prompt (quadratic).
-        request_bytes = 0
+        requests: dict[tuple[str, str], list[BatchRequest]] = defaultdict(list)
+        request_pks: dict[tuple[str, str], list[int]] = defaultdict(list)
+        # Running totals: summing r.size on every append re-encodes every prompt (quadratic).
+        request_bytes: dict[tuple[str, str], int] = defaultdict(int)
 
-        def flush() -> None:
-            nonlocal requests, request_pks, request_bytes
-            if not requests:
+        def flush(key: tuple[str, str]) -> None:
+            if not requests[key]:
                 return
-            self._submit(run, client, JudgeBatchStage.APPLICABILITY, provider, model, requests)
+            provider, model = key
+            self._submit(run, self.client_for(provider), JudgeBatchStage.APPLICABILITY, provider, model, requests[key])
             # Pending only: a failed submission has already closed its rows as errors.
-            EvalResult.objects.filter(pk__in=request_pks, status=EvalResultStatus.PENDING).update(status=EvalResultStatus.IN_PROGRESS)
-            requests = []
-            request_pks = []
-            request_bytes = 0
+            EvalResult.objects.filter(pk__in=request_pks[key], status=EvalResultStatus.PENDING).update(status=EvalResultStatus.IN_PROGRESS)
+            requests[key] = []
+            request_pks[key] = []
+            request_bytes[key] = 0
+
+        def flush_all() -> None:
+            for key in list(requests):
+                flush(key)
 
         for page in self._stub_pages(run, stubs):
             ungated_ids: list[int] = []
+            inline: list[tuple[EvalResult, list[dict]]] = []
             for stub in page:
                 # An eval declared as steps runs as a whole pair, synchronously: its steps can't be batched.
                 if stub.eval_definition.dag:
@@ -136,24 +154,21 @@ class JudgeBatchService:
                 if not (stub.eval_definition.applicability_body or "").strip():
                     ungated_ids.append(stub.pk)
                     continue
-                if client is None:
-                    EvalResult.objects.filter(pk=stub.pk).update(status=EvalResultStatus.IN_PROGRESS)
-                    self._gate_synchronously(stub, provider, model)
+                gates = gate_slots_for(run, stub.eval_definition)
+                # A gate of several votes is decided in one place once they are all in.
+                if len(gates) > 1 or self.client_for(gates[0]["provider"]) is None:
+                    inline.append((stub, gates))
                     continue
                 text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
-                requests.append(
-                    BatchRequest(
-                        custom_id=custom_id(JudgeBatchStage.APPLICABILITY, stub),
-                        prompt=inject_transcript(stub.eval_definition.applicability_body, text),
-                        model=model,
-                        schema=ApplicabilityVerdict,
-                        max_tokens=APPLICABILITY_MAX_TOKENS,
-                    )
+                key = (gates[0]["provider"], gates[0]["model_identifier"])
+                requests[key].append(
+                    _gate_batch_request(stub, inject_transcript(stub.eval_definition.applicability_body, text), gates[0])
                 )
-                request_pks.append(stub.pk)
-                request_bytes += requests[-1].size
-                if len(requests) >= MAX_REQUESTS_PER_BATCH or request_bytes >= MAX_BYTES_PER_BATCH:
-                    flush()
+                request_pks[key].append(stub.pk)
+                request_bytes[key] += requests[key][-1].size
+                if len(requests[key]) >= MAX_REQUESTS_PER_BATCH or request_bytes[key] >= MAX_BYTES_PER_BATCH:
+                    flush(key)
+            self._gate_synchronously(inline)
             if ungated_ids:
                 EvalResult.objects.filter(pk__in=ungated_ids).update(
                     status=EvalResultStatus.IN_PROGRESS,
@@ -161,10 +176,10 @@ class JudgeBatchService:
                     applicability_reasoning="No applicability gate; always applies.",
                 )
             if _past(deadline):
-                flush()
+                flush_all()
                 if EvalResult.objects.filter(eval_run=run, status=EvalResultStatus.PENDING).exists():
                     return False
-        flush()
+        flush_all()
         self._advance(run, deadline)
         return True
 
@@ -196,17 +211,31 @@ class JudgeBatchService:
             yield page
             last_pk = page[-1].pk
 
-    def _gate_synchronously(self, stub: EvalResult, provider: str, model: str) -> None:
+    def _gate_synchronously(self, stubs: list[tuple[EvalResult, list[dict]]]) -> None:
+        """One page's gates the Batch API can't take, ``SYNC_GATE_CONCURRENCY`` pairs at a time."""
         from asgiref.sync import async_to_sync
 
-        try:
-            verdict = async_to_sync(run_applicability)(
-                stub.eval_definition.applicability_body, format_transcript(stub.transcript), provider, model
-            )
-        except Exception as exc:  # noqa: BLE001 - recorded on the row
-            self._applicability_failed(stub, f"Applicability error: {exc}")
+        if not stubs:
             return
-        self._record_applicability(stub, verdict)
+        EvalResult.objects.filter(pk__in=[stub.pk for stub, _ in stubs]).update(status=EvalResultStatus.IN_PROGRESS)
+        texts = [format_transcript(stub.transcript) for stub, _ in stubs]
+
+        async def gate_all() -> list:
+            limit = asyncio.Semaphore(SYNC_GATE_CONCURRENCY)
+
+            async def gate(stub: EvalResult, gates: list[dict], text: str) -> ApplicabilityVerdict:
+                async with limit:
+                    return await run_gate(stub.eval_definition.applicability_body, text, gates)
+
+            return await asyncio.gather(
+                *(gate(stub, gates, text) for (stub, gates), text in zip(stubs, texts)), return_exceptions=True
+            )
+
+        for (stub, _), outcome in zip(stubs, async_to_sync(gate_all)()):
+            if isinstance(outcome, BaseException):
+                self._applicability_failed(stub, f"Applicability error: {outcome}")
+            else:
+                self._record_applicability(stub, outcome)
 
     # ── stage 2 ──────────────────────────────────────────────────────────────
 
@@ -357,12 +386,15 @@ class JudgeBatchService:
         return True
 
     def _resubmit(self, batch: JudgeBatch, client: BaseBatchClient, custom_ids: list[str]) -> None:
+        from careerbench_runner.evals.services import gate_slots_for
+
         rows = EvalResult.objects.filter(uuid__in=[row_uuid(c) for c in custom_ids]).select_related("transcript", "eval_definition")
         requests = []
         for row in rows:
             text = format_transcript(row.transcript)
             if batch.stage == JudgeBatchStage.APPLICABILITY:
-                requests.append(BatchRequest(custom_id(batch.stage, row), inject_transcript(row.eval_definition.applicability_body, text), batch.model, ApplicabilityVerdict, APPLICABILITY_MAX_TOKENS))
+                gate = gate_slots_for(batch.eval_run, row.eval_definition)[0]
+                requests.append(_gate_batch_request(row, inject_transcript(row.eval_definition.applicability_body, text), gate))
             else:
                 requests.append(_judge_batch_request(batch.eval_run, row, inject_transcript(row.eval_definition.judge_body, text), batch.model))
         logger.info("Resubmitting %d %s requests of run %s", len(requests), batch.stage, batch.eval_run_id)
