@@ -46,49 +46,6 @@
           {% endfor %}
         </div>
         {% endif %}
-
-        {% if slot.fields %}
-        <div class="font-mono mt-5 text-[11px] uppercase tracking-[.06em] text-subtle">The judge's working</div>
-        <div class="mt-2 overflow-hidden rounded-[11px] border border-line">
-          {% for f in slot.fields %}
-          <div class="border-b border-divider px-4 py-3 last:border-b-0">
-            <div class="font-mono text-[12.5px] font-semibold text-ink">{{ f.name }}</div>
-            {% if f.hint %}<div class="mt-0.5 text-[12px] leading-snug text-subtle">{{ f.hint }}</div>{% endif %}
-            {% if f.columns %}
-            <div class="mt-2 overflow-x-auto">
-              <table class="w-full border-collapse text-left text-[12.5px]">
-                <thead>
-                  <tr>{% for c in f.columns %}<th class="border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">{{ c }}</th>{% endfor %}</tr>
-                </thead>
-                <tbody>
-                  {% for row in f.rows %}
-                  <tr>{% for cell in row %}<td class="border-b border-divider px-2 py-1 align-top text-ink">{{ cell }}</td>{% endfor %}</tr>
-                  {% endfor %}
-                </tbody>
-              </table>
-            </div>
-            {% else %}
-            <div class="mt-1 whitespace-pre-wrap break-words text-[13.5px] text-ink">{{ f.value }}</div>
-            {% endif %}
-          </div>
-          {% endfor %}
-        </div>
-        {% endif %}
-
-        {% if slot.tool_calls %}
-        <details class="mt-5 text-[11.5px] text-subtle">
-          <summary class="cursor-pointer select-none font-mono text-[11px] uppercase tracking-[.06em]">{{ slot.tool_calls|length }} tool call{{ slot.tool_calls|length|pluralize }}</summary>
-          <ul class="mt-2 flex flex-col gap-1.5">
-            {% for call in slot.tool_calls %}
-            <li class="rounded-[10px] border border-line bg-tint px-2.5 py-1.5 font-mono text-[11px] leading-snug {% if call.is_error %}text-danger{% endif %}">
-              <span class="font-semibold">{{ call.stage }}</span> · {{ call.tool }}{% if call.is_error %} · error{% endif %}
-              <div class="mt-1 whitespace-pre-wrap break-words text-ink-2">{{ call.input_text }}</div>
-              {% if call.result %}<div class="mt-1 max-h-[180px] overflow-auto whitespace-pre-wrap break-words border-t border-line pt-1 text-ink-2">{{ call.result }}</div>{% endif %}
-            </li>
-            {% endfor %}
-          </ul>
-        </details>
-        {% endif %}
       </section>
       {% endfor %}
     </div>

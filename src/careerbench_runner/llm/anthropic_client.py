@@ -64,18 +64,6 @@ def final_text(content: list[Any]) -> str:
     return ""
 
 
-def final_parsed_output(content: list[Any]) -> Any:
-    """The last text block's structured output.
-
-    A model that calls tools can write a text block before its calls and another after;
-    the SDK's ``parsed_output`` returns the first, the answer is the last.
-    """
-    for block in reversed(content):
-        if getattr(block, "type", None) == "text" and getattr(block, "parsed_output", None) is not None:
-            return block.parsed_output
-    return None
-
-
 def tool_call_log(blocks: list[Any], max_chars: int | None = TOOL_RESULT_MAX_CHARS) -> list[dict[str, Any]]:
     """Each MCP tool call paired with its result, in call order; results are cut to ``max_chars`` (None: whole)."""
     results = {block.tool_use_id: block for block in blocks if getattr(block, "type", None) == "mcp_tool_result"}
@@ -285,27 +273,6 @@ class AnthropicClient(BaseLLMClient):
                 await self._backoff("generate_structured", model, attempt, max_attempts, e)
         raise last_error or AnthropicError("Structured generation failed after retries")
 
-    async def generate_structured_with_tools(
-        self,
-        prompt: str,
-        model: str,
-        response_model: type[T],
-        servers: list[dict[str, Any]],
-        max_tokens: int = 2000,
-    ) -> tuple[T, list[dict[str, Any]]]:
-        """Structured output from a model that may call MCP tools first, through Anthropic's MCP connector.
-
-        Anthropic runs the tool calls; a long tool loop comes back as ``pause_turn`` and is
-        resumed up to ``JUDGE_TOOL_MAX_CONTINUATIONS`` times. Returns the parsed output and
-        the tool calls (``tool_call_log``). Raises ``ToolLoopError`` carrying the calls made
-        so far when the loop never answers.
-        """
-        response, calls = await self._tool_loop(prompt, model, servers, max_tokens, response_model=response_model)
-        parsed = final_parsed_output(response.content)
-        if parsed is None:
-            raise ToolLoopError(f"no structured output in the reply (stop_reason={response.stop_reason})", calls)
-        return parsed, calls
-
     async def generate_json_with_tools(
         self,
         prompt: str,
@@ -317,7 +284,12 @@ class AnthropicClient(BaseLLMClient):
         result_max_chars: int | None = TOOL_RESULT_MAX_CHARS,
         usage: dict[str, int] | None = None,
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """JSON matching ``schema`` (a JSON Schema such as an eval's output.schema.json), with the same tool loop.
+        """JSON matching ``schema`` (a JSON Schema, such as an llm step's output schema), from a model that may call MCP tools first.
+
+        Calls go through Anthropic's MCP connector: Anthropic runs them, and a long tool loop
+        comes back as ``pause_turn`` and is resumed up to ``JUDGE_TOOL_MAX_CONTINUATIONS`` times.
+        Returns the output and the tool calls (``tool_call_log``); raises ``ToolLoopError``
+        carrying the calls made so far when the loop never answers.
 
         ``servers`` may be empty: the prompt then calls no tools. The schema goes through the
         SDK's ``transform_schema`` (objects closed, unsupported keywords moved into descriptions).
@@ -340,7 +312,6 @@ class AnthropicClient(BaseLLMClient):
         servers: list[dict[str, Any]],
         max_tokens: int,
         *,
-        response_model: type[BaseModel] | None = None,
         json_schema: dict[str, Any] | None = None,
         result_max_chars: int | None = TOOL_RESULT_MAX_CHARS,
         usage: dict[str, int] | None = None,
@@ -357,7 +328,7 @@ class AnthropicClient(BaseLLMClient):
         blocks: list[Any] = []
         continuations = settings.JUDGE_TOOL_MAX_CONTINUATIONS
         for _request in range(continuations + 1):
-            response = await self._request_with_tools(model, messages, response_model, create_kwargs, blocks)
+            response = await self._request_with_tools(model, messages, create_kwargs, blocks)
             blocks.extend(response.content)
             if usage is not None:
                 add_usage(usage, getattr(response, "usage", None))
@@ -371,7 +342,6 @@ class AnthropicClient(BaseLLMClient):
         self,
         model: str,
         messages: list[dict[str, Any]],
-        response_model: type[BaseModel] | None,
         create_kwargs: dict[str, Any],
         blocks: list[Any],
     ) -> Any:
@@ -381,10 +351,6 @@ class AnthropicClient(BaseLLMClient):
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
-                if response_model is not None:
-                    return await client.beta.messages.parse(
-                        model=model, messages=messages, output_format=response_model, **create_kwargs
-                    )
                 return await client.beta.messages.create(model=model, messages=messages, **create_kwargs)
             except Exception as exc:
                 if attempt >= max_attempts:

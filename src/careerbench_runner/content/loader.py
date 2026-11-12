@@ -1,7 +1,6 @@
 """Load content (published and proposed) from eval-persona-goal-content into Postgres."""
 from __future__ import annotations
 
-import json
 import logging
 import subprocess
 import uuid
@@ -116,19 +115,21 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
-def read_applicability(path: Path) -> tuple[str, list[dict[str, Any]] | None]:
-    """The gate prompt and the tools it may call; the rest of its frontmatter (its own judge_config) is not read."""
+def read_applicability(path: Path) -> tuple[str, dict[str, Any]]:
+    """The gate prompt and its frontmatter; the frontmatter (its own judge_config) is not part of the prompt."""
     if not path.exists():
-        return "", None
+        return "", {}
     post = frontmatter.load(path)
-    return post.content.strip(), post.metadata.get("tools")
+    return post.content.strip(), post.metadata
 
 
-def read_output_schema(path: Path) -> dict[str, Any] | None:
-    """The eval's output.schema.json, or None when its judge returns the plain {passed, reasoning}."""
-    if not path.exists():
-        return None
-    return json.loads(path.read_text())
+def single_prompt_problem(item_dir: Path, judge_meta: dict[str, Any], applicability_meta: dict[str, Any]) -> str | None:
+    """Why a judge.md eval asks for what only an eval declared as steps can do, or None."""
+    if "tools" in judge_meta or "tools" in applicability_meta:
+        return "judge.md and applicability.md can't call tools; declare the eval as steps in eval.yml"
+    if (item_dir / "output.schema.json").exists():
+        return "a judge.md eval returns {passed, reasoning}; for an output schema, declare the eval as steps in eval.yml"
+    return None
 
 
 def content_status(meta: dict[str, Any]) -> str:
@@ -232,7 +233,11 @@ class ContentLoader:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
                 content_id = uuid.UUID(str(meta["id"]))
-                applicability_body, applicability_tools = read_applicability(item_dir / "applicability.md")
+                applicability_body, applicability_meta = read_applicability(item_dir / "applicability.md")
+                problem = single_prompt_problem(item_dir, meta, applicability_meta)
+                if problem:
+                    counts.errors.append(f"evals/{item_dir.name}: {problem}")
+                    continue
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
@@ -243,9 +248,6 @@ class ContentLoader:
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
                     "applicability_body": applicability_body,
-                    "judge_tools": meta.get("tools"),
-                    "applicability_tools": applicability_tools,
-                    "output_schema": read_output_schema(item_dir / "output.schema.json"),
                     "dag": None,
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
@@ -275,9 +277,6 @@ class ContentLoader:
                 "validation_stats": meta.get("validation_stats"),
                 "judge_body": "",
                 "applicability_body": "",
-                "judge_tools": None,
-                "applicability_tools": None,
-                "output_schema": None,
                 "dag": spec,
                 "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
             }

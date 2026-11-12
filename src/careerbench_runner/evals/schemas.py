@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from ninja import Field, Schema
-from pydantic import BaseModel, PrivateAttr, field_validator, model_serializer, model_validator
+from pydantic import BaseModel, field_validator, model_serializer, model_validator
 
 from careerbench_runner.conf import anthropic_provider
 
@@ -141,12 +141,11 @@ class EvalResultItemSchema(Schema):
     passed: bool | None = None
     error: bool = False
     reasoning: str | None = None
-    applicability_tool_calls: list[dict[str, Any]] = Field(
-        default_factory=list, description="MCP tool calls the applicability gate made: {server, tool, input, result, is_error}"
+    tool_calls: list[dict[str, Any]] = Field(
+        default_factory=list, description="Evals declared as steps: MCP tool calls this judge slot's steps made: {step, server, tool, input, result, is_error}"
     )
-    tool_calls: list[dict[str, Any]] = Field(default_factory=list, description="MCP tool calls this judge made, same shape")
     details: dict[str, Any] = Field(
-        default_factory=dict, description="Evals with an output.schema.json: everything the judge returned, its working as well as the verdict"
+        default_factory=dict, description="Evals declared as steps: every step's status, output, error and usage"
     )
     prompt_tokens: int = 0
     completion_tokens: int = 0
@@ -241,21 +240,11 @@ class EvalRunRetrievalSchema(Schema):
 # --- Structured LLM response models (content-repo contracts) ---
 
 
-class ToolCallsMixin(BaseModel):
-    """The MCP tool calls a verdict was reached with; a private attribute, so never in the schema the model fills."""
-
-    _tool_calls: list[dict[str, Any]] = PrivateAttr(default_factory=list)
-
-    @property
-    def tool_calls(self) -> list[dict[str, Any]]:
-        return self._tool_calls
-
-
-class ApplicabilityVerdict(ToolCallsMixin):
+class ApplicabilityVerdict(BaseModel):
     applicable: bool
     reasoning: str = Field(min_length=1)
 
 
-class JudgeVerdict(ToolCallsMixin):
+class JudgeVerdict(BaseModel):
     passed: bool
     reasoning: str = Field(min_length=1)

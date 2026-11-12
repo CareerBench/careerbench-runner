@@ -17,7 +17,6 @@ sections:
     pages:
       - {slug: dynamic-evals/overview, title: Dynamic evals, file: dynamic-evals/overview.md}
       - {slug: dynamic-evals/tool-servers, title: Tool servers, file: dynamic-evals/tool-servers.md}
-      - {slug: dynamic-evals/structured-output, title: Structured output, file: dynamic-evals/structured-output.md}
       - {slug: dynamic-evals/dags, title: Evals declared as steps, file: dynamic-evals/dags.md}
   - title: Architecture
     pages:

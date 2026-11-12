@@ -117,10 +117,11 @@ provider without a batch client run synchronously inside a batch run.
 
 ## Dynamic evals
 
-An eval can also ground its verdict in data fetched while it judges: its prompts may call
-tools on an MCP server, and an `output.schema.json` makes the judge return its working as
-data next to the verdict. [Dynamic evals](../dynamic-evals/overview.md) explains both, with
-[Tool servers](../dynamic-evals/tool-servers.md) and [Structured output](../dynamic-evals/structured-output.md).
+An eval can also be declared as steps in an `eval.yml`: `llm` steps that may call tools on
+an MCP server, `decision` steps that classify with a confidence, and `python` steps that do
+the arithmetic, each step's output stored with the result.
+[Dynamic evals](../dynamic-evals/overview.md) explains when to use one, with
+[Evals declared as steps](../dynamic-evals/dags.md) and [Tool servers](../dynamic-evals/tool-servers.md).
 
 ## Generate with goals
 

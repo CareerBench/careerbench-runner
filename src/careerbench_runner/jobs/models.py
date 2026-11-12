@@ -339,12 +339,11 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
-    applicability_tool_calls = models.JSONField(
-        default=list, blank=True, help_text="The applicability gate's MCP tool calls: [{server, tool, input, result, is_error}]."
+    tool_calls = models.JSONField(
+        default=list, blank=True, help_text="An eval declared as steps: its steps' MCP tool calls: [{step, server, tool, input, result, is_error}]."
     )
-    tool_calls = models.JSONField(default=list, blank=True, help_text="This judge's MCP tool calls, in the same shape.")
     details = models.JSONField(
-        default=dict, blank=True, help_text="Everything a judge with an output.schema.json returned: its working as well as the verdict."
+        default=dict, blank=True, help_text="An eval declared as steps: each step's status, output, error and usage."
     )
     prompt_tokens = models.IntegerField(default=0)
     completion_tokens = models.IntegerField(default=0)

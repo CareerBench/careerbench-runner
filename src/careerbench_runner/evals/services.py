@@ -24,7 +24,6 @@ from careerbench_runner.evals.executor import (
 )
 from careerbench_runner.content.models import ContentStatus, EvalDefinition
 from careerbench_runner.evals import tool_servers
-from careerbench_runner.evals.output_schema import StructuredVerdict
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
@@ -176,7 +175,7 @@ class EvalRunSubmissionService:
             .strip()
             .lower()
         )
-        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges, app_provider)
+        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges)
         eval_judges = resolve_eval_judges(evals, judge_source)
 
         # One pair per transcript×eval: a Celery task each in sync mode, a batch request each in batch mode
@@ -241,9 +240,9 @@ class EvalRunSubmissionService:
 
     @staticmethod
     def _runnable_evals(
-        evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]], app_provider: str
+        evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]]
     ) -> list[EvalDefinition]:
-        """Evals that call tools need their servers bound and Anthropic judges.
+        """Evals declared as steps need what their steps use: tool servers bound, Anthropic judges, keys.
 
         A named eval that can't run here rejects the run. When every published eval was
         asked for, the ones that can't run here are left out, so an unbound tool server
@@ -252,7 +251,7 @@ class EvalRunSubmissionService:
         problems = {}
         for eval_definition in evals:
             slots = eval_judge_slots(eval_definition, judge_source, judges)
-            problem = tool_servers.run_problem(eval_definition, slots, app_provider)
+            problem = tool_servers.run_problem(eval_definition, slots)
             if problem:
                 problems[eval_definition.pk] = problem
         if not problems:
@@ -326,7 +325,6 @@ def materialize_judge_rows(
     """Turn a gated-in stub into one in-progress row per judge slot (the stub is the first).
 
     ``judges`` are slots from ``evals.judges.slots_for``: repeated votes by one model differ by ``vote_index``.
-    Every row carries the gate's reasoning and tool calls, as recorded on the stub.
     """
     first = judges[0]
     EvalResult.objects.filter(pk=stub.pk).update(
@@ -356,7 +354,6 @@ def materialize_judge_rows(
                 "effort": judge.get("effort") or "",
                 "applicable": True,
                 "applicability_reasoning": app_reasoning,
-                "applicability_tool_calls": stub.applicability_tool_calls,
                 "status": EvalResultStatus.IN_PROGRESS,
             },
         )
@@ -384,25 +381,12 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             tool_calls=getattr(outcome, "tool_calls", []),
             completed_at=now,
         )
-    elif isinstance(outcome, StructuredVerdict):
-        # A judge with an output.schema.json may rule the eval not applicable, and returns its working.
-        EvalResult.objects.filter(pk=result.pk).update(
-            status=EvalResultStatus.COMPLETED,
-            applicable=outcome.applicable,
-            passed=outcome.passed,
-            error=False,
-            reasoning=outcome.reasoning,
-            details=outcome.details,
-            tool_calls=outcome.tool_calls,
-            completed_at=now,
-        )
     else:
         EvalResult.objects.filter(pk=result.pk).update(
             status=EvalResultStatus.COMPLETED,
             passed=outcome.passed,
             error=False,
             reasoning=outcome.reasoning.strip(),
-            tool_calls=outcome.tool_calls,
             completed_at=now,
         )
 
@@ -448,7 +432,6 @@ class EvalPairExecutor:
                 transcript_text,
                 app_provider,
                 app_model,
-                stub.eval_definition.applicability_tools,
             )
         except Exception as exc:
             logger.exception(
@@ -459,7 +442,6 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=True,
                 applicability_reasoning=f"Applicability error: {exc}",
-                applicability_tool_calls=getattr(exc, "tool_calls", []),
                 judge_provider=judges[0]["provider"],
                 judge_model=judges[0]["model_identifier"],
                 status=EvalResultStatus.COMPLETED,
@@ -475,7 +457,6 @@ class EvalPairExecutor:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
                 applicability_reasoning=app.reasoning.strip(),
-                applicability_tool_calls=app.tool_calls,
                 judge_provider="",
                 judge_model="",
                 status=EvalResultStatus.COMPLETED,
@@ -487,7 +468,6 @@ class EvalPairExecutor:
             return stub
 
         app_reasoning = app.reasoning.strip()
-        EvalResult.objects.filter(pk=stub.pk).update(applicability_tool_calls=app.tool_calls)
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
         stub.refresh_from_db()
@@ -520,19 +500,17 @@ class EvalPairExecutor:
         results: list[EvalResult],
         transcript_text: str,
     ) -> None:
-        eval_definition = results[0].eval_definition
+        judge_body = results[0].eval_definition.judge_body
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
                 *[
                     run_judge(
-                        eval_definition.judge_body,
+                        judge_body,
                         transcript_text,
                         r.judge_provider,
                         r.judge_model,
                         row_effort(r),
-                        eval_definition.judge_tools,
-                        eval_definition.output_schema,
                     )
                     for r in results
                 ],
@@ -756,7 +734,6 @@ class EvalRunRetrievalService:
             passed=result.passed,
             error=result.error,
             reasoning=result.reasoning or None,
-            applicability_tool_calls=result.applicability_tool_calls,
             tool_calls=result.tool_calls,
             details=result.details,
             prompt_tokens=result.prompt_tokens,

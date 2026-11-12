@@ -382,7 +382,7 @@ def step_outcomes(spec: dict[str, Any], details: dict[str, Any], tool_calls: lis
         if step.get("type") == "decision" and isinstance(output, dict) and status == "ran":
             answers = answer_views(output, run.get("trace") or {})
         elif isinstance(output, dict):
-            fields = detail_fields(output, step.get("output_schema"), skip=())
+            fields = detail_fields(output, step.get("output_schema"))
         calls = []
         for call in tool_calls or []:
             if call.get("step") == step_id:

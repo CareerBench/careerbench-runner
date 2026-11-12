@@ -26,7 +26,6 @@ from careerbench_runner.llm.config import (
 )
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
-from careerbench_runner.evals.tool_servers import describe_tools
 from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_judges_label
 from careerbench_runner.explorer.cost_estimate import (
     EvalRunEstimate,
@@ -1213,9 +1212,9 @@ TOOL_CALL_TEXT_CAP = 160
 
 @dataclass
 class ToolCallView:
-    """One MCP tool call an eval's gate or judge made, cut to a line."""
+    """One MCP tool call an eval's step made, cut to a line."""
 
-    stage: str  # gate | judge
+    stage: str  # the step that made it
     tool: str
     args: str
     result: str
@@ -1223,20 +1222,17 @@ class ToolCallView:
 
 
 def tool_call_views(res) -> list[ToolCallView]:
-    """The gate's tool calls, then the judge's, as the conversation page lists them under the reasoning."""
-    views = []
-    for stage, calls in (("gate", res.applicability_tool_calls), ("judge", res.tool_calls)):
-        for call in calls or []:
-            views.append(
-                ToolCallView(
-                    stage=str(call.get("step") or stage),
-                    tool=str(call.get("tool") or ""),
-                    args=json.dumps(call.get("input") or {}, ensure_ascii=False)[:TOOL_CALL_TEXT_CAP],
-                    result=str(call.get("result") or "")[:TOOL_CALL_TEXT_CAP],
-                    is_error=bool(call.get("is_error")),
-                )
-            )
-    return views
+    """The steps' tool calls in call order, as the conversation page lists them under the reasoning."""
+    return [
+        ToolCallView(
+            stage=str(call.get("step") or ""),
+            tool=str(call.get("tool") or ""),
+            args=json.dumps(call.get("input") or {}, ensure_ascii=False)[:TOOL_CALL_TEXT_CAP],
+            result=str(call.get("result") or "")[:TOOL_CALL_TEXT_CAP],
+            is_error=bool(call.get("is_error")),
+        )
+        for call in res.tool_calls or []
+    ]
 
 
 @dataclass
@@ -1251,8 +1247,6 @@ class EvalDefinitionView:
     applicability_body: str
     failing: list[FailingConversation]
     failing_total: int
-    judge_tools: str = ""
-    applicability_tools: str = ""
     graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
     steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
 
@@ -1317,8 +1311,6 @@ def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionVie
         applicability_body=definition.applicability_body,
         failing=failing,
         failing_total=failing_total,
-        judge_tools=describe_tools(definition.judge_tools),
-        applicability_tools=describe_tools(definition.applicability_tools),
     )
 
 
@@ -1378,7 +1370,7 @@ def _event_views(events) -> list[AdvisorEvent]:
 
 @dataclass
 class DetailField:
-    """One field of a judge's structured output, laid out for reading: a value, or a table for a list of objects."""
+    """One field of a step's output, laid out for reading: a value, or a table for a list of objects."""
 
     name: str
     hint: str = ""
@@ -1389,14 +1381,12 @@ class DetailField:
 
 @dataclass
 class JudgeWorking:
-    """One judge slot's result for one conversation × eval: the verdict, its structured output, its tool calls."""
+    """One judge slot's result for one conversation × eval: the verdict, and for an eval declared as steps, each step's."""
 
     status: str  # pass | fail | na | error
     judge: str
     reasoning: str
     applicability_reasoning: str
-    fields: list[DetailField]
-    tool_calls: list[dict]
     graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
     steps: list[Any] = field(default_factory=list)  # dag_queries.StepOutcome
 
@@ -1410,9 +1400,6 @@ class EvalResultView:
     slots: list[JudgeWorking]
     is_dag: bool = False
     focus_step: str = ""
-
-
-DETAIL_VERDICT_KEYS = ("applicable", "passed", "reasoning")
 
 
 def _detail_text(value) -> str:
@@ -1434,8 +1421,8 @@ def _schema_order(schema: dict) -> list[str]:
     return list(dict.fromkeys([*required, *(schema.get("properties") or {})]))
 
 
-def detail_fields(details: dict, schema: dict | None, skip: tuple[str, ...] = DETAIL_VERDICT_KEYS) -> list[DetailField]:
-    """A judge's structured output in schema order, the verdict fields left out (they head the panel).
+def detail_fields(details: dict, schema: dict | None) -> list[DetailField]:
+    """A step's output in schema order.
 
     Labels come from the schema's property descriptions; a list of objects becomes a table with
     the item schema's columns. Keys the schema doesn't list follow, so nothing stored is hidden.
@@ -1446,8 +1433,6 @@ def detail_fields(details: dict, schema: dict | None, skip: tuple[str, ...] = DE
     order = listed + [key for key in details if key not in listed]
     fields = []
     for key in order:
-        if key in skip:
-            continue
         value, spec = details[key], properties.get(key) or {}
         item = DetailField(name=key, hint=str(spec.get("description") or ""))
         if isinstance(value, list) and value and all(isinstance(entry, dict) for entry in value):
@@ -1473,10 +1458,6 @@ def build_eval_result(run: EvalRun, transcript_uuid: uuid.UUID, eval_id: uuid.UU
         return _dag_eval_result(definition, results, transcript_uuid, focus_step)
     slots = []
     for res in results:
-        calls = [{**call, "stage": "gate"} for call in res.applicability_tool_calls or []]
-        calls += [{**call, "stage": "judge"} for call in res.tool_calls or []]
-        for call in calls:
-            call["input_text"] = json.dumps(call.get("input") or {}, ensure_ascii=False, indent=1)
         slots.append(
             JudgeWorking(
                 status=_conv_status(res),
@@ -1484,8 +1465,6 @@ def build_eval_result(run: EvalRun, transcript_uuid: uuid.UUID, eval_id: uuid.UU
                 reasoning=(res.reasoning or "").strip(),
                 # An eval without a gate records a stock line here; only a real gate's reasoning is worth showing.
                 applicability_reasoning=(res.applicability_reasoning or "").strip() if definition.applicability_body else "",
-                fields=detail_fields(res.details or {}, definition.output_schema),
-                tool_calls=calls,
             )
         )
     return EvalResultView(
@@ -1512,8 +1491,6 @@ def _dag_eval_result(definition: EvalDefinition, results, transcript_uuid: uuid.
                 judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "—",
                 reasoning=(res.reasoning or "").strip(),
                 applicability_reasoning="",
-                fields=[],
-                tool_calls=[],
                 graph=dag_queries.layout(spec, statuses, href=lambda step_id, a=anchor: f"#{a}-{step_id}"),
                 steps=[(anchor, outcome) for outcome in dag_queries.step_outcomes(spec, res.details or {}, res.tool_calls or [], detail_fields)],
             )

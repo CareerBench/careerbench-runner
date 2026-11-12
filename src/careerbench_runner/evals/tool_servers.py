@@ -1,11 +1,10 @@
-"""Tool servers: the MCP endpoints behind the servers an eval's prompts name.
+"""Tool servers: the MCP endpoints behind the servers an eval's llm steps name.
 
-Bench content names a server and the tools a prompt may call (the ``tools`` frontmatter of
-``judge.md`` and ``applicability.md``); it never says where the server is. The deployment
-binds each name to a URL and a token (static, or OAuth kept fresh by ``tool_auth``) in
-``JUDGE_TOOL_SERVERS``. Judges reach the server through Anthropic's MCP connector, so an eval
-whose prompts call tools runs only on Anthropic judges, and only where every server it names
-is bound. So does an eval with an output.schema.json, whose structured output is Anthropic's.
+Bench content names a server and the tools an llm step may call (the step's ``tools`` in
+``eval.yml``); it never says where the server is. The deployment binds each name to a URL and
+a token (static, or OAuth kept fresh by ``tool_auth``) in ``JUDGE_TOOL_SERVERS``. llm steps
+reach the server through Anthropic's MCP connector, so they run only on Anthropic models, and
+an eval runs only where every server it names is bound.
 """
 from __future__ import annotations
 
@@ -22,8 +21,8 @@ def server_names(tools: list[dict[str, Any]] | None) -> list[str]:
 
 
 def eval_server_names(eval_definition) -> list[str]:
-    """Every server the eval's judge, applicability gate or llm steps call, once each."""
-    names = server_names(eval_definition.judge_tools) + server_names(eval_definition.applicability_tools)
+    """Every server the eval's llm steps call, once each."""
+    names: list[str] = []
     for step in ((getattr(eval_definition, "dag", None) or {}).get("steps") or {}).values():
         names += server_names(step.get("tools"))
     return list(dict.fromkeys(names))
@@ -80,27 +79,19 @@ def bind(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     return bound
 
 
-def run_problem(eval_definition, slots: list[dict[str, Any]], applicability_provider: str) -> str | None:
+def run_problem(eval_definition, slots: list[dict[str, Any]]) -> str | None:
     """Why this deployment can't run the eval with these judges, or None when it can."""
-    from careerbench_runner.evals.output_schema import output_schema_problem
-
-    problem = output_schema_problem(eval_definition) or dag_problem(eval_definition, slots)
+    problem = dag_problem(eval_definition, slots)
     if problem:
         return problem
     unbound = unbound_servers(eval_definition)
     if unbound:
         return f"{eval_definition.slug} calls tool server {', '.join(unbound)}, which JUDGE_TOOL_SERVERS doesn't bind"
-    if eval_definition.output_schema and any(slot["provider"] != TOOL_PROVIDER for slot in slots):
-        return f"{eval_definition.slug} has an output.schema.json, so every judge must be {TOOL_PROVIDER}"
-    if eval_definition.judge_tools and any(slot["provider"] != TOOL_PROVIDER for slot in slots):
-        return f"{eval_definition.slug} calls tools, so every judge must be {TOOL_PROVIDER}"
-    if eval_definition.applicability_tools and applicability_provider != TOOL_PROVIDER:
-        return f"{eval_definition.slug}'s applicability gate calls tools, so it must run on {TOOL_PROVIDER}"
     return None
 
 
 def describe_tools(tools: list[dict[str, Any]] | None) -> str:
-    """``server: tool, tool`` for each server a prompt calls, joined by ``; ``; empty when it calls none."""
+    """``server: tool, tool`` for each server a step calls, joined by ``; ``; empty when it calls none."""
     return "; ".join(f"{entry['server']}: {', '.join(entry['allow'])}" for entry in tools or [])
 
 
@@ -114,12 +105,10 @@ def endpoints(evals: Iterable) -> dict[str, str]:
 
 
 def find_unrunnable_evals(evals: Iterable) -> list[str]:
-    """One line per published eval this deployment can't run (output schema or tool server), for load-content."""
-    from careerbench_runner.evals.output_schema import output_schema_problem
-
+    """One line per published eval this deployment can't run (its steps or a tool server), for load-content."""
     problems = []
     for eval_definition in evals:
-        problem = output_schema_problem(eval_definition) or dag_problem(eval_definition)
+        problem = dag_problem(eval_definition)
         if problem:
             problems.append(f"evals/{problem}")
             continue

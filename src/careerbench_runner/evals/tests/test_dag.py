@@ -405,26 +405,26 @@ class PairExecutionTests(DagEvalFixture, TestCase):
 class GuardTests(DagEvalFixture, TestCase):
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
     def test_runnable(self) -> None:
-        self.assertIsNone(tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}], "anthropic"))
+        self.assertIsNone(tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertEqual(tool_servers.endpoints([self.dag_eval]), {"ref": "https://mcp.test/"})
 
     @override_settings(JUDGE_TOOL_SERVERS={})
     def test_an_unbound_server_in_a_step(self) -> None:
         with override_settings(FASTINO_API_KEY="k"):
-            self.assertIn("ref", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}], "anthropic"))
+            self.assertIn("ref", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
 
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="")
     def test_a_decision_step_needs_the_key(self) -> None:
-        self.assertIn("FASTINO_API_KEY", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}], "anthropic"))
+        self.assertIn("FASTINO_API_KEY", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertIn("FASTINO_API_KEY", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
 
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k", DAG_PYTHON_STEPS_ENABLED=False)
     def test_python_steps_switched_off(self) -> None:
-        self.assertIn("DAG_PYTHON_STEPS_ENABLED", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}], "anthropic"))
+        self.assertIn("DAG_PYTHON_STEPS_ENABLED", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
 
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
     def test_slot_llm_steps_need_anthropic_judges(self) -> None:
-        problem = tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}, {"provider": "openai"}], "anthropic")
+        problem = tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}, {"provider": "openai"}])
         self.assertIn("every judge must be anthropic", problem)
 
     @override_settings(FASTINO_API_KEY="k")
