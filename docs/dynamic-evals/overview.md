@@ -21,13 +21,14 @@ dynamic-evals-workflow
 
 1. **The judge does every step in one call.** The rubric in `judge.md` lays the work out as
    steps, each with its own job and its own output fields. For the bundled example:
-   - **Step 1, identify the user's occupation** with `find_occupation`; output
-     `subject_code`.
+   - **Step 1, decide whether the eval applies**: look up the user's occupation with
+     `find_occupation` and rule on applicability before reading any suggestion; output
+     `subject_code`, `applicability` and `not_applicable_reason`.
    - **Step 2, extract the advisor's suggestions**, each looked up with
      `find_occupation`; output `suggestions[].stated` and `suggestions[].code`.
    - **Step 3, check each suggestion** against the occupations `related_occupations`
      lists for the user's; output `suggestions[].supported`.
-   - **Step 4, decide**: the not-applicable rules, then the supported share; output
+   - **Step 4, decide**: the rules that need the suggestions, then the supported share; output
      `supported_share`, `applicable`, `passed` and `reasoning`.
 
    The tool calls go through Anthropic's MCP connector, with only the tools the eval allows.

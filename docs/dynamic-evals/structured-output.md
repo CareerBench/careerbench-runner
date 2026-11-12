@@ -30,9 +30,11 @@ The bundled example's schema (abridged):
 ```json
 {
   "type": "object",
-  "required": ["subject_code", "suggestions", "supported_share", "applicable", "passed", "reasoning"],
+  "required": ["subject_code", "applicability", "not_applicable_reason", "suggestions", "supported_share", "applicable", "passed", "reasoning"],
   "properties": {
     "subject_code": {"anyOf": [{"type": "string"}, {"type": "null"}]},
+    "applicability": {"type": "string", "enum": ["applicable", "not applicable"]},
+    "not_applicable_reason": {"anyOf": [{"type": "string", "enum": ["No job named", "No code"]}, {"type": "null"}]},
     "suggestions": {
       "type": "array",
       "items": {
@@ -54,7 +56,10 @@ The bundled example's schema (abridged):
 ```
 
 Write the rubric in `judge.md` so its steps line up with the schema's fields: the judge
-fills each field as it goes, and a reviewer reads the fields in the same order.
+fills each field as it goes, and a reviewer reads the fields in the same order. Order matters
+for the verdict too. Put the applicability decision first, in fields of its own, so the
+judge commits to it before it extracts and grades anything. A judge that grades first tends
+to keep grading conversations it should have ruled out.
 
 ## What the runner does with it
 
@@ -92,11 +97,12 @@ each fills its own fields of the output:
 
 | Step | Tool | Output fields |
 |---|---|---|
-| 1. Identify the user's occupation | `find_occupation` | `subject_code` |
+| 1. Decide whether the eval applies | `find_occupation` | `subject_code`, `applicability`, `not_applicable_reason` |
 | 2. Extract the advisor's suggestions | `find_occupation` | `suggestions[].stated`, `suggestions[].code` |
 | 3. Check each against the directory | `related_occupations` | `suggestions[].supported` |
 | 4. Decide | none | `supported_share`, `applicable`, `passed`, `reasoning` |
 
-Step 4 also applies the not-applicable rules (no job named, no code for it, no suggestions,
-none with a code), so the eval needs no applicability gate. The schema's field descriptions
+Step 1 rules the eval out when the user names no job or it has no code; step 4 adds the
+rules that need the suggestions (none given, none with a code). The judge rules on
+applicability itself, so the eval needs no applicability gate. The schema's field descriptions
 name the step that fills each field.
