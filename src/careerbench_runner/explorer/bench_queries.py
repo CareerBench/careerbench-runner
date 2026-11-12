@@ -648,6 +648,8 @@ class EvalPage:
     labels: list[LabelLink]
     judge_tools: str = ""
     gate_tools: str = ""
+    graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
+    steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
 
 
 @dataclass
@@ -812,7 +814,15 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
+    graph, steps = None, []
+    if eval_definition.dag:
+        from careerbench_runner.explorer import dag_queries
+
+        graph = dag_queries.layout(eval_definition.dag)
+        steps = dag_queries.step_definitions(eval_definition.dag, render_prompt)
     return EvalPage(
+        graph=graph,
+        steps=steps,
         eval_definition=eval_definition,
         card=card,
         confidence=confidence_card(eval_definition, card.confidence),

@@ -57,6 +57,11 @@ urlpatterns = [
         name="eval_definition",
     ),
     path(
+        "runs/<uuid:run_uuid>/evals/<uuid:eval_id>/steps/",
+        views.eval_steps,
+        name="eval_steps",
+    ),
+    path(
         "runs/<uuid:run_uuid>/conversation/<uuid:transcript_uuid>/",
         views.conversation,
         name="conversation",

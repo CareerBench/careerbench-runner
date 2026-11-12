@@ -72,7 +72,7 @@ The action pages build the same schemas the API accepts and call the same servic
 | Page | Route | Shows |
 |------|-------|-------|
 | Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
-| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts with the MCP tools each may call, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none |
+| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts with the MCP tools each may call, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. An eval declared as steps shows its step graph instead, then a card per step: its type, model, needs, condition, inputs, its prompt, decision questions or function source, and what it returns |
 | Personas, Goals | `/bench/personas/`, `/bench/goals/` | The same browser for personas and goals |
 | Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels |
 
@@ -123,7 +123,8 @@ runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversat
 | Evals list | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
 | Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt and the tools each may call, scope, and its failing conversations |
 | Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Under a verdict's reasoning, one line per MCP tool call behind it (`gate` or `judge`, the tool, its input and the start of its result; errors in red). Clicking a verdict opens its result |
-| Eval result | `/runs/<uuid>/conversation/<transcript_uuid>/evals/<eval_id>/` (a modal) | One conversation × eval: each judge's verdict, model and reasoning; for an eval with an `output.schema.json`, the judge's working laid out in the schema's order with each field's description (lists of objects as tables); and every tool call, expandable to its full input and stored result. Links on to the eval definition |
+| Eval result | `/runs/<uuid>/conversation/<transcript_uuid>/evals/<eval_id>/` (a modal) | One conversation × eval: each judge's verdict, model and reasoning; for an eval with an `output.schema.json`, the judge's working laid out in the schema's order with each field's description (lists of objects as tables); and every tool call, expandable to its full input and stored result. Links on to the eval definition. For an eval declared as steps: per judge, the step graph coloured by status (ran, skipped, failed, not run) and a card per step with its model, time, tokens, output, decision answers with their confidence (uncertain ones flagged), error and tool calls; clicking a node opens its card |
+| Step grid | `/runs/<uuid>/evals/<eval_id>/steps/` | An eval declared as steps across the run, after Airflow's grid view: the step graph, then one row per conversation and judge with a square per step (ran, skipped, failed, not run) and the verdict; each column counts its steps' outcomes and average time. A square opens that result at that step. Reached from the eval's definition (the run's Evals tab, where such evals carry a `steps` badge) or its result |
 | Axis prompt | `/runs/<uuid>/axis/<persona\|goal>/<uuid>/` | The seed prompt behind a grid row or column |
 
 ## How the numbers are computed

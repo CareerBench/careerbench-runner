@@ -87,6 +87,22 @@ with the reason. `DAG_PYTHON_TIMEOUT_S` bounds a step's run, and its row becomes
 but the function's thread can't be stopped, so keep functions pure and fast. The content
 repo's CI runs each function's golden cases.
 
+## In the Explorer
+
+- **The eval's page** draws the steps as a graph, left to right by dependency and tinted by
+  type (LLM call, decision model, Python function), then a card per step: its model, whether
+  it runs once per conversation or per judge, what it needs, its condition, its inputs, its
+  prompt, decision questions or function source, and the fields it returns.
+- **A result** (click a verdict on a conversation) shows, per judge, the same graph coloured
+  by what happened to each step: ran, skipped, failed, or never ran because an earlier one
+  failed. Each step's card has its model, time and tokens, its output, a decision step's
+  answers with their confidence (uncertain ones flagged), its error and its tool calls.
+- **The step grid** (`/runs/<run>/evals/<eval>/steps/`) shows the eval across a run: one row
+  per conversation and judge, one square per step, the verdict at the end, and per step how
+  many ran, were skipped or failed and how long they took. A square opens that result at
+  that step. The run's Evals tab marks these evals with a `steps` badge; the step grid is
+  linked from their definition and results.
+
 ## Authoring
 
 `manage.py run_eval_dag <slug> --transcript <uuid> [--until <step>] [--model <vendor/model>]`
