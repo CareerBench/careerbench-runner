@@ -13,6 +13,7 @@ urlpatterns = [
     path("start/", bench_views.start_here, name="start_here"),
     path("bench/evals/", bench_views.bench_evals, name="bench_evals"),
     path("bench/evals/<str:slug>/", bench_views.bench_eval, name="bench_eval"),
+    path("bench/dynamic-evals/", bench_views.bench_dynamic_evals, name="bench_dynamic_evals"),
     path("bench/personas/", bench_views.bench_personas, name="bench_personas"),
     path("bench/personas/<str:slug>/", bench_views.bench_persona, name="bench_persona"),
     path("bench/goals/", bench_views.bench_goals, name="bench_goals"),

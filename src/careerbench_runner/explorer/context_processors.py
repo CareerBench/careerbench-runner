@@ -8,7 +8,8 @@ from django.http import HttpRequest
 NAV_SECTIONS = {
     "start_here": "start",
     "bench_evals": "evals",
-    "bench_eval": "evals",
+    "bench_eval": "evals",  # bench_eval says "dynamic_evals" itself for an eval declared as steps
+    "bench_dynamic_evals": "dynamic_evals",
     "bench_personas": "personas",
     "bench_persona": "personas",
     "bench_goals": "goals",

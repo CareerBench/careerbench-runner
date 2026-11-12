@@ -71,8 +71,9 @@ The action pages build the same schemas the API accepts and call the same servic
 
 | Page | Route | Shows |
 |------|-------|-------|
-| Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
-| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. An eval declared as steps shows its step graph instead, then a card per step: its type, model, needs, condition, inputs, its prompt, decision questions or function source, and what it returns |
+| Evals | `/bench/evals/` | Every eval with a judge prompt as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
+| Dynamic evals | `/bench/dynamic-evals/` | The same browser for evals declared as steps; each card also counts the steps by type ("5 steps: 2 LLM, 1 decision, 2 Python") |
+| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. An eval declared as steps (listed under Dynamic evals, which the sidebar then marks) shows its step graph instead, then a card per step: its type, model, needs, condition, inputs, its prompt, decision questions or function source, and what it returns |
 | Personas, Goals | `/bench/personas/`, `/bench/goals/` | The same browser for personas and goals |
 | Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels |
 
