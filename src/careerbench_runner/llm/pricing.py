@@ -4,7 +4,7 @@ Keys are model identifiers; a dated identifier (``claude-haiku-4-5-20251001``)
 prices as its family entry (see ``CostCalculator``). ``cached_input`` is the
 rate for prompt-cache hits; cache-write premiums are not modelled, since
 CareerBench Runner does not write prompt caches. Anthropic rows follow the standard tier of
-the model pricing page as of 2026-09-22; batch-mode judging applies its own
+the model pricing page as of 2026-11-12; batch-mode judging applies its own
 discount on top (``llm.batch.BATCH_PRICE_FACTOR``).
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ MODEL_PRICING: dict[str, dict[str, float | str]] = {
     "claude-fable-5": _anthropic(10.00, 1.00, 50.00),
     "claude-mythos-5": _anthropic(10.00, 1.00, 50.00),
     "claude-opus-5-5": _anthropic(4.00, 0.20, 20.00),
+    "claude-sonnet-5-5": _anthropic(2.00, 0.10, 10.00),
     "claude-opus-5": _anthropic(5.00, 0.50, 25.00),
     "claude-opus-4-8": _anthropic(5.00, 0.50, 25.00),
     "claude-opus-4-7": _anthropic(5.00, 0.50, 25.00),
@@ -34,6 +35,18 @@ MODEL_PRICING: dict[str, dict[str, float | str]] = {
     "claude-sonnet-4-6": _anthropic(3.00, 0.30, 15.00),
     "claude-sonnet-4-5": _anthropic(3.00, 0.30, 15.00),
     "claude-haiku-4-5": _anthropic(1.00, 0.10, 5.00),
+    "gpt-6-astra": {
+        "provider": "openai",
+        "input_usd_per_mtok": 10.00,
+        "cached_input_usd_per_mtok": 1.00,
+        "output_usd_per_mtok": 50.00,
+    },
+    "gpt-6.1-sol": {
+        "provider": "openai",
+        "input_usd_per_mtok": 2.00,
+        "cached_input_usd_per_mtok": 0.10,
+        "output_usd_per_mtok": 10.00,
+    },
     "gpt-5-mini": {
         "provider": "openai",
         "input_usd_per_mtok": 0.25,
