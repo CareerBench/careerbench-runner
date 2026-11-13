@@ -632,6 +632,7 @@ input[type="radio"] { accent-color: var(--accent); }
 .cb-step-llm { --step-bg: #E3EBF3; --step-fg: #3B5A7A; }
 .cb-step-decision { --step-bg: #F5EBDD; --step-fg: #7A5A2C; }
 .cb-step-python { --step-bg: #E4EFEC; --step-fg: #2F6F68; }
+.cb-step-tool { --step-bg: #ECE6F3; --step-fg: #5B4A7A; }
 
 .cb-step-badge {
   display: inline-flex;

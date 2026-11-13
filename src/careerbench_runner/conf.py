@@ -338,6 +338,7 @@ class DagConfig(Section):
     decision_timeout_s: float = setting("DECISION_TIMEOUT_S", 60.0, "Seconds a decision-model request may take")
     python_steps_enabled: bool = setting("DAG_PYTHON_STEPS_ENABLED", True, "1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one")
     python_timeout_s: float = setting("DAG_PYTHON_TIMEOUT_S", 30.0, "Seconds a python step may run before its row is an error")
+    tool_timeout_s: float = setting("DAG_TOOL_TIMEOUT_S", 30.0, "Seconds each MCP call of a tool step may take; the Runner makes the call itself, so it must reach the server's URL")
     max_steps: int = setting("DAG_MAX_STEPS", 20, "Most steps an eval.yml may declare")
 
 

@@ -62,6 +62,19 @@ Expects: step (dag_queries.StepDefinition), anchor; optional: compact (bool, in 
   {% elif step.type == "python" %}
     <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">{{ step.function_file }} &middot; {{ step.function_name }}()</div>
     <pre class="cb-code mt-1.5{% if compact %} max-h-[220px]{% endif %}">{{ step.function_source }}</pre>
+  {% elif step.type == "tool" %}
+    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Calls {{ step.server }} &middot; {{ step.tool }}{% if step.for_each %} &middot; {{ step.for_each }}{% endif %}</div>
+    <p class="m-0 mt-1 text-[12.5px] text-ink-2">The Runner calls the tool itself, with no model; later steps read its results.</p>
+    {% if step.arguments %}
+    <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
+      {% for name, value in step.arguments %}
+      <div class="flex flex-wrap items-baseline gap-x-3 border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
+        <span class="font-mono font-semibold text-ink">{{ name }}</span>
+        <span class="font-mono text-subtle">&larr; {{ value }}</span>
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
   {% endif %}
 
   {% if step.output_fields %}

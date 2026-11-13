@@ -122,6 +122,7 @@ locally, the container environment in a deployment).
 | `DECISION_TIMEOUT_S` | `60.0` | Seconds a decision-model request may take |
 | `DAG_PYTHON_STEPS_ENABLED` | `1` | 1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one |
 | `DAG_PYTHON_TIMEOUT_S` | `30.0` | Seconds a python step may run before its row is an error |
+| `DAG_TOOL_TIMEOUT_S` | `30.0` | Seconds each MCP call of a tool step may take; the Runner makes the call itself, so it must reach the server's URL |
 | `DAG_MAX_STEPS` | `20` | Most steps an eval.yml may declare |
 
 ## Documentation

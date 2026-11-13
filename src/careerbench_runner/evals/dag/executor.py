@@ -3,7 +3,7 @@
 Steps run in dependency order; steps whose needs are done run concurrently. A step whose
 ``when`` is false is skipped (output null). The first failed step stops that slot's run and
 makes its row an error. Steps that don't depend on a judge slot's model (pinned llm steps,
-decision and python steps over them) run once and are shared by every slot.
+decision, python and tool steps over them) run once and are shared by every slot.
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
-from careerbench_runner.evals.dag.refs import as_text, holds, resolve
+from careerbench_runner.evals.dag.refs import as_text, holds, resolve, step_inputs
 from careerbench_runner.evals.dag.spec import Spec
 from careerbench_runner.evals.dag.steps import Slot, StepError, registry
 
@@ -106,7 +106,7 @@ async def run_step(spec: Spec, step_id: str, context: dict[str, Any], slot: Slot
     step = spec.steps[step_id]
     if not holds(step.when, context):
         return StepRun(type=step.type, status=SKIPPED)
-    inputs = {name: resolve(ref, context) for name, ref in step.input.items()}
+    inputs = step_inputs(step, context)
     started = time.perf_counter()
 
     def elapsed() -> int:

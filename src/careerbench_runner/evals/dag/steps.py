@@ -9,6 +9,8 @@ A step type turns ``(step, inputs, run context)`` into a ``StepResult``. The thr
   step's decision file; the output is every answer with its confidence.
 - ``python``: the eval's own function, compiled once per eval version and called in a
   worker thread with a timeout. It runs in-process: trusted content.
+- ``tool``: one MCP tool called by the Runner itself, with no model: once, or once per item
+  of a ``for_each`` list. Its results are recorded like an llm step's tool calls.
 """
 from __future__ import annotations
 
@@ -286,3 +288,121 @@ class PythonStep(StepType):
             raise StepError(f"step {step.id!r}: returned {type(output).__name__}, not a dict", output=output)
         check_output(step, output)
         return StepResult(output=output, model="python")
+
+
+def open_tool_client(server: dict[str, Any]):
+    """An MCP client for a bound server (``tool_servers.bind``), sending its token as a bearer header."""
+    from mcp import Client
+    from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+    headers = {}
+    if server.get("authorization_token"):
+        headers["Authorization"] = f"Bearer {server['authorization_token']}"
+    http_client = create_mcp_http_client(headers=headers)
+    transport = streamable_http_client(server["url"], http_client=http_client)
+    return Client(transport, read_timeout_seconds=settings.DAG_TOOL_TIMEOUT_S)
+
+
+def tool_result_texts(result: Any) -> list[str]:
+    return [block.text for block in result.content if getattr(block, "type", None) == "text"]
+
+
+def parse_tool_result(result: Any) -> Any:
+    """A tool's answer as later steps read it: the JSON in its text content, as an llm step records it.
+
+    Several text blocks (a server returning a list, one block per item) become a list.
+    """
+    texts = tool_result_texts(result)
+    if len(texts) == 1:
+        return parse_result(texts[0])
+    if texts:
+        return [parse_result(text) for text in texts]
+    return result.structured_content
+
+
+def tool_arguments(inputs: dict[str, Any], values: dict[str, Any]) -> dict[str, Any]:
+    from careerbench_runner.evals.dag.refs import fill_template
+
+    arguments = dict(inputs.get("arguments") or {})
+    for name, template in (inputs.get("templates") or {}).items():
+        arguments[name] = fill_template(template, values)
+    return arguments
+
+
+def planned_tool_calls(step: Step, inputs: dict[str, Any]) -> list[tuple[Any, dict[str, Any]]]:
+    """``(item, arguments)`` per call: one call, or one per ``for_each`` item (none for an empty list)."""
+    if not step.for_each:
+        return [(None, tool_arguments(inputs, {}))]
+    items = inputs.get("items")
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise StepError(f"step {step.id!r}: for_each.in is {type(items).__name__}, not a list")
+    loop_name = step.for_each["as"]
+    planned = []
+    for item in items:
+        arguments = tool_arguments(inputs, {loop_name: item})
+        planned.append((item, arguments))
+    return planned
+
+
+async def make_tool_calls(step: Step, server: dict[str, Any], planned: list[tuple[Any, dict[str, Any]]],
+                          calls: list[dict[str, Any]], results: list[Any]) -> None:
+    """Every planned call over one session, in order, stopping at the first error result.
+
+    Fills ``calls`` and ``results`` as it goes, so a failure part-way keeps the calls already made.
+    """
+    async with open_tool_client(server) as client:
+        for _item, arguments in planned:
+            result = await client.call_tool(step.tool, arguments)
+            text = "\n".join(tool_result_texts(result))
+            is_error = bool(result.is_error)
+            calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
+            if is_error:
+                return
+            results.append(parse_tool_result(result))
+
+
+@registry.register
+class ToolStep(StepType):
+    """One MCP tool called from the Runner, with no model: once, or once per ``for_each`` item, in order."""
+
+    key = "tool"
+
+    async def run(self, step: Step, inputs: dict[str, Any], transcript: str, slot: Slot, eval_version: str) -> StepResult:
+        from careerbench_runner.evals import tool_servers
+
+        model = f"{step.server}/{step.tool}"
+        planned = planned_tool_calls(step, inputs)
+        if not planned:
+            check_output(step, [])
+            return StepResult(output=[], model=model)
+
+        bound = await sync_to_async(tool_servers.bind)(step.server_entries())
+        calls: list[dict[str, Any]] = []
+        results: list[Any] = []
+        time_limit = settings.DAG_TOOL_TIMEOUT_S * len(planned)
+        try:
+            async with asyncio.timeout(time_limit):
+                await make_tool_calls(step, bound[0], planned, calls, results)
+        except TimeoutError as exc:
+            raise StepError(f"step {step.id!r}: {step.server} didn't answer within {time_limit:g}s",
+                            tool_calls=stored_calls(calls)) from exc
+        # The MCP client reports transport and protocol failures from its task group, often as an
+        # ExceptionGroup, so there is no narrower type to catch; the row records the message.
+        except Exception as exc:
+            raise StepError(f"step {step.id!r}: calling {step.server}.{step.tool} failed: {exc!r}",
+                            tool_calls=stored_calls(calls)) from exc
+
+        stored = stored_calls(calls)
+        if calls[-1]["is_error"]:
+            message = calls[-1]["result"][:500]
+            raise StepError(f"step {step.id!r}: {step.tool} returned an error: {message}", tool_calls=stored)
+        if step.for_each:
+            output = []
+            for (item, _arguments), result in zip(planned, results, strict=True):
+                output.append({"item": item, "result": result})
+        else:
+            output = results[0]
+        check_output(step, output, tool_calls=stored)
+        return StepResult(output=output, model=model, tool_calls=stored, tool_results={step.tool: results})

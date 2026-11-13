@@ -1,10 +1,11 @@
-"""Tool servers: the MCP endpoints behind the servers an eval's llm steps name.
+"""Tool servers: the MCP endpoints behind the servers an eval's llm and tool steps name.
 
-Bench content names a server and the tools an llm step may call (the step's ``tools`` in
-``eval.yml``); it never says where the server is. The deployment binds each name to a URL and
-a token (static, or OAuth kept fresh by ``tool_auth``) in ``JUDGE_TOOL_SERVERS``. llm steps
-reach the server through Anthropic's MCP connector, so they run only on Anthropic models, and
-an eval runs only where every server it names is bound.
+Bench content names a server and the tools a step may call (an llm step's ``tools``, a tool
+step's ``server`` and ``tool`` in ``eval.yml``); it never says where the server is. The
+deployment binds each name to a URL and a token (static, or OAuth kept fresh by ``tool_auth``)
+in ``JUDGE_TOOL_SERVERS``. llm steps reach the server through Anthropic's MCP connector, so
+they run only on Anthropic models; tool steps call it from the Runner itself, so the Runner's
+own network must reach the URL. An eval runs only where every server it names is bound.
 """
 from __future__ import annotations
 
@@ -21,10 +22,12 @@ def server_names(tools: list[dict[str, Any]] | None) -> list[str]:
 
 
 def eval_server_names(eval_definition) -> list[str]:
-    """Every server the eval's llm steps call, once each."""
+    """Every server the eval's llm and tool steps call, once each."""
     names: list[str] = []
     for step in ((getattr(eval_definition, "dag", None) or {}).get("steps") or {}).values():
         names += server_names(step.get("tools"))
+        if step.get("type") == "tool" and step.get("server"):
+            names.append(str(step["server"]))
     return list(dict.fromkeys(names))
 
 

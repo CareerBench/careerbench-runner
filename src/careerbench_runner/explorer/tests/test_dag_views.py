@@ -37,6 +37,10 @@ SPEC = {
     },
     "verdict": {"applicable": "steps.gate.output.applicable", "passed": "steps.score.output.passed", "reasoning": "steps.score.output.rule"},
 }
+LOOKUPS = {"type": "tool", "needs": ["extract"], "server": "ref", "tool": "lookup",
+           "for_each": {"in": "steps.extract.output.items", "as": "i"},
+           "arguments": {"query": "{{i.text}}", "limit": 3}, "output_schema": {"type": "array"}}
+TOOL_SPEC = {**SPEC, "order": SPEC["order"] + ["lookups"], "steps": {**SPEC["steps"], "lookups": LOOKUPS}}
 
 
 def details(statuses: dict[str, str]) -> dict:
@@ -101,6 +105,21 @@ class LayoutTests(SimpleTestCase):
         self.assertEqual(len(by_id["gate"].tool_calls), 1)
         self.assertEqual([(f.name, f.value) for f in by_id["score"].fields], [("passed", "true"), ("rule", "1/2 supported")])
 
+    def test_a_tool_steps_definition_names_its_call_and_arguments(self) -> None:
+        lookups = dag_queries.step_definitions(TOOL_SPEC)[-1]
+        self.assertEqual((lookups.type_label, lookups.model, lookups.server, lookups.tool), ("Tool call", "ref/lookup", "ref", "lookup"))
+        self.assertEqual(lookups.for_each, "one call per item of steps.extract.output.items (as i)")
+        self.assertEqual(lookups.arguments, [("query", "{{i.text}}"), ("limit", "3")])
+
+    def test_a_tool_steps_calls_carry_its_results_and_other_list_outputs_print_as_json(self) -> None:
+        run_details = details({"gate": "ran", "extract": "ran", "reference": "ran"})
+        run_details["steps"]["lookups"] = {"type": "tool", "status": "ran", "output": [{"item": {"text": "x"}, "result": {"code": "1"}}]}
+        run_details["steps"]["reference"]["output"] = ["a", "b"]
+        calls = [{"step": "lookups", "server": "ref", "tool": "lookup", "input": {"query": "x"}, "result": '{"code": "1"}', "is_error": False}]
+        by_id = {o.id: o for o in dag_queries.step_outcomes(TOOL_SPEC, run_details, calls, detail_fields)}
+        self.assertEqual((by_id["lookups"].output_text, len(by_id["lookups"].tool_calls)), ("", 1))
+        self.assertEqual(by_id["reference"].output_text, '[\n "a",\n "b"\n]')
+
 
 @override_settings(LOCAL_NO_LOGIN=False)
 class DagPagesTests(TestCase):
@@ -136,6 +155,13 @@ class DagPagesTests(TestCase):
         for expected in ("How a conversation is scored", "Once per conversation, shared by every judge slot", "def reference(input):", "Not on the list"):
             self.assertIn(expected, body)
         self.assertNotIn("Exactly what the judges read", body)  # no single judge prompt
+
+    def test_the_eval_page_shows_a_tool_steps_call(self) -> None:
+        EvalDefinition.objects.filter(pk=self.eval.pk).update(dag=TOOL_SPEC)
+        body = self.get("bench_eval", "stepped")
+        self.assertEqual(body.count('class="cb-dag-node'), 6)
+        for expected in ("Calls ref &middot; lookup", "one call per item of steps.extract.output.items (as i)", "{{i.text}}", "Tool call"):
+            self.assertIn(expected, body)
 
     def test_the_definition_modal_links_the_step_grid(self) -> None:
         body = self.get("eval_definition", self.run.uuid, self.eval.content_id)

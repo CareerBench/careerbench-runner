@@ -301,7 +301,7 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
     )
 
 
-STEP_TYPE_NAMES = {"llm": "LLM", "decision": "decision", "python": "Python"}
+STEP_TYPE_NAMES = {"llm": "LLM", "decision": "decision", "python": "Python", "tool": "tool"}
 
 
 def step_summary(dag: Mapping[str, Any] | None) -> str:

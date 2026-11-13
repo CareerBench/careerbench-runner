@@ -12,6 +12,20 @@ steps:
         allow: [find_occupation, related_occupations]
 ```
 
+A `tool` step instead names a server and one tool and calls it with arguments taken from
+earlier steps, with no model deciding the call:
+
+```yaml
+steps:
+  lookups:
+    type: tool
+    needs: [suggestions]
+    server: occupation_reference
+    tool: find_occupation
+    for_each: {in: steps.suggestions.output.titles, as: title}
+    arguments: {query: "{{title.query}}"}
+```
+
 Later steps read what a tool returned with `steps.<id>.tool_results.<tool>`
 ([Evals declared as steps](dags.md)).
 
@@ -63,10 +77,16 @@ be reachable from the internet, and `llm` steps run on Anthropic models only. An
 without a pinned `model` runs on each judge slot's model, so give the eval its own
 `judge_config` with an Anthropic judge if the deployment panel has another provider.
 
+A `tool` step is the opposite: the runner connects to the server itself, over MCP's
+streamable HTTP transport with the same live token as a bearer header, makes the calls in
+order over one session, and stops at the first error. So the URL must be reachable from the
+runner's workers, and the step runs the same whatever the judge's provider.
+`DAG_TOOL_TIMEOUT_S` bounds each call; past it the step is an error.
+
 ## What the runner checks and records
 
-- **Binding.** `load-content` loads an eval whose server isn't bound, with a warning
-  line under `evals`. An eval run that names such an eval, or gives an `llm` step a
+- **Binding.** `load-content` loads an eval whose server (of an `llm` or a `tool` step) isn't
+  bound, with a warning line under `evals`. An eval run that names such an eval, or gives an `llm` step a
   non-Anthropic judge, is rejected with the reason. A run of all published evals leaves
   out the ones that can't run here.
 - **Recording.** Every call is kept on the result row in `tool_calls`, each
@@ -75,7 +95,7 @@ without a pinned `model` runs on each judge slot's model, so give the eval its o
   `GET /api/retrieve-eval-run` returns the calls, and the run's `tool_servers` (each
   server's URL, never its token). The Explorer lists the calls under each result's
   reasoning, and a result's panel shows each one in full under its step.
-- **Batch mode.** A tool loop can't run in a provider batch, so a batch-mode run runs
+- **Batch mode.** A tool loop can't run in a provider batch, and neither can a tool step, so a batch-mode run runs
   these evals synchronously, the way it treats a provider without a batch client.
 - **Long loops.** When Anthropic pauses a long tool loop (`pause_turn`), the step
   resumes it, up to `JUDGE_TOOL_MAX_CONTINUATIONS` times, then records an error.

@@ -9,6 +9,7 @@ jsonschema>=4.20
 pydantic>=2.0
 openai>=1.40
 anthropic>=2.6
+mcp>=2.3,<3
 instructor>=1.7
 python-dotenv>=1.0
 uvicorn[standard]>=0.30

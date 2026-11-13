@@ -10,9 +10,7 @@ import json
 import re
 from typing import Any
 
-from careerbench_runner.evals.dag.spec import ref_target
-
-TEMPLATE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}\}")
+from careerbench_runner.evals.dag.spec import TEMPLATE, Step, is_reference, ref_target
 
 
 def walk(value: Any, path: str) -> Any:
@@ -89,3 +87,38 @@ def render(text: str, values: dict[str, Any]) -> str:
         return as_text(walk(values[head], rest))
 
     return TEMPLATE.sub(replace, text)
+
+
+def step_inputs(step: Step, context: dict[str, Any]) -> dict[str, Any]:
+    """What a step receives: its ``input`` references resolved.
+
+    A tool step has no ``input``; it gets ``items`` (its resolved ``for_each`` list, or None),
+    ``arguments`` (references resolved, literals as written) and ``templates`` (arguments that
+    are filled per item, kept apart so a resolved value is never read as a template).
+    """
+    if step.type != "tool":
+        return {name: resolve(ref, context) for name, ref in step.input.items()}
+    items = None
+    if step.for_each:
+        items = resolve(step.for_each["in"], context)
+    arguments = {}
+    templates = {}
+    for name, value in step.arguments.items():
+        if is_reference(value):
+            arguments[name] = resolve(value, context)
+        elif isinstance(value, str) and TEMPLATE.search(value):
+            templates[name] = value
+        else:
+            arguments[name] = value
+    return {"items": items, "arguments": arguments, "templates": templates}
+
+
+def fill_template(template: str, values: dict[str, Any]) -> Any:
+    """A tool argument for one item: a lone ``{{item.path}}`` keeps the value's type, anything else is text."""
+    whole = TEMPLATE.fullmatch(template.strip())
+    if whole is None:
+        return render(template, values)
+    head, _, rest = whole.group(1).partition(".")
+    if head not in values:
+        return template
+    return walk(values[head], rest)

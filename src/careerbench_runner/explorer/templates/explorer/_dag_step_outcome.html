@@ -79,6 +79,10 @@ Expects: outcome (dag_queries.StepOutcome), anchor; optional: focus (bool).
     </div>
     {% endif %}
 
+    {% if outcome.output_text %}
+    <pre class="cb-code max-h-[260px]">{{ outcome.output_text }}</pre>
+    {% endif %}
+
     {% if outcome.tool_calls %}
     <div class="font-mono mt-3 text-[11px] uppercase tracking-[.06em] text-subtle">{{ outcome.tool_calls|length }} tool call{{ outcome.tool_calls|length|pluralize }}</div>
     <ul class="mt-1.5 flex flex-col gap-1.5">

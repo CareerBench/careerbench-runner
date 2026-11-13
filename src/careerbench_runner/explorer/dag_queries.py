@@ -21,7 +21,7 @@ from careerbench_runner.evals.dag.spec import ordered_steps
 from careerbench_runner.evals.tool_servers import describe_tools
 from careerbench_runner.jobs.models import EvalRun
 
-STEP_TYPE_LABELS = {"llm": "LLM call", "decision": "Decision model", "python": "Python function"}
+STEP_TYPE_LABELS = {"llm": "LLM call", "decision": "Decision model", "python": "Python function", "tool": "Tool call"}
 STATUS_LABELS = {"ran": "Ran", "skipped": "Skipped", "error": "Failed", "not_run": "Not run"}
 CONDITION_OPS = {"eq": "=", "ne": "≠", "lt": "<", "le": "≤", "gt": ">", "ge": "≥", "in": "in"}
 
@@ -97,6 +97,8 @@ class DagGraph:
 def step_model_label(step: dict[str, Any]) -> str:
     if step.get("type") == "python":
         return "python"
+    if step.get("type") == "tool":
+        return f"{step.get('server')}/{step.get('tool')}"
     if step.get("type") == "decision":
         return step.get("model") or settings.DECISION_MODEL
     return step.get("model") or "each judge's model"
@@ -206,6 +208,17 @@ class StepDefinition:
     function_file: str = ""
     function_name: str = ""
     function_source: str = ""
+    server: str = ""
+    tool: str = ""
+    for_each: str = ""
+    arguments: list[tuple[str, str]] = field(default_factory=list)
+
+
+def argument_text(value: Any) -> str:
+    """A tool argument as written: a reference or template as is, a literal as JSON."""
+    if isinstance(value, str):
+        return value
+    return json.dumps(value, ensure_ascii=False)
 
 
 def condition_text(condition: Any) -> str:
@@ -293,6 +306,14 @@ def step_definitions(spec: dict[str, Any], render_prompt: Callable[[str, str], A
             view.prompt = render_prompt(view.prompt_text, f"step-{step_id}-")
         if kind == "decision":
             view.decision = decision_view(step.get("decision") or {})
+        if kind == "tool":
+            view.server = step.get("server") or ""
+            view.tool = step.get("tool") or ""
+            for_each = step.get("for_each") or {}
+            if for_each:
+                view.for_each = f"one call per item of {for_each.get('in')} (as {for_each.get('as')})"
+            for name, value in (step.get("arguments") or {}).items():
+                view.arguments.append((name, argument_text(value)))
         views.append(view)
     return views
 
@@ -323,6 +344,7 @@ class StepOutcome:
     fields: list[Any]
     answers: list[AnswerView]
     tool_calls: list[dict[str, Any]]
+    output_text: str = ""
 
     @property
     def status_label(self) -> str:
@@ -378,11 +400,14 @@ def step_outcomes(spec: dict[str, Any], details: dict[str, Any], tool_calls: lis
         run = stored.get(step_id) or {}
         status = run.get("status") or "not_run"
         output = run.get("output")
-        fields, answers = [], []
+        fields, answers, output_text = [], [], ""
         if step.get("type") == "decision" and isinstance(output, dict) and status == "ran":
             answers = answer_views(output, run.get("trace") or {})
         elif isinstance(output, dict):
             fields = detail_fields(output, step.get("output_schema"))
+        elif status == "ran" and step.get("type") != "tool":
+            # A tool step's calls below already show each result, so only other steps print theirs.
+            output_text = json.dumps(output, ensure_ascii=False, indent=1)
         calls = []
         for call in tool_calls or []:
             if call.get("step") == step_id:
@@ -391,7 +416,7 @@ def step_outcomes(spec: dict[str, Any], details: dict[str, Any], tool_calls: lis
             id=step_id, type=step.get("type", ""), type_label=STEP_TYPE_LABELS.get(step.get("type", ""), ""),
             status=status, model=run.get("model") or step_model_label(step), duration=duration_text(run.get("duration_ms")),
             tokens=tokens_text(run.get("usage") or {}), error=run.get("error") or "", fields=fields, answers=answers,
-            tool_calls=calls,
+            tool_calls=calls, output_text=output_text,
         ))
     return outcomes
 

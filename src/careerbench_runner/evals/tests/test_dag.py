@@ -7,6 +7,7 @@ import json
 import tempfile
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
@@ -18,7 +19,7 @@ from careerbench_runner.content.models import EvalDefinition, Persona
 from careerbench_runner.evals import tool_servers
 from careerbench_runner.evals.dag import steps as dag_steps
 from careerbench_runner.evals.dag.executor import ERROR, RAN, SKIPPED, run_pair
-from careerbench_runner.evals.dag.refs import holds, render, resolve
+from careerbench_runner.evals.dag.refs import fill_template, holds, render, resolve, step_inputs
 from careerbench_runner.evals.dag.spec import SpecError, parse_spec, read_spec
 from careerbench_runner.evals.dag.steps import Slot, StepError, StepResult, build_questions
 from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
@@ -38,6 +39,11 @@ def score(input):
 """
 SLOT_A = Slot(provider="anthropic", model="claude-a", effort="medium")
 SLOT_B = Slot(provider="anthropic", model="claude-b", effort="medium")
+# One lookup per title the gate listed; added to stored_spec() as steps.lookups.
+LOOKUPS = {"type": "tool", "needs": ["gate"], "server": "ref", "tool": "lookup",
+           "for_each": {"in": "steps.gate.output.titles", "as": "title"},
+           "arguments": {"query": "{{title.query}}", "limit": 3, "codes": "steps.gate.output.codes"},
+           "output_schema": {"type": "array"}}
 
 
 def stored_spec(**overrides) -> dict:
@@ -91,6 +97,33 @@ class SpecTests(SimpleTestCase):
         with self.assertRaisesRegex(SpecError, "may not call 'other'"):
             parse_spec(stored_spec(**{"steps.score.input": {"answers": "steps.gate.tool_results.other"}}))
 
+    def test_a_tool_step_is_shared_and_later_steps_read_its_results(self) -> None:
+        spec = parse_spec(stored_spec(**{"steps.lookups": LOOKUPS,
+                                         "steps.score.needs": ["tied", "lookups"],
+                                         "steps.score.input": {"rows": "steps.lookups.tool_results.lookup"}}))
+        self.assertNotIn("lookups", spec.per_slot)
+        self.assertEqual(spec.steps["lookups"].server_entries(), [{"server": "ref", "allow": ["lookup"]}])
+
+    def test_a_tool_steps_fields_are_checked(self) -> None:
+        cases = {
+            "templates need for_each": {"for_each": None},
+            "for_each needs 'as'": {"for_each": {"in": "steps.gate.output.titles", "as": "steps"}},
+            "templates read the for_each item 'title'": {"arguments": {"query": "{{other.query}}"}},
+            "takes arguments, not prompt": {"prompt": "Look it up"},
+            "a tool step has no model": {"model": "anthropic/claude-a"},
+            "is not among its needs": {"arguments": {"rule": "steps.score.output.rule"}},
+        }
+        for message, fields in cases.items():
+            with self.subTest(message), self.assertRaisesRegex(SpecError, message):
+                parse_spec(stored_spec(**{"steps.lookups": {**LOOKUPS, **fields}}))
+
+    def test_only_tool_steps_take_tool_fields_and_their_results_name_their_tool(self) -> None:
+        with self.assertRaisesRegex(SpecError, "only tool steps take"):
+            parse_spec(stored_spec(**{"steps.extract.server": "ref"}))
+        with self.assertRaisesRegex(SpecError, "may not call 'other'"):
+            parse_spec(stored_spec(**{"steps.lookups": LOOKUPS, "steps.score.needs": ["tied", "lookups"],
+                                      "steps.score.input": {"rows": "steps.lookups.tool_results.other"}}))
+
     def test_each_type_needs_its_own_field_and_an_output_schema(self) -> None:
         spec = stored_spec()
         del spec["steps"]["score"]["function"], spec["steps"]["tied"]["output_schema"]
@@ -134,6 +167,20 @@ class RefTests(SimpleTestCase):
 
     def test_render(self) -> None:
         self.assertEqual(render("{{a.name}} has {{a.codes}}; {{b}}", {"a": {"name": "x", "codes": ["1", "2"]}}), "x has 1, 2; {{b}}")
+
+    def test_a_lone_template_keeps_the_values_type(self) -> None:
+        item = {"title": {"codes": ["1", "2"], "name": "x"}}
+        self.assertEqual(fill_template("{{title.codes}}", item), ["1", "2"])
+        self.assertEqual(fill_template("find {{title.name}}", item), "find x")
+
+    def test_a_tool_steps_inputs_keep_templates_apart_from_resolved_values(self) -> None:
+        step = parse_spec(stored_spec(**{"steps.lookups": LOOKUPS})).steps["lookups"]
+        context = {"transcript": "T", "steps": {"gate": {"output": {"titles": [{"query": "a"}], "codes": ["{{title.query}}"]}}}}
+        self.assertEqual(step_inputs(step, context), {
+            "items": [{"query": "a"}],
+            "arguments": {"limit": 3, "codes": ["{{title.query}}"]},
+            "templates": {"query": "{{title.query}}"},
+        })
 
 
 class DecisionQuestionTests(SimpleTestCase):
@@ -279,6 +326,99 @@ class StepTypeTests(SimpleTestCase):
             async_to_sync(dag_steps.registry.get("python").run)(self.step("score"), {}, "T", SLOT_A, "v1")
 
 
+def tool_result(text: str, is_error: bool = False) -> SimpleNamespace:
+    return SimpleNamespace(content=[SimpleNamespace(type="text", text=text)], is_error=is_error, structured_content=None)
+
+
+class FakeToolClient:
+    """Stands in for ``open_tool_client``: answers each call with ``answer(tool, arguments)``."""
+
+    def __init__(self, answer, connect_error: Exception | None = None) -> None:
+        self.answer, self.connect_error = answer, connect_error
+        self.servers, self.calls = [], []
+
+    def __call__(self, server):
+        self.servers.append(server)
+        return self
+
+    async def __aenter__(self):
+        if self.connect_error:
+            raise self.connect_error
+        return self
+
+    async def __aexit__(self, *exc_info) -> bool:
+        return False
+
+    async def call_tool(self, tool, arguments):
+        self.calls.append((tool, arguments))
+        return await self.answer(tool, arguments)
+
+
+async def echo_query(tool, arguments):
+    return tool_result(json.dumps({"code": arguments.get("query", "").upper()}))
+
+
+@override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}})
+class ToolStepTests(SimpleTestCase):
+    GATE = {"titles": [{"query": "nurse"}, {"query": "welder"}], "codes": ["29-1141.00"]}
+
+    def run_step(self, client: FakeToolClient, gate_output: dict | None = None, **fields):
+        step = parse_spec(stored_spec(**{"steps.lookups": {**LOOKUPS, **fields}})).steps["lookups"]
+        context = {"transcript": "T", "steps": {"gate": {"output": gate_output or self.GATE, "tool_results": {}}}}
+        with patch.object(dag_steps, "open_tool_client", client), \
+                patch("careerbench_runner.evals.tool_auth.access_token", return_value="t"):
+            return async_to_sync(dag_steps.registry.get("tool").run)(step, step_inputs(step, context), "T", SLOT_A, "v1")
+
+    def test_one_call_per_item_over_one_session(self) -> None:
+        client = FakeToolClient(echo_query)
+        result = self.run_step(client)
+        self.assertEqual(client.calls, [("lookup", {"query": "nurse", "limit": 3, "codes": ["29-1141.00"]}),
+                                        ("lookup", {"query": "welder", "limit": 3, "codes": ["29-1141.00"]})])
+        self.assertEqual((len(client.servers), client.servers[0]["authorization_token"]), (1, "t"))
+        self.assertEqual(result.output, [{"item": {"query": "nurse"}, "result": {"code": "NURSE"}},
+                                         {"item": {"query": "welder"}, "result": {"code": "WELDER"}}])
+        self.assertEqual(result.tool_results, {"lookup": [{"code": "NURSE"}, {"code": "WELDER"}]})
+        self.assertEqual(result.model, "ref/lookup")
+        self.assertEqual([call["server"] for call in result.tool_calls], ["ref", "ref"])
+
+    def test_a_single_call_returns_its_result(self) -> None:
+        client = FakeToolClient(echo_query)
+        result = self.run_step(client, for_each=None, arguments={"query": "steps.gate.output.codes.0"},
+                               output_schema={"type": "object", "required": ["code"]})
+        self.assertEqual(client.calls, [("lookup", {"query": "29-1141.00"})])
+        self.assertEqual(result.output, {"code": "29-1141.00"})
+
+    def test_an_empty_list_makes_no_call(self) -> None:
+        client = FakeToolClient(echo_query)
+        for gate_output in ({"titles": [], "codes": []}, {"codes": []}):
+            with self.subTest(gate_output):
+                self.assertEqual(self.run_step(client, gate_output=gate_output).output, [])
+        self.assertEqual(client.servers, [])
+
+    def test_an_error_result_fails_the_step_and_keeps_the_calls(self) -> None:
+        async def fail_on_welder(tool, arguments):
+            if arguments["query"] == "welder":
+                return tool_result("unknown title", is_error=True)
+            return await echo_query(tool, arguments)
+
+        with self.assertRaisesRegex(StepError, "lookup returned an error: unknown title") as raised:
+            self.run_step(FakeToolClient(fail_on_welder))
+        self.assertEqual([call["is_error"] for call in raised.exception.tool_calls], [False, True])
+
+    @override_settings(DAG_TOOL_TIMEOUT_S=0.05)
+    def test_a_slow_server_is_a_step_error(self) -> None:
+        async def slow(tool, arguments):
+            await asyncio.sleep(1)
+
+        with self.assertRaisesRegex(StepError, "didn't answer within 0.1s"):
+            self.run_step(FakeToolClient(slow))
+
+    def test_a_connection_failure_is_a_step_error(self) -> None:
+        client = FakeToolClient(echo_query, connect_error=httpx.ConnectError("refused"))
+        with self.assertRaisesRegex(StepError, "calling ref.lookup failed: .*refused"):
+            self.run_step(client)
+
+
 class FakeStep(dag_steps.StepType):
     """Answers from a table keyed by (step, slot model); records every call."""
 
@@ -412,6 +552,15 @@ class GuardTests(DagEvalFixture, TestCase):
     def test_an_unbound_server_in_a_step(self) -> None:
         with override_settings(FASTINO_API_KEY="k"):
             self.assertIn("ref", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
+
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
+    def test_an_unbound_server_in_a_tool_step(self) -> None:
+        dag = stored_spec(**{"steps.lookups": {**LOOKUPS, "server": "pathways"}})
+        EvalDefinition.objects.filter(pk=self.dag_eval.pk).update(dag=dag)
+        self.dag_eval.refresh_from_db()
+        self.assertEqual(tool_servers.eval_server_names(self.dag_eval), ["ref", "pathways"])
+        self.assertIn("pathways", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
+        self.assertIn("pathways", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
 
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="")
     def test_a_decision_step_needs_the_key(self) -> None:
