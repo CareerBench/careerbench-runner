@@ -91,6 +91,7 @@ Everything else is a hook with a default. Override what your advisor needs:
 | `create_target(payload)` | a static endpoint: `url` required, `ready` at once, `options` rejected | You start your own runtimes: read `payload.options` (your shape), create the `Target` as `provisioning`, queue the work, keep your own row one-to-one with it |
 | `describe(target)` | `None` | You have more to show than the row; the dict is `details` on the target in the API |
 | `request_teardown(target, force=)` | flips the status to `torn_down` | You started something that must be stopped |
+| `create_job_target(name, previous=)` | none: no target per dataset | Each dataset should get a runtime of its own. Create the row as `create_target` does and queue the work with `transaction.on_commit`. The Explorer then offers "New *label*" on the dataset form; the job is built against the `provisioning` row, starts from `mark_ready` and is torn down when the dataset ends. `previous` is the dataset's earlier target when a resume replaces one that is gone |
 | `admin_inlines()` | `()` | Your row deserves a panel on the Target admin page |
 | `validate_goals(goals)` | no-op | Some goals cannot run against this advisor; raise `ValueError` at job submission. `load-content` also calls it, one goal at a time, and prints each refusal as a warning |
 | `validate_target_options(options)` | rejects any options | Jobs may pass per-job knobs (`SyntheticJob.target_options`); return the normalised dict |
@@ -100,7 +101,10 @@ Everything else is a hook with a default. Override what your advisor needs:
 An interface that provisions keeps everything about it in its own app (a runtime
 model one-to-one with `Target`, a lifecycle service, Celery tasks on a queue of
 its own, a reaper, provisioner classes with `provision`, `health`, `teardown`);
-the core only ever sees the `Target` row and the hooks.
+the core only ever sees the `Target` row and the hooks. When a runtime answers,
+call `TargetService().mark_ready(target, url)`; when it never will,
+`TargetService().mark_failed(target, reason)`. Both move the row out of
+`provisioning` and start, or fail, the datasets waiting for it.
 
 ## 3. The app
 

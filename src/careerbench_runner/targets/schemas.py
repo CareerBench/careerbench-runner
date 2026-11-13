@@ -51,6 +51,7 @@ class TargetOutputSchema(Schema):
     interface: str
     url: str
     status: str
+    job_scoped: bool = Field(False, description="Started for one dataset and torn down when it ends")
     details: dict[str, Any] | None = Field(
         None, description="What the interface knows about this target beyond the row (a provisioned runtime, say); null otherwise"
     )

@@ -532,7 +532,9 @@ def whole_number(raw: object) -> int:
     return max(0, number)
 
 
-def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[queries.TargetRow]) -> dict:
+def generate_summary(
+    form: JobForm, pools: list[ContentPool], target_rows: list[queries.TargetRow | queries.NewTargetRow]
+) -> dict:
     """The "What will run" card's first paint; job_new.html recomputes the same values as the form changes."""
     persona_count = pools[0].count
     goal_count = pools[1].count
@@ -551,7 +553,7 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
     chosen_target = str(form["target"].value() or "")
     target_name = "—"
     for row in target_rows:
-        if str(row.uuid) == chosen_target:
+        if row.value == chosen_target:
             target_name = row.name
     slug = slugify(form["job_name"].value() or "")
 
@@ -577,7 +579,7 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
 
 def render_job_new(request: HttpRequest, form: JobForm) -> HttpResponse:
     pools = form.pools()
-    target_rows = []
+    target_rows: list[queries.TargetRow | queries.NewTargetRow] = queries.list_new_target_rows()
     for row in queries.list_target_rows():
         if row.is_ready:
             target_rows.append(row)
@@ -607,7 +609,7 @@ def default_job_target(requested: str) -> str:
         return str(TargetService().default().uuid)
     except NoDefaultTarget:
         pass
-    first_ready = Target.objects.filter(status=TargetStatus.READY).order_by("name").first()
+    first_ready = Target.objects.filter(status=TargetStatus.READY, job_scoped=False).order_by("name").first()
     if first_ready is None:
         return ""
     return str(first_ready.uuid)
@@ -635,15 +637,22 @@ def job_new(request: HttpRequest) -> HttpResponse:
         )
         return render(request, "explorer/job_review.html", {"form": form, "review": review})
 
+    new_target = form.new_target
     try:
-        accepted = JobSubmissionService().submit(form.to_schema())
+        if new_target:
+            accepted = JobSubmissionService().submit_on_new_target(form.to_schema(), new_target.interface)
+        else:
+            accepted = JobSubmissionService().submit(form.to_schema())
     except ConcurrencyLimitReached as exc:
         form.add_error(None, concurrency_message(exc))
     except ValueError as exc:
         form.add_error(None, str(exc))
     else:
         total = accepted.transcripts_total
-        messages.success(request, f"Dataset started: {total} conversation{'s' if total != 1 else ''} queued.")
+        started = f"Dataset started: {total} conversation{'s' if total != 1 else ''} queued."
+        if new_target:
+            started += f" They begin once its {new_target.interface_label} advisor is up."
+        messages.success(request, started)
         return redirect("explorer:job_detail", accepted.synthetic_job_id)
     return render_job_new(request, form)
 

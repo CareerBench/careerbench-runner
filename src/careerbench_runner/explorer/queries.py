@@ -2466,6 +2466,10 @@ class TargetRow:
         return self.status == TargetStatus.READY
 
     @property
+    def value(self) -> str:
+        return str(self.uuid)
+
+    @property
     def usage(self) -> str:
         """"3 datasets · last used Oct 28", or "Not used yet"."""
         if not self.job_count:
@@ -2490,9 +2494,38 @@ def describe_target(target: Target) -> dict:
     return registry.get(target.interface).describe(target) or {}
 
 
-def list_target_rows() -> list[TargetRow]:
+NEW_TARGET_PREFIX = "new:"
+
+
+@dataclass(frozen=True)
+class NewTargetRow:
+    """The dataset form's option to start a target for that dataset alone (``create_job_target``)."""
+
+    interface: str
+    interface_label: str
+    detail: str = "Starts for this dataset and stops when it finishes"
+
+    @property
+    def value(self) -> str:
+        return NEW_TARGET_PREFIX + self.interface
+
+    @property
+    def name(self) -> str:
+        return f"New {self.interface_label}"
+
+
+def list_new_target_rows() -> list[NewTargetRow]:
     rows = []
-    targets = Target.objects.annotate(job_count=Count("jobs"), last_used=Max("jobs__created_at"))
+    for interface in registry.all():
+        if interface.offers_job_targets:
+            rows.append(NewTargetRow(interface=interface.key, interface_label=interface.display_name))
+    return rows
+
+
+def list_target_rows() -> list[TargetRow]:
+    """Targets people created; a dataset's own targets show on the dataset instead."""
+    rows = []
+    targets = Target.objects.filter(job_scoped=False).annotate(job_count=Count("jobs"), last_used=Max("jobs__created_at"))
     for target in targets.order_by("-created_at"):
         interface_label = target.interface
         if target.interface in registry:
@@ -2540,7 +2573,12 @@ def account_name(provider: str) -> str:
     return PROVIDER_ACCOUNTS.get(provider, provider)
 
 
-def advisor_cost_text(target: Target) -> str:
+def advisor_cost_text(target: Target | NewTargetRow) -> str:
+    if isinstance(target, NewTargetRow):
+        return (
+            f"A new {target.interface_label} advisor starts for this dataset and stops when it finishes. "
+            "Its replies may be billed to whoever runs it; check before running a large job."
+        )
     details = describe_target(target)
     model = details.get("model", "")
     if target.interface == "anthropic":
@@ -2621,7 +2659,7 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
 
 
 def job_estimate_text(
-    target: Target, conversations: int, persona_llm: dict, judge_estimate: EvalRunEstimate | None
+    target: Target | NewTargetRow, conversations: int, persona_llm: dict, judge_estimate: EvalRunEstimate | None
 ) -> str:
     """The learner side, plus the auto-evaluate run when there is one; the advisor's cost depends on the target."""
     persona_model = persona_llm.get("model_identifier", "")
@@ -2654,7 +2692,7 @@ def job_estimate_text(
 
 
 def build_job_cost_review(
-    target: Target,
+    target: Target | NewTargetRow,
     conversations: int,
     persona_llm: dict,
     judged_conversations: int | None,
@@ -2713,7 +2751,7 @@ def build_job_cost_review(
 
 
 def build_new_job_cost_review(
-    target: Target, conversations: int, persona_llm: dict | None, max_turns: int | None
+    target: Target | NewTargetRow, conversations: int, persona_llm: dict | None, max_turns: int | None
 ) -> CostReview:
     """A dataset started from the Explorer doesn't auto-evaluate (evaluations start from their own page).
 

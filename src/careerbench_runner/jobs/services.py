@@ -84,6 +84,11 @@ def choose_pairs(
     return pairs, spec or None
 
 
+def waits_for_target(target: Target) -> bool:
+    """A dataset's own target that is still starting: its job is built now and dispatched by mark_ready."""
+    return target.job_scoped and target.status == TargetStatus.PROVISIONING
+
+
 class JobBuilder:
     """Creates SyntheticJob and Transcript rows from a submission payload."""
 
@@ -114,7 +119,7 @@ class JobBuilder:
                 raise ValueError("No published goals loaded (goal_ids empty = all)")
 
         target = target or TargetService().resolve(submission.target_id)
-        if target.status != TargetStatus.READY:
+        if target.status != TargetStatus.READY and not waits_for_target(target):
             raise ValueError(
                 f"Target {target.name} is not ready (status={target.status})"
             )
@@ -438,6 +443,22 @@ class JobSubmissionService:
         self.gate.check(queues.queue_for_interface(target.interface))
         job, transcripts = self.builder.build(submission, target=target)
         self.dispatcher.dispatch(transcripts)
+        return self.accepted(job, transcripts)
+
+    def submit_on_new_target(self, submission: JobSubmissionSchema, interface_key: str) -> JobAcceptedSchema:
+        """Start a target for this dataset alone; the conversations wait for it to come up."""
+        interface = registry.get(interface_key)
+        self.gate.check(queues.queue_for_interface(interface.key))
+        with transaction.atomic():
+            target = TargetService().create_for_job(interface, submission.job_name)
+            submission = submission.model_copy(update={"target_id": target.uuid})
+            job, transcripts = self.builder.build(submission, target=target)
+        if not waits_for_target(target):
+            self.dispatcher.dispatch(transcripts)
+        return self.accepted(job, transcripts)
+
+    @staticmethod
+    def accepted(job: SyntheticJob, transcripts: list[Transcript]) -> JobAcceptedSchema:
         return JobAcceptedSchema(
             synthetic_job_id=job.uuid,
             status=job.status,
@@ -480,14 +501,19 @@ class JobResumeService:
             self.gate.check(queues.queue_for_interface(job.target.interface))
 
         with transaction.atomic():
+            # A dataset's own target is torn down when the dataset settles; resuming starts its replacement.
+            if job.target.job_scoped and job.target.status in (TargetStatus.FAILED, TargetStatus.TORN_DOWN):
+                interface = registry.get(job.target.interface)
+                job.target = TargetService().create_for_job(interface, job.name, previous=job.target)
             for transcript in incomplete:
                 self._reset_transcript(transcript)
-            job.status = JobStatus.IN_PROGRESS
+            job.status = JobStatus.PENDING if waits_for_target(job.target) else JobStatus.IN_PROGRESS
             job.completed_at = None
-            job.save(update_fields=["status", "completed_at", "updated_at"])
+            job.save(update_fields=["target", "status", "completed_at", "updated_at"])
 
         to_dispatch = list(job.transcripts.incomplete())
-        self.dispatcher.dispatch(to_dispatch)
+        if not waits_for_target(job.target):
+            self.dispatcher.dispatch(to_dispatch)
         return JobResumeAcceptedSchema(
             synthetic_job_id=job.uuid,
             status=job.status,

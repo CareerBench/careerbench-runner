@@ -112,6 +112,17 @@ returns it as the target's `details`, so a run can say exactly what it evaluated
 it may also give runtimes a TTL and reap them, and cap how many exist at once.
 The reference `echo` interface provisions nothing.
 
+## A target per dataset
+
+An interface that provisions can also start a target for one dataset alone
+(its `create_job_target` hook). The Explorer's dataset form then offers
+"New *label*" next to the ready targets. Starting the dataset creates the target,
+named after the dataset, and builds the job at once; the conversations wait until
+the target is `ready`, and fail with `target_failed` if it never is. When the
+dataset ends, completed, failed or partial, the target is torn down. Resuming a
+partial dataset starts a new one like it. These targets are marked `job_scoped`
+in the API and are left out of the Explorer's target lists.
+
 ## Lifecycle
 
 ```
@@ -121,7 +132,8 @@ POST /api/targets ──► provisioning ──► ready ──► torn_down
                                          DELETE / TTL reaper
 ```
 
-- `ready` is the only state a job accepts.
+- `ready` is the only state a job accepts, except a dataset's own target, which
+  is accepted while `provisioning`.
 - `DELETE /api/targets/{id}` refuses (409) while transcripts are pending or running,
   unless `force`. The row becomes `torn_down` immediately; the interface's
   `request_teardown` hook removes whatever it started.

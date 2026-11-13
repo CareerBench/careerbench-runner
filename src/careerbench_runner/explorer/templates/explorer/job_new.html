@@ -26,7 +26,7 @@
         <legend>2 &middot; Target</legend>
         {% for row in target_rows %}
         <label class="cb-pick">
-          <input type="radio" name="{{ form.target.html_name }}" value="{{ row.uuid }}" data-title="{{ row.name }}"{% if row.uuid|stringformat:"s" == chosen_target %} checked{% endif %}>
+          <input type="radio" name="{{ form.target.html_name }}" value="{{ row.value }}" data-title="{{ row.name }}"{% if row.value == chosen_target %} checked{% endif %}>
           <span class="cb-pick-dot" aria-hidden="true"></span>
           <span class="flex min-w-0 flex-col gap-0.5">
             <span class="cb-pick-title">{{ row.name }}</span>

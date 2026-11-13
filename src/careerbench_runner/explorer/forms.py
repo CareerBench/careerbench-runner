@@ -29,6 +29,7 @@ from careerbench_runner.explorer.pools import (
     build_pool,
     resolve_pool,
 )
+from careerbench_runner.explorer.queries import NewTargetRow, list_new_target_rows
 from careerbench_runner.jobs.enums import JobStatus, TranscriptStatus
 from careerbench_runner.jobs.models import SyntheticJob
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
@@ -204,17 +205,6 @@ class RunnerApiKeyForm(forms.Form):
     read_only = forms.BooleanField(required=False, help_text="Read-only keys can fetch results but not start paid work.")
 
 
-class TargetChoiceField(forms.ModelChoiceField):
-    def label_from_instance(self, target: Target) -> str:
-        details = {}
-        if target.interface in registry:
-            details = registry.get(target.interface).describe(target) or {}
-        model = details.get("model")
-        if model:
-            return f"{target.name} ({target.interface}, {model})"
-        return f"{target.name} ({target.interface})"
-
-
 class PersonaChoiceField(forms.ModelMultipleChoiceField):
     def label_from_instance(self, persona: Persona) -> str:
         return persona.name or persona.slug or str(persona.uuid)[:8]
@@ -276,9 +266,8 @@ class JobForm(forms.Form):
         label="Dataset name",
         widget=forms.TextInput(attrs={"placeholder": "e.g. Coach November baseline", "autocomplete": "off"}),
     )
-    target = TargetChoiceField(
-        queryset=Target.objects.none(), empty_label=None, to_field_name="uuid", widget=forms.RadioSelect
-    )
+    # A ready target's uuid, or NEW_TARGET_PREFIX + an interface that starts one per dataset.
+    target = forms.ChoiceField(choices=(), widget=forms.RadioSelect)
     persona_mode = forms.ChoiceField(choices=POOL_MODE_CHOICES, initial=MODE_ALL, widget=forms.RadioSelect)
     persona_label = LabelTokenField(required=False)
     personas = PersonaChoiceField(
@@ -313,7 +302,11 @@ class JobForm(forms.Form):
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
-        self.fields["target"].queryset = Target.objects.filter(status=TargetStatus.READY).order_by("name")
+        self.ready_targets = {
+            str(target.uuid): target for target in Target.objects.filter(status=TargetStatus.READY, job_scoped=False)
+        }
+        self.new_targets = {row.value: row for row in list_new_target_rows()}
+        self.fields["target"].choices = [(value, value) for value in [*self.ready_targets, *self.new_targets]]
         personas = without_demo(Persona.objects.filter(status=ContentStatus.PUBLISHED))
         goals = without_demo(GoalDefinition.objects.filter(status=ContentStatus.PUBLISHED))
         self.persona_rows = list(personas.order_by("name", "slug"))
@@ -326,6 +319,15 @@ class JobForm(forms.Form):
         self.fields["learner_model"].initial = settings.PERSONA_ROLEPLAYING_LLM
         self.chosen_personas: list[Persona] = []
         self.chosen_goals: list[GoalDefinition] = []
+
+    def clean_target(self) -> Target | NewTargetRow:
+        value = self.cleaned_data["target"]
+        return self.new_targets.get(value) or self.ready_targets[value]
+
+    @property
+    def new_target(self) -> NewTargetRow | None:
+        target = self.cleaned_data["target"]
+        return target if isinstance(target, NewTargetRow) else None
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
@@ -425,7 +427,7 @@ class JobForm(forms.Form):
             sample_size=sample_size,
             seed=seed,
             max_turns=data["max_turns"],
-            target_id=data["target"].uuid,
+            target_id=None if self.new_target else data["target"].uuid,
             persona_llm=self.persona_llm,
             auto_evaluate=False,
         )

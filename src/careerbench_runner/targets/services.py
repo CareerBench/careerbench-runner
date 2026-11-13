@@ -9,10 +9,13 @@ from __future__ import annotations
 import logging
 import uuid
 
+from django.utils import timezone
+from django.utils.text import slugify
+
 from careerbench_runner.jobs.enums import TranscriptStatus
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
-from careerbench_runner.targets.registry import UnknownTargetInterface, registry
+from careerbench_runner.targets.registry import TargetInterface, UnknownTargetInterface, registry
 from careerbench_runner.targets.schemas import TargetCreateSchema, TargetOutputSchema, TargetRefSchema
 
 logger = logging.getLogger(__name__)
@@ -80,6 +83,48 @@ class TargetService:
             raise ValueError(str(exc)) from exc
         return interface.create_target(payload)
 
+    def create_for_job(self, interface: TargetInterface, job_name: str, previous: Target | None = None) -> Target:
+        """A target only this dataset uses, named after it; torn down when the dataset ends."""
+        name = f"{slugify(job_name)[:200] or 'dataset'}-{uuid.uuid4().hex[:8]}"
+        target = interface.create_job_target(name, previous=previous)
+        Target.objects.filter(pk=target.pk).update(job_scoped=True)
+        target.job_scoped = True
+        return target
+
+    def mark_ready(self, target: Target, url: str) -> None:
+        """A provisioning target is up: record where, then start the datasets waiting for it."""
+        from careerbench_runner.jobs.enums import JobStatus
+        from careerbench_runner.jobs.models import SyntheticJob
+        from careerbench_runner.jobs.services import JobDispatcher
+
+        updated = Target.objects.filter(pk=target.pk, status=TargetStatus.PROVISIONING).update(
+            url=url, status=TargetStatus.READY
+        )
+        if not updated:
+            return
+        dispatcher = JobDispatcher()
+        for job in SyntheticJob.objects.filter(target=target, status=JobStatus.PENDING):
+            dispatcher.dispatch(list(job.transcripts.filter(status=TranscriptStatus.PENDING)))
+
+    def mark_failed(self, target: Target, reason: str) -> None:
+        """A provisioning target never came up: fail the conversations waiting for it."""
+        from careerbench_runner.jobs.enums import JobStatus
+        from careerbench_runner.jobs.models import SyntheticJob
+        from careerbench_runner.jobs.services import JobStatusReconciler
+
+        updated = Target.objects.filter(pk=target.pk, status=TargetStatus.PROVISIONING).update(
+            status=TargetStatus.FAILED
+        )
+        if not updated:
+            return
+        logger.warning("Target %s failed to start: %s", target.name, reason)
+        for job in SyntheticJob.objects.filter(target=target, status=JobStatus.PENDING):
+            waiting = job.transcripts.filter(status=TranscriptStatus.PENDING)
+            waiting.update(status=TranscriptStatus.FAILED, completion_reason="target_failed", completed_at=timezone.now())
+            transcript = job.transcripts.first()
+            if transcript is not None:
+                JobStatusReconciler().reconcile(transcript)
+
     def has_active_work(self, target: Target) -> bool:
         from careerbench_runner.jobs.models import Transcript
 
@@ -114,6 +159,7 @@ def target_to_schema(target: Target) -> TargetOutputSchema:
         interface=target.interface,
         url=target.url,
         status=target.status,
+        job_scoped=target.job_scoped,
         details=details,
         created_at=target.created_at,
     )

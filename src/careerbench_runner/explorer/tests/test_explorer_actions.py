@@ -22,6 +22,8 @@ from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.interfaces.anthropic.models import AnthropicAdvisor
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.services import TargetService
+from careerbench_runner.targets.testing import temporary_interface
+from careerbench_runner.targets.tests.test_job_targets import Spawner
 
 DISPATCH = "careerbench_runner.jobs.services.JobDispatcher.dispatch"
 ADMISSION_CHECK = "careerbench_runner.jobs.admission.AdmissionGate.check"
@@ -376,6 +378,39 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Tick at least one persona.")
         self.assertNotContains(response, "This will incur costs")
+
+    def test_a_target_per_dataset_is_offered_and_the_ones_it_started_stay_hidden(self) -> None:
+        with temporary_interface(Spawner):
+            Target.objects.create(name="old-dataset-1a2b3c4d", interface="spawner", url="https://x.test", job_scoped=True)
+            form = self.client.get("/jobs/new/")
+            targets = self.client.get("/targets/")
+        self.assertContains(form, 'value="new:spawner" data-title="New Spawned echo"')
+        self.assertContains(form, "Starts for this dataset and stops when it finishes")
+        self.assertNotContains(form, "old-dataset-1a2b3c4d")
+        self.assertNotContains(targets, "old-dataset-1a2b3c4d")
+
+    def test_review_of_a_new_target_says_it_starts_with_the_dataset(self) -> None:
+        with temporary_interface(Spawner):
+            data = self.job_data(TargetService().default(), "review")
+            data["target"] = "new:spawner"
+            response = self.client.post("/jobs/new/", data)
+        self.assertContains(response, "New Spawned echo")
+        self.assertContains(response, "A new Spawned echo advisor starts for this dataset and stops when it finishes.")
+        self.assertContains(response, '<input type="hidden" name="target" value="new:spawner"', html=False)
+        self.assertFalse(Target.objects.filter(interface="spawner").exists())
+
+    def test_starting_on_a_new_target_queues_the_job_until_the_target_is_up(self) -> None:
+        with temporary_interface(Spawner), patch(DISPATCH) as dispatch:
+            data = self.job_data(TargetService().default(), "start")
+            data["target"] = "new:spawner"
+            response = self.client.post("/jobs/new/", data, follow=True)
+        job = SyntheticJob.objects.get(name="first-job")
+        self.assertRedirects(response, f"/jobs/{job.uuid}/")
+        self.assertContains(response, "They begin once its Spawned echo advisor is up.")
+        self.assertTrue(job.target.job_scoped)
+        self.assertEqual(job.target.status, TargetStatus.PROVISIONING)
+        self.assertEqual(job.transcripts.count(), 2)
+        dispatch.assert_not_called()
 
 
 START_EVAL_RUN = "careerbench_runner.evals.tasks.start_eval_run.delay"

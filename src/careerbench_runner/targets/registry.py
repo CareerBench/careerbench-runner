@@ -113,6 +113,21 @@ class TargetInterface:
 
         Target.objects.filter(pk=target.pk).update(status=TargetStatus.TORN_DOWN)
 
+    def create_job_target(self, name: str, previous: Target | None = None) -> Target:
+        """Start a target for one dataset; the Explorer offers it on the dataset form when overridden.
+
+        Optional. Create the row as ``create_target`` would, queueing any work with
+        ``transaction.on_commit``: the job is built in the same transaction, and
+        ``TargetService.mark_ready`` dispatches it once the target is up. ``previous``
+        is the dataset's earlier target, now gone, when a resume needs a new one:
+        start the same thing it ran (the same pinned content, say).
+        """
+        raise NotImplementedError(f"{type(self).__name__} starts no targets per dataset")
+
+    @property
+    def offers_job_targets(self) -> bool:
+        return type(self).create_job_target is not TargetInterface.create_job_target
+
     def admin_inlines(self) -> tuple[type[InlineModelAdmin], ...]:
         """Inlines the Target admin shows for targets of this interface."""
         return ()

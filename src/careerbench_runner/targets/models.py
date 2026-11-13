@@ -28,6 +28,10 @@ class Target(UUIDModel, TimestampedModel):
         default=TargetStatus.READY,
         db_index=True,
     )
+    job_scoped = models.BooleanField(
+        default=False,
+        help_text="Started for one dataset and torn down when it ends; hidden from target pickers.",
+    )
 
     class Meta:
         ordering = ["name"]
