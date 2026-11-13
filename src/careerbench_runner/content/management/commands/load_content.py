@@ -8,7 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from careerbench_runner.content.loader import ContentLoader
 
 class Command(BaseCommand):
-    help = "Load evals, goals and personas (published and proposed) and their labels from a content-repo checkout"
+    help = "Load evals, goals and personas (published, proposed and candidates) and their labels from a content-repo checkout"
 
     def add_arguments(self, parser) -> None:
         parser.add_argument(
@@ -24,23 +24,16 @@ class Command(BaseCommand):
         loader = ContentLoader(root)
         result = loader.load()
         self.stdout.write(self.style.SUCCESS(f"content commit: {result.commit} (branch {result.branch})"))
-        for label, counts in (
-            ("evals", result.evals),
-            ("goals", result.goals),
-            ("personas", result.personas),
-        ):
+        total_errors = 0
+        for label, counts in result.rows():
             self.stdout.write(
                 f"  {label}: created={counts.created} updated={counts.updated} "
-                f"skipped={counts.skipped} errors={len(counts.errors)}"
+                f"skipped={counts.skipped} deleted={counts.deleted} errors={len(counts.errors)}"
             )
             for err in counts.errors:
                 self.stdout.write(self.style.ERROR(f"    {err}"))
             for warning in counts.warnings:
                 self.stdout.write(self.style.WARNING(f"    {warning}"))
-        total_errors = (
-            len(result.evals.errors)
-            + len(result.goals.errors)
-            + len(result.personas.errors)
-        )
+            total_errors += len(counts.errors)
         if total_errors:
             raise CommandError(f"Finished with {total_errors} error(s)")

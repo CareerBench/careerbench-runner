@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.test import SimpleTestCase
 
-from careerbench_runner.content.labels import humanize_value, label_values, matches, parse_selection
+from careerbench_runner.content.labels import humanize_value, label_values, matches, parse_selection, value_display
 
 CRITICAL_GUIDANCE = {"priority": "critical", "skill_area": ["domain_guidance", "job_search"]}
 
@@ -52,3 +52,22 @@ class HumanizeTests(SimpleTestCase):
         self.assertEqual(humanize_value("confidence", "pending_validation"), "Pending validation")
         self.assertEqual(humanize_value("realism", "pending_validation"), "Pending validation")
         self.assertEqual(humanize_value("realism", "batch_validated_medium"), "Batch validated medium")
+
+
+class ValueDisplayTests(SimpleTestCase):
+    def test_a_mapping_value_gives_its_own_label_and_description(self) -> None:
+        spec = {"values": {"tradeoff": {"label": "Names costs and trade-offs", "description": "Lays out pros and cons."}}}
+        self.assertEqual(
+            value_display(spec, "theme", "tradeoff"), ("Names costs and trade-offs", "Lays out pros and cons.")
+        )
+
+    def test_a_string_value_is_its_description_and_the_label_is_humanized(self) -> None:
+        spec = {"values": {"job_search": "Finding, evaluating, and applying to roles."}}
+        self.assertEqual(
+            value_display(spec, "content_category", "job_search"),
+            ("Job search", "Finding, evaluating, and applying to roles."),
+        )
+
+    def test_a_value_missing_from_the_vocabulary_is_humanized(self) -> None:
+        self.assertEqual(value_display({}, "theme", "self"), ("Self", ""))
+        self.assertEqual(value_display({"values": {"tone": {}}}, "theme", "tone"), ("Tone", ""))

@@ -9,7 +9,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
-from careerbench_runner.explorer import bench_queries
+from careerbench_runner.explorer import bench_queries, candidate_queries
 
 START_HERE_PATH = Path(__file__).with_name("start_here.md")
 
@@ -65,3 +65,17 @@ def bench_persona(request: HttpRequest, slug: str) -> HttpResponse:
 def bench_goal(request: HttpRequest, slug: str) -> HttpResponse:
     page = bench_queries.goal_page(slug)
     return render(request, "explorer/bench_goal.html", {"page": page})
+
+
+@staff_member_required
+@require_GET
+def bench_candidates(request: HttpRequest, kind: str) -> HttpResponse:
+    page = candidate_queries.candidate_browse_page(kind, request.GET)
+    return render(request, "explorer/bench_browse.html", {"page": page})
+
+
+@staff_member_required
+@require_GET
+def bench_candidate(request: HttpRequest, kind: str, slug: str) -> HttpResponse:
+    page = candidate_queries.candidate_page(kind, slug)
+    return render(request, "explorer/bench_candidate.html", {"page": page})

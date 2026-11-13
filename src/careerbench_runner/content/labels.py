@@ -15,24 +15,32 @@ from careerbench_runner.content.models import ContentSnapshot
 
 LabelSelection = dict[str, list[str]]
 
-# Shown to people instead of the raw dimension key, per kind.
+PERSONA_DIMENSION_TITLES = {
+    "career_stage": "Career stage",
+    "region": "Region",
+    "engagement_style": "How they engage",
+    "realism": "Realism",
+}
+
+GOAL_DIMENSION_TITLES = {
+    "content_category": "Topic",
+    "goal_type": "Goal type",
+    "journey_stage": "Journey stage",
+}
+
+# Shown to people instead of the raw dimension key, per kind. Candidate kinds are keyed
+# "candidate_<kind>" so their pages can title a dimension differently from the bench's.
 DIMENSION_TITLES = {
     "evals": {
         "content_category": "Career topic",
         "skill_area": "Skill area",
         "confidence": "Judge confidence",
     },
-    "personas": {
-        "career_stage": "Career stage",
-        "region": "Region",
-        "engagement_style": "How they engage",
-        "realism": "Realism",
-    },
-    "goals": {
-        "content_category": "Topic",
-        "goal_type": "Goal type",
-        "journey_stage": "Journey stage",
-    },
+    "personas": PERSONA_DIMENSION_TITLES,
+    "goals": GOAL_DIMENSION_TITLES,
+    "candidate_evals": {"theme": "Theme"},
+    "candidate_personas": PERSONA_DIMENSION_TITLES,
+    "candidate_goals": {**GOAL_DIMENSION_TITLES, "content_category": "Career topic"},
 }
 
 VALUE_LABELS = {
@@ -73,6 +81,21 @@ def humanize_value(dimension: str, value: str) -> str:
         return " ".join(titled)
     sentence = " ".join(words)
     return sentence[:1].upper() + sentence[1:]
+
+
+def value_display(spec: Mapping[str, Any], dimension: str, value: str) -> tuple[str, str]:
+    """A value's display label and description from its dimension's vocabulary entry.
+
+    A vocabulary value is either a description string (the bench's files) or a mapping with
+    its own ``label`` and ``description`` (candidate eval themes); without a label the value
+    is humanized.
+    """
+    described_values = spec.get("values") or {}
+    described = described_values.get(value)
+    if isinstance(described, Mapping):
+        label = str(described.get("label") or humanize_value(dimension, value))
+        return label, str(described.get("description") or "")
+    return humanize_value(dimension, value), str(described or "")
 
 
 def dimension_title(kind: str, dimension: str) -> str:
@@ -203,8 +226,7 @@ def facet_groups(
                 if passes_others:
                     counts[value] = counts.get(value, 0) + 1
 
-        described_values = spec.get("values") or {}
-        vocabulary_order = spec.get("order") or list(described_values)
+        vocabulary_order = spec.get("order") or list(spec.get("values") or {})
         ordered_values = [value for value in vocabulary_order if value in totals or value in selected]
         for value in sorted(totals):
             if value not in ordered_values:
@@ -219,11 +241,12 @@ def facet_groups(
             multiple=bool(spec.get("multiple", False)),
         )
         for value in ordered_values:
+            label, description = value_display(spec, dimension, value)
             group.options.append(
                 FacetOption(
                     value=value,
-                    label=humanize_value(dimension, value),
-                    description=str(described_values.get(value) or ""),
+                    label=label,
+                    description=description,
                     count=counts.get(value, 0),
                     total=totals.get(value, 0),
                     checked=value in selected,

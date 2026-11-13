@@ -10,7 +10,14 @@ from pathlib import Path
 from django.test import TestCase
 
 from careerbench_runner.content.loader import ContentLoader
-from careerbench_runner.content.models import ContentSnapshot, ContentStatus, EvalDefinition, GoalDefinition, Persona
+from careerbench_runner.content.models import (
+    Candidate,
+    ContentSnapshot,
+    ContentStatus,
+    EvalDefinition,
+    GoalDefinition,
+    Persona,
+)
 from careerbench_runner.targets.interfaces.echo.session import EchoSession
 from careerbench_runner.targets.protocol import TargetSession
 from careerbench_runner.targets.registry import TargetInterface, registry
@@ -182,3 +189,112 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         self.assertEqual(skill_area["position"], 0)
         self.assertEqual(skill_area["order"], ["job_search", "networking"])
         self.assertEqual(snapshot.vocabularies["personas"], {})
+
+    def test_a_content_commit_without_candidates_loads_none(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.candidate_evals.errors, [])
+        self.assertEqual(result.candidate_evals.created, 0)
+        self.assertFalse(Candidate.objects.exists())
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        self.assertEqual(snapshot.vocabularies["candidate_evals"], {})
+
+
+CANDIDATE_THEMES = """dimensions:
+  theme:
+    description: The coaching behaviors the candidate eval is about.
+    multiple: true
+    values:
+      clarify:
+        label: Asks clarifying questions / gathers context
+        description: Asks for missing context.
+      tone:
+        label: Empathy, encouragement and non-judgement
+        description: Acknowledges feelings.
+"""
+
+
+class CandidateLoaderTests(TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.bench_goal_id = uuid.uuid4()
+        self.eval_id, self.persona_id, self.goal_id = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+        bench_goal = self.root / "goals" / "bench_goal"
+        bench_goal.mkdir(parents=True)
+        (bench_goal / "goal.md").write_text(f"---\nid: {self.bench_goal_id}\nname: Bench goal\nstatus: published\n---\nDo it.\n")
+
+        candidates = self.root / "candidates"
+        self.write_candidate("evals", "asks_field_first", "eval.md", self.eval_id, "Asks field first", "A good response asks.")
+        self.write_candidate("personas", "appalachian_aspiring_welder", "persona.md", self.persona_id, "Cody", "**Summary**: Cody.")
+        self.write_candidate("goals", "start_a_welding_career", "goal.md", self.goal_id, "Start a welding career", "**Scenario**: Weld.")
+        (candidates / "evals" / "eval_labels.yml").write_text("evals:\n  asks_field_first:\n    theme: [clarify, tone]\n")
+        (candidates / "personas" / "persona_labels.yml").write_text(
+            "personas:\n  appalachian_aspiring_welder:\n    career_stage: early_career\n"
+        )
+        theme_dir = candidates / "evals" / "_schemas" / "content"
+        theme_dir.mkdir(parents=True)
+        (theme_dir / "labels.yml").write_text(CANDIDATE_THEMES)
+        (candidates / "evals" / "_example").mkdir()
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def write_candidate(self, kind: str, slug: str, filename: str, content_id: uuid.UUID, name: str, body: str) -> None:
+        folder = self.root / "candidates" / kind / slug
+        folder.mkdir(parents=True)
+        (folder / filename).write_text(f"---\nid: {content_id}\nname: {name}\ndescription: About {name}.\n---\n\n{body}\n")
+
+    def test_candidates_load_with_their_labels_and_body(self) -> None:
+        result = ContentLoader(self.root).load()
+        for _label, counts in result.rows():
+            self.assertEqual(counts.errors, [])
+        self.assertEqual(
+            (result.candidate_evals.created, result.candidate_personas.created, result.candidate_goals.created), (1, 1, 1)
+        )
+        candidate_eval = Candidate.objects.get(kind="evals")
+        self.assertEqual(candidate_eval.content_id, self.eval_id)
+        self.assertEqual(candidate_eval.slug, "asks_field_first")
+        self.assertEqual(candidate_eval.description, "About Asks field first.")
+        self.assertEqual(candidate_eval.body, "A good response asks.")
+        self.assertEqual(candidate_eval.labels, {"theme": ["clarify", "tone"]})
+        persona = Candidate.objects.get(kind="personas")
+        self.assertEqual(persona.labels, {"career_stage": "early_career"})
+        goal = Candidate.objects.get(kind="goals")
+        self.assertEqual(goal.labels, {})
+
+    def test_candidates_never_land_in_the_bench_tables(self) -> None:
+        ContentLoader(self.root).load()
+        self.assertEqual(list(GoalDefinition.objects.values_list("content_id", flat=True)), [self.bench_goal_id])
+        self.assertFalse(EvalDefinition.objects.exists())
+        self.assertFalse(Persona.objects.exists())
+
+    def test_the_theme_vocabulary_is_stored_with_names_and_definitions(self) -> None:
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        theme = snapshot.vocabularies["candidate_evals"]["theme"]
+        self.assertEqual(theme["order"], ["clarify", "tone"])
+        self.assertEqual(theme["values"]["clarify"]["label"], "Asks clarifying questions / gathers context")
+
+    def test_a_removed_folder_deletes_its_row_and_a_reload_skips_the_rest(self) -> None:
+        ContentLoader(self.root).load()
+        _git(self.root, "rm", "-q", "-r", "candidates/goals/start_a_welding_career")
+        _git(self.root, "commit", "-q", "-m", "promote the goal")
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.candidate_goals.deleted, 1)
+        self.assertEqual(result.candidate_evals.skipped, 1)
+        self.assertFalse(Candidate.objects.filter(kind="goals").exists())
+        self.assertTrue(Candidate.objects.filter(kind="evals").exists())
+
+    def test_a_folder_that_fails_to_load_keeps_its_previous_row(self) -> None:
+        ContentLoader(self.root).load()
+        broken = self.root / "candidates" / "personas" / "appalachian_aspiring_welder" / "persona.md"
+        broken.write_text("---\nid: not-a-uuid\nname: Cody\n---\nBody.\n")
+        _git(self.root, "commit", "-q", "-am", "break it")
+        result = ContentLoader(self.root).load()
+        self.assertEqual(len(result.candidate_personas.errors), 1)
+        self.assertEqual(result.candidate_personas.deleted, 0)
+        self.assertTrue(Candidate.objects.filter(kind="personas", content_id=self.persona_id).exists())
