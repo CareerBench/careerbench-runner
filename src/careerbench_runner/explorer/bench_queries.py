@@ -33,8 +33,19 @@ from careerbench_runner.content.models import (
 )
 
 KIND_EVALS = "evals"
+KIND_DYNAMIC_EVALS = "dynamic_evals"  # evals declared as steps: their own catalogue, with the evals' labels
 KIND_PERSONAS = "personas"
 KIND_GOALS = "goals"
+
+
+def label_kind(kind: str) -> str:
+    """The content type whose label vocabulary a browse page uses: dynamic evals are evals."""
+    return KIND_EVALS if kind == KIND_DYNAMIC_EVALS else kind
+
+
+def eval_kind(eval_definition: EvalDefinition) -> str:
+    """Which catalogue an eval is listed in."""
+    return KIND_DYNAMIC_EVALS if eval_definition.dag else KIND_EVALS
 
 # The facet groups each browse page offers, in sidebar order.
 BROWSE_DIMENSIONS = {
@@ -56,10 +67,23 @@ BROWSE_COPY = {
         "title": "Explore the evals",
         "lede": (
             "Each eval judges one behavior of an AI advisor across a whole conversation. Filter by career "
-            "topic, the skill being judged, or how far to trust the judge."
+            "topic, the skill being judged, or how far to trust the judge. Evals that judge in steps are "
+            "under Dynamic evals."
         ),
         "singular": "eval",
         "with_article": "an eval",
+        "noun": "evals",
+    },
+    KIND_DYNAMIC_EVALS: {
+        "title": "Explore the dynamic evals",
+        "lede": (
+            "Each dynamic eval judges a conversation in steps: model calls that read it and may look things "
+            "up, decision models that classify with a confidence, and Python that does the arithmetic. Filter "
+            "by career topic, the skill being judged, or how far to trust the judge."
+        ),
+        "singular": "dynamic eval",
+        "with_article": "a dynamic eval",
+        "noun": "dynamic evals",
     },
     KIND_PERSONAS: {
         "title": "Explore the personas",
@@ -70,6 +94,7 @@ BROWSE_COPY = {
         ),
         "singular": "persona",
         "with_article": "a persona",
+        "noun": "personas",
     },
     KIND_GOALS: {
         "title": "Explore the goals",
@@ -79,6 +104,7 @@ BROWSE_COPY = {
         ),
         "singular": "goal",
         "with_article": "a goal",
+        "noun": "goals",
     },
 }
 
@@ -154,6 +180,7 @@ class BenchCard:
     confidence: str = ""
     confidence_label: str = ""
     meter: list[bool] = field(default_factory=list)
+    step_summary: str = ""  # dynamic evals: "5 steps: 2 LLM, 1 decision, 2 Python"
     # Personas and goals
     initials: str = ""
     tint: int = 0
@@ -270,7 +297,24 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
         confidence=confidence,
         confidence_label=content_labels.humanize_value("confidence", confidence),
         meter=confidence_meter(confidence),
+        step_summary=step_summary(eval_definition.dag),
     )
+
+
+STEP_TYPE_NAMES = {"llm": "LLM", "decision": "decision", "python": "Python"}
+
+
+def step_summary(dag: Mapping[str, Any] | None) -> str:
+    """"5 steps: 2 LLM, 1 decision, 2 Python" for an eval declared as steps; empty for any other."""
+    steps = (dag or {}).get("steps") or {}
+    if not steps:
+        return ""
+    counts: dict[str, int] = {}
+    for step in steps.values():
+        kind = str(step.get("type") or "")
+        counts[kind] = counts.get(kind, 0) + 1
+    parts = [f"{counts[kind]} {name}" for kind, name in STEP_TYPE_NAMES.items() if kind in counts]
+    return f"{len(steps)} step{'s' if len(steps) != 1 else ''}: {', '.join(parts)}"
 
 
 def persona_meta(labels: Mapping[str, list[str]], second_dimension: str) -> str:
@@ -322,9 +366,11 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
 
 def all_cards(kind: str) -> list[BenchCard]:
     cards = []
-    if kind == KIND_EVALS:
+    if kind in (KIND_EVALS, KIND_DYNAMIC_EVALS):
+        # Demo items are dropped across all evals first, so loading only dynamic evals still hides them.
         for eval_definition in without_demo(EvalDefinition.objects.all()):
-            cards.append(eval_card(eval_definition))
+            if eval_kind(eval_definition) == kind:
+                cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
         for persona in without_demo(Persona.objects.exclude(slug="")):
@@ -383,6 +429,7 @@ class BrowsePage:
     lede: str
     singular: str
     with_article: str
+    noun: str
     cards: list[BenchCard]
     groups: list[content_labels.FacetGroup]
     chips: list[ActiveChip]
@@ -432,11 +479,11 @@ def selection_from_params(dimensions: list[str], params: QueryDict) -> content_l
 
 
 def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
-    return selection_from_params(BROWSE_DIMENSIONS[kind], params)
+    return selection_from_params(BROWSE_DIMENSIONS[label_kind(kind)], params)
 
 
 def browse_sort(kind: str, params: QueryDict) -> str:
-    if kind != KIND_EVALS:
+    if label_kind(kind) != KIND_EVALS:
         return "name"
     requested = params.get("sort", EVAL_DEFAULT_SORT)
     known = [value for value, _label in EVAL_SORTS]
@@ -509,7 +556,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
             shown_count += 1
 
     sorts = []
-    if kind == KIND_EVALS:
+    if label_kind(kind) == KIND_EVALS:
         for value, label in EVAL_SORTS:
             sorts.append(SortOption(value=value, label=label, pressed=value == sort))
 
@@ -519,8 +566,9 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
     if candidate_count:
         tabs = browse_tabs(kind, published_count(cards), candidate_count, on_candidates=False)
 
-    vocab = content_labels.vocabulary(kind)
-    groups = facet_groups_with_live_counts(kind, cards, searched, selection, vocab, BROWSE_DIMENSIONS[kind])
+    labelled_as = label_kind(kind)
+    vocab = content_labels.vocabulary(labelled_as)
+    groups = facet_groups_with_live_counts(labelled_as, cards, searched, selection, vocab, BROWSE_DIMENSIONS[labelled_as])
     copy = BROWSE_COPY[kind]
     return BrowsePage(
         kind=kind,
@@ -528,6 +576,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         lede=copy["lede"],
         singular=copy["singular"],
         with_article=copy["with_article"],
+        noun=copy["noun"],
         cards=cards,
         groups=groups,
         chips=active_chips(selection),
@@ -539,7 +588,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         shown_count=shown_count,
         total_count=len(pool),
         content_version=content_version(),
-        card_dimensions=CARD_DIMENSIONS[kind],
+        card_dimensions=CARD_DIMENSIONS[labelled_as],
         tabs=tabs,
     )
 
@@ -713,6 +762,10 @@ class EvalPage:
     prompt: RenderedPrompt
     gate: RenderedPrompt | None
     labels: list[LabelLink]
+    catalogue_url: str = ""  # the browse page the eval is listed on: evals or dynamic evals
+    catalogue_name: str = ""
+    graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
+    steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
 
 
 @dataclass
@@ -773,8 +826,8 @@ def browse_url(kind: str, filters: Mapping[str, Iterable[str]]) -> str:
 def label_links(kind: str, labels: Mapping[str, list[str]]) -> list[LabelLink]:
     """One link per label value, to the browse page filtered to it. Vocabulary order."""
     links = []
-    for dimension in BROWSE_DIMENSIONS[kind]:
-        title = content_labels.dimension_title(kind, dimension)
+    for dimension in BROWSE_DIMENSIONS[label_kind(kind)]:
+        title = content_labels.dimension_title(label_kind(kind), dimension)
         for value in labels.get(dimension) or []:
             label = content_labels.humanize_value(dimension, value)
             url = browse_url(kind, {dimension: [value]})
@@ -877,14 +930,24 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
+    graph, steps = None, []
+    if eval_definition.dag:
+        from careerbench_runner.explorer import dag_queries
+
+        graph = dag_queries.layout(eval_definition.dag)
+        steps = dag_queries.step_definitions(eval_definition.dag, render_prompt)
     return EvalPage(
+        graph=graph,
+        steps=steps,
         eval_definition=eval_definition,
         card=card,
         confidence=confidence_card(eval_definition, card.confidence),
         judges=judges,
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
-        labels=label_links(KIND_EVALS, card.labels),
+        labels=label_links(eval_kind(eval_definition), card.labels),
+        catalogue_url=reverse(f"explorer:bench_{eval_kind(eval_definition)}"),
+        catalogue_name=BROWSE_COPY[eval_kind(eval_definition)]["noun"],
     )
 
 

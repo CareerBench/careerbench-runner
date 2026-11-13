@@ -13,6 +13,11 @@ sections:
       - {slug: concepts/targets, title: Targets, file: concepts/targets.md}
       - {slug: concepts/evals-and-content, title: Bench content and evals, file: concepts/evals-and-content.md}
       - {slug: concepts/personas, title: Personas, file: concepts/personas.md}
+  - title: Dynamic evals
+    pages:
+      - {slug: dynamic-evals/overview, title: Dynamic evals, file: dynamic-evals/overview.md}
+      - {slug: dynamic-evals/tool-servers, title: Tool servers, file: dynamic-evals/tool-servers.md}
+      - {slug: dynamic-evals/dags, title: Evals declared as steps, file: dynamic-evals/dags.md}
   - title: Architecture
     pages:
       - {slug: architecture/overview, title: System overview, file: architecture/overview.md}

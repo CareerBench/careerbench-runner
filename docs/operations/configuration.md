@@ -109,6 +109,20 @@ locally, the container environment in a deployment).
 | `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one |
 | `JUDGE_MODE` | `sync` | Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat) |
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
+| `JUDGE_TOOL_SERVERS` | `{}` | JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). llm steps reach the server through Anthropic's MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can't be run |
+| `JUDGE_TOOL_MAX_CONTINUATIONS` | `5` | Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn) |
+
+## Eval DAG steps
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DECISION_MODEL` | `fastino/glide` | Decision model for an eval's decision steps that don't name one (vendor/model) |
+| `FASTINO_API_KEY` | *(empty)* | Fastino API key: decision steps on fastino/* models need it |
+| `FASTINO_BASE_URL` | `https://api.fastino.ai` | Fastino API base URL |
+| `DECISION_TIMEOUT_S` | `60.0` | Seconds a decision-model request may take |
+| `DAG_PYTHON_STEPS_ENABLED` | `1` | 1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one |
+| `DAG_PYTHON_TIMEOUT_S` | `30.0` | Seconds a python step may run before its row is an error |
+| `DAG_MAX_STEPS` | `20` | Most steps an eval.yml may declare |
 
 ## Documentation
 

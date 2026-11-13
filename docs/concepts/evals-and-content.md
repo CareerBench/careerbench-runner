@@ -93,7 +93,8 @@ deleted because existing transcripts and eval results point at them.
 ```
 
 - ``eval_ids``: omit / null / `[]` = **all** published evals; otherwise only those content ids
-- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI is only an optional additional judge; the applicability gate is Anthropic only (the persona can also run on OpenRouter)
+- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI is only an optional additional judge; the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
+- An eval whose `applicability.md` frontmatter has its own `judge_config` (single, majority vote or panel, OpenAI members allowed) is gated by those judges when the run uses each eval's configured judges; with several, the majority decides, and a failed vote only errors the pair when the rest can't reach a majority. Other gates, and every gate of an override run, use the run's applicability model
 - Default panel from `JUDGE_PANEL` when `judges` omitted (a single Anthropic judge unless the deployment overrides it)
 - Jobs submitted with `auto_evaluate` (the default) run this evaluation automatically when generation finishes, using the judges / evals / mode stored on the job if the generate payload set them. `POST /api/evaluate-job` is for manual jobs, re-judging, or overriding that snapshot
 - One Celery task per chat×eval (`evals.run_pair`): applicability first, then panel judges in parallel (one per provider). One `EvalResult` per judge when applicable; a single N/A stub otherwise
@@ -113,7 +114,16 @@ pairs that passed the gate. Beat polls the batches, writes the verdicts with the
 tokens and cost the provider reports, resubmits what the provider failed or
 expired once, and settles the run through the same reconciler. Batches cost half
 and count against separate limits; they can take up to a day. Judges on a
-provider without a batch client run synchronously inside a batch run.
+provider without a batch client run synchronously inside a batch run, and so
+do gates with more than one judge.
+
+## Dynamic evals
+
+An eval can also be declared as steps in an `eval.yml`: `llm` steps that may call tools on
+an MCP server, `decision` steps that classify with a confidence, and `python` steps that do
+the arithmetic, each step's output stored with the result.
+[Dynamic evals](../dynamic-evals/overview.md) explains when to use one, with
+[Evals declared as steps](../dynamic-evals/dags.md) and [Tool servers](../dynamic-evals/tool-servers.md).
 
 ## Generate with goals
 

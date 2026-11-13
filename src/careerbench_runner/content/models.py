@@ -120,6 +120,19 @@ class EvalDefinition(UUIDModel, TimestampedModel):
     validation_stats = models.JSONField(null=True, blank=True, help_text="Agreement with expert labels, from judge.md frontmatter.")
     judge_body = models.TextField()
     applicability_body = models.TextField(blank=True, default="")
+    applicability_judge_config = models.JSONField(
+        null=True,
+        blank=True,
+        help_text=(
+            "The applicability gate's own judge (single, majority_vote or panel) from applicability.md "
+            "frontmatter. Null: the run's applicability model."
+        ),
+    )
+    dag = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="An eval declared as steps (eval.yml): the steps with every file they name inlined, and the verdict. Null for a judge.md eval.",
+    )
     content_hash = models.CharField(max_length=64)
     source_commit = models.CharField(max_length=64, blank=True, default="")
 

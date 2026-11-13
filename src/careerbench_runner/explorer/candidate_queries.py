@@ -173,6 +173,7 @@ def candidate_browse_page(kind: str, params: QueryDict) -> BrowsePage:
         lede=copy["lede"],
         singular=copy["singular"],
         with_article=copy["with_article"],
+        noun="candidates",
         cards=cards,
         groups=facet_groups_with_live_counts(title_kind(kind), cards, searched, selection, vocab, dimensions),
         chips=candidate_chips(selection, vocab),

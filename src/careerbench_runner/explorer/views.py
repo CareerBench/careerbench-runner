@@ -294,6 +294,32 @@ def eval_definition(
 
 
 @staff_member_required
+def eval_result(
+    request: HttpRequest, run_uuid: uuid.UUID, transcript_uuid: uuid.UUID, eval_id: uuid.UUID
+) -> HttpResponse:
+    run = _get_run(run_uuid)
+    try:
+        view = queries.build_eval_result(run, transcript_uuid, eval_id, focus_step=request.GET.get("step", ""))
+    except Exception as exc:  # noqa: BLE001 - surface as 404
+        raise Http404(str(exc)) from exc
+    return render(request, "explorer/_eval_result.html", {"view": view, "run": run})
+
+
+@staff_member_required
+def eval_steps(request: HttpRequest, run_uuid: uuid.UUID, eval_id: uuid.UUID) -> HttpResponse:
+    """An eval declared as steps, across a run: one row per conversation and judge slot, one column per step."""
+    from careerbench_runner.explorer.dag_queries import build_step_grid
+
+    run = _get_run(run_uuid)
+    try:
+        grid = build_step_grid(run, eval_id, queries.result_status)
+    except Exception as exc:  # noqa: BLE001 - surface as 404
+        raise Http404(str(exc)) from exc
+    summary = queries.build_run_summary(run, with_extremes=False)
+    return render(request, "explorer/eval_steps.html", {"grid": grid, "run": run, "summary": summary})
+
+
+@staff_member_required
 def conversation(
     request: HttpRequest, run_uuid: uuid.UUID, transcript_uuid: uuid.UUID
 ) -> HttpResponse:
