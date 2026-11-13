@@ -369,13 +369,12 @@ class ToolStepTests(SimpleTestCase):
                 patch("careerbench_runner.evals.tool_auth.access_token", return_value="t"):
             return async_to_sync(dag_steps.registry.get("tool").run)(step, step_inputs(step, context), "T", SLOT_A, "v1")
 
-    def test_one_call_per_item_in_parallel(self) -> None:
+    def test_one_call_per_item_over_one_session(self) -> None:
         client = FakeToolClient(echo_query)
         result = self.run_step(client)
-        self.assertCountEqual(client.calls, [("lookup", {"query": "nurse", "limit": 3, "codes": ["29-1141.00"]}),
-                                             ("lookup", {"query": "welder", "limit": 3, "codes": ["29-1141.00"]})])
-        self.assertEqual(len(client.servers), 2)
-        self.assertEqual(client.servers[0]["authorization_token"], "t")
+        self.assertEqual(client.calls, [("lookup", {"query": "nurse", "limit": 3, "codes": ["29-1141.00"]}),
+                                        ("lookup", {"query": "welder", "limit": 3, "codes": ["29-1141.00"]})])
+        self.assertEqual((len(client.servers), client.servers[0]["authorization_token"]), (1, "t"))
         self.assertEqual(result.output, [{"item": {"query": "nurse"}, "result": {"code": "NURSE"}},
                                          {"item": {"query": "welder"}, "result": {"code": "WELDER"}}])
         self.assertEqual(result.tool_results, {"lookup": [{"code": "NURSE"}, {"code": "WELDER"}]})

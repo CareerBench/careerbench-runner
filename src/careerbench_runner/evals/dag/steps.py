@@ -10,7 +10,7 @@ A step type turns ``(step, inputs, run context)`` into a ``StepResult``. The thr
 - ``python``: the eval's own function, compiled once per eval version and called in a
   worker thread with a timeout. It runs in-process: trusted content.
 - ``tool``: one MCP tool called by the Runner itself, with no model: once, or once per item
-  of a ``for_each`` list in parallel. Its results are recorded like an llm step's tool calls.
+  of a ``for_each`` list. Its results are recorded like an llm step's tool calls.
 """
 from __future__ import annotations
 
@@ -348,38 +348,24 @@ def planned_tool_calls(step: Step, inputs: dict[str, Any]) -> list[tuple[Any, di
 
 async def make_tool_calls(step: Step, server: dict[str, Any], planned: list[tuple[Any, dict[str, Any]]],
                           calls: list[dict[str, Any]], results: list[Any]) -> None:
-    """Every planned call in parallel, each on its own MCP session.
+    """Every planned call over one session, in order, stopping at the first error result.
 
-    Fills ``calls`` in planned order. Successful parses go into ``results`` in the same order;
-    if any call is an error, ``results`` stays short and the step fails after this returns.
+    Fills ``calls`` and ``results`` as it goes, so a failure part-way keeps the calls already made.
     """
-
-    async def run_one(arguments: dict[str, Any]) -> tuple[dict[str, Any], Any | None]:
-        async with open_tool_client(server) as client:
+    async with open_tool_client(server) as client:
+        for _item, arguments in planned:
             result = await client.call_tool(step.tool, arguments)
-        text = "\n".join(tool_result_texts(result))
-        is_error = bool(result.is_error)
-        record = {
-            "server": step.server,
-            "tool": step.tool,
-            "input": arguments,
-            "result": text,
-            "is_error": is_error,
-        }
-        if is_error:
-            return record, None
-        return record, parse_tool_result(result)
-
-    outcomes = await asyncio.gather(*[run_one(arguments) for _item, arguments in planned])
-    for record, parsed in outcomes:
-        calls.append(record)
-        if parsed is not None:
-            results.append(parsed)
+            text = "\n".join(tool_result_texts(result))
+            is_error = bool(result.is_error)
+            calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
+            if is_error:
+                return
+            results.append(parse_tool_result(result))
 
 
 @registry.register
 class ToolStep(StepType):
-    """One MCP tool called from the Runner, with no model: once, or once per ``for_each`` item in parallel."""
+    """One MCP tool called from the Runner, with no model: once, or once per ``for_each`` item, in order."""
 
     key = "tool"
 
@@ -409,10 +395,9 @@ class ToolStep(StepType):
                             tool_calls=stored_calls(calls)) from exc
 
         stored = stored_calls(calls)
-        for call in calls:
-            if call["is_error"]:
-                message = call["result"][:500]
-                raise StepError(f"step {step.id!r}: {step.tool} returned an error: {message}", tool_calls=stored)
+        if calls[-1]["is_error"]:
+            message = calls[-1]["result"][:500]
+            raise StepError(f"step {step.id!r}: {step.tool} returned an error: {message}", tool_calls=stored)
         if step.for_each:
             output = []
             for (item, _arguments), result in zip(planned, results, strict=True):
