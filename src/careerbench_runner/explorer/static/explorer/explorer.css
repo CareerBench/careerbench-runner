@@ -157,6 +157,25 @@ a.cb-card:hover { box-shadow: 0 2px 4px rgba(31, 42, 46, 0.06), 0 10px 28px rgba
 .cb-dim-engagement_style,
 .cb-dim-skill_area { --dim-color: #8A6FB8; }
 .cb-dim-content_category { --dim-color: #B5677E; }
+.cb-dim-theme { --dim-color: #A9772F; }
+
+/* Bench browse pages: the bench / candidates tabs under the page intro. */
+.cb-tabs { display: flex; gap: 28px; border-bottom: 1px solid var(--line); }
+.cb-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: -1px;
+  padding: 0 2px 12px;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-2);
+  font-size: 15px;
+  text-decoration: none;
+}
+.cb-tab:hover { color: var(--ink); }
+.cb-tab[aria-current="page"] { border-bottom-color: var(--accent); color: var(--ink); font-weight: 700; }
+.cb-tab-count { padding: 1px 8px; border-radius: 999px; background: var(--chip); color: var(--subtle); font-size: 12px; font-weight: 600; }
+.cb-tab[aria-current="page"] .cb-tab-count { background: var(--accent-tint); color: var(--accent); }
 
 .cb-progress {
   height: 6px;

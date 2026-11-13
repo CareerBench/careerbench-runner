@@ -23,7 +23,14 @@ from django.urls import reverse
 from markdown.extensions.toc import slugify as toc_slugify
 
 from careerbench_runner.content import labels as content_labels
-from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona, without_demo
+from careerbench_runner.content.models import (
+    Candidate,
+    ContentStatus,
+    EvalDefinition,
+    GoalDefinition,
+    Persona,
+    without_demo,
+)
 
 KIND_EVALS = "evals"
 KIND_PERSONAS = "personas"
@@ -73,6 +80,13 @@ BROWSE_COPY = {
         "singular": "goal",
         "with_article": "a goal",
     },
+}
+
+# The bench tab's label on each browse page; the other tab is "Candidates".
+BENCH_TAB_LABELS = {
+    KIND_EVALS: "Benchmark evals",
+    KIND_PERSONAS: "Personas",
+    KIND_GOALS: "Goals",
 }
 
 EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
@@ -346,6 +360,23 @@ class SortOption:
 
 
 @dataclass
+class Tab:
+    label: str
+    url: str
+    count: int
+    current: bool
+
+
+@dataclass
+class CandidateBanner:
+    """The candidate tab's note above the results, and the line at the foot of each card."""
+
+    title: str
+    text: str
+    card_footer: str = ""
+
+
+@dataclass
 class BrowsePage:
     kind: str
     title: str
@@ -365,15 +396,43 @@ class BrowsePage:
     content_version: str
     card_dimensions: list[str]
     default_sort: str = EVAL_DEFAULT_SORT
+    tabs: list[Tab] = field(default_factory=list)
+    is_candidate: bool = False
+    banner: CandidateBanner | None = None
 
 
-def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
+def published_count(cards: list[BenchCard]) -> int:
+    """The bench tab's count: what the page lists before "Show proposed" is ticked."""
+    return sum(1 for card in cards if not card.is_draft)
+
+
+def browse_tabs(kind: str, bench_count: int, candidate_count: int, on_candidates: bool) -> list[Tab]:
+    bench_tab = Tab(
+        label=BENCH_TAB_LABELS[kind],
+        url=reverse(f"explorer:bench_{kind}"),
+        count=bench_count,
+        current=not on_candidates,
+    )
+    candidate_tab = Tab(
+        label="Candidates",
+        url=reverse("explorer:bench_candidates", args=[kind]),
+        count=candidate_count,
+        current=on_candidates,
+    )
+    return [bench_tab, candidate_tab]
+
+
+def selection_from_params(dimensions: list[str], params: QueryDict) -> content_labels.LabelSelection:
     selection: content_labels.LabelSelection = {}
-    for dimension in BROWSE_DIMENSIONS[kind]:
+    for dimension in dimensions:
         values = [value for value in params.getlist(dimension) if value]
         if values:
             selection[dimension] = values
     return selection
+
+
+def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
+    return selection_from_params(BROWSE_DIMENSIONS[kind], params)
 
 
 def browse_sort(kind: str, params: QueryDict) -> str:
@@ -393,19 +452,19 @@ def text_matches(card: BenchCard, query: str) -> bool:
 
 
 def facet_groups_with_live_counts(
-    kind: str,
+    title_kind: str,
     every_card: list[BenchCard],
     live_cards: list[BenchCard],
     selection: content_labels.LabelSelection,
+    vocab: Mapping[str, Any],
+    dimensions: list[str],
 ) -> list[content_labels.FacetGroup]:
     """Options come from every card (so the page script can show them as search changes); counts
-    come from the cards that pass drafts and search."""
-    vocab = content_labels.vocabulary(kind)
-    dimensions = BROWSE_DIMENSIONS[kind]
+    come from the cards that pass drafts and search. ``title_kind`` picks the dimension titles."""
     every_labels = [card.labels for card in every_card]
     live_labels = [card.labels for card in live_cards]
-    groups = content_labels.facet_groups(kind, every_labels, selection, vocab, dimensions)
-    live_groups = content_labels.facet_groups(kind, live_labels, selection, vocab, dimensions)
+    groups = content_labels.facet_groups(title_kind, every_labels, selection, vocab, dimensions)
+    live_groups = content_labels.facet_groups(title_kind, live_labels, selection, vocab, dimensions)
 
     live_counts: dict[tuple[str, str], int] = {}
     for group in live_groups:
@@ -454,6 +513,14 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         for value, label in EVAL_SORTS:
             sorts.append(SortOption(value=value, label=label, pressed=value == sort))
 
+    # Without candidates of this kind the page keeps its single, tab-less view.
+    candidate_count = Candidate.objects.filter(kind=kind).count()
+    tabs = []
+    if candidate_count:
+        tabs = browse_tabs(kind, published_count(cards), candidate_count, on_candidates=False)
+
+    vocab = content_labels.vocabulary(kind)
+    groups = facet_groups_with_live_counts(kind, cards, searched, selection, vocab, BROWSE_DIMENSIONS[kind])
     copy = BROWSE_COPY[kind]
     return BrowsePage(
         kind=kind,
@@ -462,7 +529,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         singular=copy["singular"],
         with_article=copy["with_article"],
         cards=cards,
-        groups=facet_groups_with_live_counts(kind, cards, searched, selection),
+        groups=groups,
         chips=active_chips(selection),
         query=query,
         sort=sort,
@@ -473,6 +540,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         total_count=len(pool),
         content_version=content_version(),
         card_dimensions=CARD_DIMENSIONS[kind],
+        tabs=tabs,
     )
 
 

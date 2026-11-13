@@ -130,6 +130,40 @@ class EvalDefinition(UUIDModel, TimestampedModel):
         return self.slug
 
 
+class CandidateKind(models.TextChoices):
+    EVAL = "evals", "Eval"
+    PERSONA = "personas", "Persona"
+    GOAL = "goals", "Goal"
+
+
+class Candidate(UUIDModel, TimestampedModel):
+    """An item from candidates/<kind>/<slug>/ in the content repo: not human graded or validated.
+
+    Kept apart from the bench tables so job, evaluation and run code can never pick one up.
+    Nothing references a candidate, so the loader deletes rows whose folder is gone.
+    """
+
+    kind = models.CharField(max_length=16, choices=CandidateKind.choices)
+    content_id = models.UUIDField()
+    slug = models.CharField(max_length=255)
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default="")
+    body = models.TextField()
+    labels = models.JSONField(default=dict, blank=True, help_text="From candidates/<kind>/<kind>_labels.yml.")
+    content_hash = models.CharField(max_length=64)
+    source_commit = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=["kind", "content_id"], name="candidate_unique_kind_content_id"),
+            models.UniqueConstraint(fields=["kind", "slug"], name="candidate_unique_kind_slug"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind}/{self.slug}"
+
+
 class ContentSnapshot(models.Model):
     """One row per content load: which commit is loaded and the label vocabularies it ships.
 

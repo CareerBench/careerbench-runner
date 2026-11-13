@@ -1,0 +1,19 @@
+{% comment %}
+Candidate evals as one panel of criteria rows. Each row carries the same data attributes as a
+browse card, so facets.js filters and searches it the same way. Rows aren't links: the criterion
+is the whole candidate.
+{% endcomment %}
+<div class="cb-card flex flex-col divide-y divide-divider px-[22px] py-1.5" data-card-grid>
+  {% for card in page.cards %}
+  <div class="flex flex-col gap-2 py-4"
+       data-card
+       data-labels="{{ card.labels_json }}"
+       data-search="{{ card.search_text }}"
+       data-draft="false"
+       data-name="{{ card.name|lower }}"{% if not card.visible %}
+       hidden{% endif %}>
+    <span class="text-[15px] leading-[1.5]">{{ card.description }}</span>
+    {% if card.attributes %}{% include "explorer/_card_attributes.html" %}{% endif %}
+  </div>
+  {% endfor %}
+</div>

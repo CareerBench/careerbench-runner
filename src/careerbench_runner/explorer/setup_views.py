@@ -152,8 +152,7 @@ def load_bench_content(request: HttpRequest) -> dict:
     except FileNotFoundError as exc:
         messages.error(request, str(exc))
         return {}
-    load_rows = [("evals", result.evals), ("goals", result.goals), ("personas", result.personas)]
-    return {"load_result": result, "load_rows": load_rows}
+    return {"load_result": result, "load_rows": result.rows()}
 
 
 @admin_required

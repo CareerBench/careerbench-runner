@@ -18,9 +18,14 @@ form also works as a plain GET; facets.js keeps the counts live and filters with
       <span class="cb-facet-count" data-facet-count>{{ option.count }}</span>
     </label>
     {% endfor %}
+    {% if group.dimension == "theme" %}<p class="m-0 mt-1.5 px-1 text-[13px] text-subtle">Only themes used by a candidate are shown.</p>{% endif %}
   </fieldset>
   {% empty %}
+  {% if page.is_candidate %}
+  <p class="m-0 px-1 text-[14px] text-ink-2">These candidates have no labels yet.</p>
+  {% else %}
   <p class="m-0 px-1 text-[14px] text-ink-2">These {{ page.kind }} have no labels yet. The content's label file may be missing on this branch.</p>
+  {% endif %}
   {% endfor %}
-  <p class="m-0 px-1 text-[13px] text-subtle">Within a group, any match counts. Across groups, {{ page.with_article }} must match every group you use.</p>
+  <p class="m-0 px-1 text-[13px] text-subtle">Within a group, any match counts. Across groups, {{ page.with_article }} must match every group you use.{% if page.kind == "personas" %} Personas have no topic: a conversation’s topic comes from its goal.{% endif %}</p>
 </aside>

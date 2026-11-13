@@ -31,10 +31,15 @@ NAV_SECTIONS = {
     "settings": "settings",
 }
 
+# Candidate pages sit under the Evals, Personas or Goals section named by their URL's kind.
+CANDIDATE_URL_NAMES = frozenset({"bench_candidates", "bench_candidate"})
+
 
 def navigation(request: HttpRequest) -> dict[str, str]:
     match = request.resolver_match
     if match is None or match.namespace != "explorer":
         return {"nav_section": ""}
+    if match.url_name in CANDIDATE_URL_NAMES:
+        return {"nav_section": match.kwargs.get("kind", "")}
     section = NAV_SECTIONS.get(match.url_name, "")
     return {"nav_section": section}

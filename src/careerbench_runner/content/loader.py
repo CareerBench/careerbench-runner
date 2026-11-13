@@ -1,4 +1,4 @@
-"""Load content (published and proposed) from eval-persona-goal-content into Postgres."""
+"""Load content (published, proposed and candidates) from eval-persona-goal-content into Postgres."""
 from __future__ import annotations
 
 import logging
@@ -14,6 +14,7 @@ from django.conf import settings
 from django.db import models
 
 from careerbench_runner.content.models import (
+    Candidate,
     ContentSnapshot,
     ContentStatus,
     EvalDefinition,
@@ -33,12 +34,22 @@ LABEL_FILES = {
     "personas": "persona_labels.yml",
 }
 
+CANDIDATES_DIR = "candidates"
+
+# Per kind: the one Markdown file in each candidates/<kind>/<slug>/ folder.
+CANDIDATE_FILES = {
+    "evals": "eval.md",
+    "goals": "goal.md",
+    "personas": "persona.md",
+}
+
 
 @dataclass
 class LoadCounts:
     created: int = 0
     updated: int = 0
     skipped: int = 0
+    deleted: int = 0
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -50,6 +61,20 @@ class ContentLoadResult:
     evals: LoadCounts = field(default_factory=LoadCounts)
     goals: LoadCounts = field(default_factory=LoadCounts)
     personas: LoadCounts = field(default_factory=LoadCounts)
+    candidate_evals: LoadCounts = field(default_factory=LoadCounts)
+    candidate_goals: LoadCounts = field(default_factory=LoadCounts)
+    candidate_personas: LoadCounts = field(default_factory=LoadCounts)
+
+    def rows(self) -> list[tuple[str, LoadCounts]]:
+        """Every kind's counts with its display label, in report order."""
+        return [
+            ("evals", self.evals),
+            ("goals", self.goals),
+            ("personas", self.personas),
+            ("candidate evals", self.candidate_evals),
+            ("candidate goals", self.candidate_goals),
+            ("candidate personas", self.candidate_personas),
+        ]
 
 
 def _run_git(repo: Path, *args: str) -> str:
@@ -128,16 +153,23 @@ def content_status(meta: dict[str, Any]) -> str:
 
 
 def sync_row(
-    model: type[models.Model], content_id: uuid.UUID, fields: dict[str, Any], commit: str, counts: LoadCounts
+    model: type[models.Model],
+    content_id: uuid.UUID,
+    fields: dict[str, Any],
+    commit: str,
+    counts: LoadCounts,
+    scope: dict[str, Any] | None = None,
 ) -> models.Model:
     """Create the row or update only what changed.
 
     ``source_commit`` moves only with a real change, so loading a newer commit doesn't touch untouched items.
+    ``scope`` narrows the lookup and is set on a new row (candidates share one table across kinds).
     """
-    existing = model.objects.filter(content_id=content_id).first()
+    scope = scope or {}
+    existing = model.objects.filter(content_id=content_id, **scope).first()
     if existing is None:
         counts.created += 1
-        return model.objects.create(content_id=content_id, source_commit=commit, **fields)
+        return model.objects.create(content_id=content_id, source_commit=commit, **scope, **fields)
     changed = [name for name, value in fields.items() if getattr(existing, name) != value]
     if not changed:
         counts.skipped += 1
@@ -187,10 +219,16 @@ class ContentLoader:
         result.evals = self._load_evals(commit, self.labels_for("evals"))
         result.goals = self._load_goals(commit, goal_map, self.labels_for("goals"))
         result.personas = self._load_personas(commit, self.labels_for("personas"))
+        result.candidate_evals = self.load_candidates(commit, "evals")
+        result.candidate_goals = self.load_candidates(commit, "goals")
+        result.candidate_personas = self.load_candidates(commit, "personas")
 
         vocabularies = {}
         for kind in LABEL_FILES:
             vocabularies[kind] = read_vocabulary(self.content_root / kind / "_schemas" / "content" / "labels.yml")
+        # Candidate personas and goals use the bench vocabularies; candidate evals have their own themes.
+        candidate_eval_vocabulary = self.content_root / CANDIDATES_DIR / "evals" / "_schemas" / "content" / "labels.yml"
+        vocabularies["candidate_evals"] = read_vocabulary(candidate_eval_vocabulary)
         ContentSnapshot.objects.create(commit=commit, branch=branch, vocabularies=vocabularies)
         return result
 
@@ -204,6 +242,46 @@ class ContentLoader:
         return sorted(
             p for p in root.iterdir() if p.is_dir() and p.name not in SKIP_DIRS
         )
+
+    def load_candidates(self, commit: str, kind: str) -> LoadCounts:
+        """Sync candidates/<kind>/ and delete rows whose folder is gone (promoted or removed).
+
+        A content commit without candidates/ loads none and isn't an error.
+        """
+        counts = LoadCounts()
+        rel_root = f"{CANDIDATES_DIR}/{kind}"
+        labels = read_label_file(self.content_root / rel_root / LABEL_FILES[kind], kind)
+        seen_ids = []
+        # A folder that fails to load keeps its previous row rather than vanishing from the Explorer.
+        failed_slugs = []
+        for item_dir in self._iter_item_dirs(rel_root):
+            rel = f"{rel_root}/{item_dir.name}"
+            item_path = item_dir / CANDIDATE_FILES[kind]
+            if not item_path.exists():
+                counts.errors.append(f"{rel}: missing {CANDIDATE_FILES[kind]}")
+                failed_slugs.append(item_dir.name)
+                continue
+            try:
+                post = frontmatter.load(item_path)
+                meta = post.metadata
+                content_id = uuid.UUID(str(meta["id"]))
+                fields = {
+                    "slug": item_dir.name,
+                    "name": str(meta.get("name") or item_dir.name),
+                    "description": str(meta.get("description") or ""),
+                    "labels": labels.get(item_dir.name, {}),
+                    "body": post.content.strip(),
+                    "content_hash": _tree_hash(self.content_root, rel),
+                }
+                sync_row(Candidate, content_id, fields, commit, counts, scope={"kind": kind})
+                seen_ids.append(content_id)
+            except Exception as exc:
+                logger.exception("Failed loading candidate %s", rel)
+                counts.errors.append(f"{rel}: {exc}")
+                failed_slugs.append(item_dir.name)
+        stale = Candidate.objects.filter(kind=kind).exclude(content_id__in=seen_ids).exclude(slug__in=failed_slugs)
+        counts.deleted, _per_model = stale.delete()
+        return counts
 
     def _load_evals(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
