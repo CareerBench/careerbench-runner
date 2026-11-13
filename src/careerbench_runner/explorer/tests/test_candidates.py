@@ -88,7 +88,8 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
         html = response.content.decode()
         self.assertEqual(shown_heading(html), (2, 2))
         self.assertIn("2</span> candidates</h2>", html)
-        self.assertContains(response, "Candidates are criteria we haven’t turned into evals yet")
+        self.assertContains(response, "Candidates for future inclusion in the bench")
+        self.assertContains(response, "These criteria are awaiting further processing")
         self.assertContains(response, "A good response should ask about the user&#x27;s field of study first.")
         self.assertContains(response, "Asks clarifying questions / gathers context")
         self.assertContains(response, "Only themes used by a candidate are shown.")
@@ -119,16 +120,16 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
 
     def test_persona_candidates_filter_by_career_stage_only(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["personas"]))
-        self.assertContains(response, "Candidates are personas we’re still writing")
+        self.assertContains(response, "These personas are awaiting further processing")
         self.assertContains(response, "Career stage")
         self.assertNotContains(response, "Realism</legend>")
-        self.assertContains(response, "Realism not tested · not used in benchmark runs")
+        self.assertContains(response, "Awaiting validation · not used in benchmark runs")
         self.assertContains(response, "Personas have no topic")
         self.assertContains(response, reverse("explorer:bench_candidate", args=["personas", "appalachian_aspiring_welder"]))
 
     def test_goal_cards_show_topic_type_and_stage_pills(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["goals"]))
-        self.assertContains(response, "Candidates are goals we’re still reviewing")
+        self.assertContains(response, "These goals are awaiting further processing")
         self.assertContains(response, "Career topic</legend>")
         pill_titles = (
             "Career topic: Career exploration",
@@ -138,7 +139,7 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
         )
         for pill_title in pill_titles:
             self.assertContains(response, f'title="{pill_title}"')
-        self.assertContains(response, "Not used in benchmark runs yet")
+        self.assertContains(response, "Awaiting validation · not used in benchmark runs")
 
     def test_the_sidebar_highlights_the_kinds_section(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["goals"]))
@@ -163,7 +164,8 @@ class CandidateDetailTests(StaffClientMixin, TestCase):
         self.assertContains(response, "<h1")
         self.assertContains(response, "Cody")
         self.assertContains(response, "Personal context</h3>")
-        self.assertContains(response, "They haven’t had a realism check yet")
+        self.assertContains(response, "These personas are awaiting further processing")
+        self.assertContains(response, "Candidate persona</span>")
         self.assertContains(response, "/bench/candidates/personas/?career_stage=early_career")
 
     def test_evals_have_no_detail_page_and_unknown_slugs_are_404(self) -> None:
