@@ -9,7 +9,7 @@ from django.http import HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_GET
 
-from careerbench_runner.explorer import bench_queries, candidate_queries
+from careerbench_runner.explorer import bench_queries, candidate_queries, coverage_queries
 
 START_HERE_PATH = Path(__file__).with_name("start_here.md")
 
@@ -58,6 +58,19 @@ def bench_eval(request: HttpRequest, slug: str) -> HttpResponse:
 def bench_persona(request: HttpRequest, slug: str) -> HttpResponse:
     page = bench_queries.persona_page(slug)
     return render(request, "explorer/bench_persona.html", {"page": page})
+
+
+@staff_member_required
+@require_GET
+def bench_coverage(request: HttpRequest) -> HttpResponse:
+    page = coverage_queries.coverage_page(request.GET)
+    if request.GET.get("format") == "csv":
+        return HttpResponse(
+            coverage_queries.coverage_csv(page),
+            content_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="coverage.csv"'},
+        )
+    return render(request, "explorer/bench_coverage.html", {"page": page})
 
 
 @staff_member_required

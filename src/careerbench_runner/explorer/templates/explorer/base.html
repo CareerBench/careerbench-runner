@@ -22,6 +22,7 @@
         <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Evals</a>
         <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
         <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
+        <a href="{% url 'explorer:bench_coverage' %}" class="cb-nav-link" {% if nav_section == "coverage" %}aria-current="page"{% endif %}>Coverage</a>
       </div>
       {% if perms.targets.add_target or perms.jobs.add_syntheticjob or perms.jobs.add_evalrun %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-run">

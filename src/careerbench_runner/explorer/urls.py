@@ -16,6 +16,7 @@ urlpatterns = [
     path("bench/personas/", bench_views.bench_personas, name="bench_personas"),
     path("bench/personas/<str:slug>/", bench_views.bench_persona, name="bench_persona"),
     path("bench/goals/", bench_views.bench_goals, name="bench_goals"),
+    path("bench/coverage/", bench_views.bench_coverage, name="bench_coverage"),
     path("bench/goals/<str:slug>/", bench_views.bench_goal, name="bench_goal"),
     path("bench/candidates/<str:kind>/", bench_views.bench_candidates, name="bench_candidates"),
     path("bench/candidates/<str:kind>/<str:slug>/", bench_views.bench_candidate, name="bench_candidate"),

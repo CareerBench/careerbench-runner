@@ -1,0 +1,133 @@
+{% extends "explorer/base.html" %}
+{% block title %}Coverage · {{ explorer_name }}{% endblock %}
+
+{% block body %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
+  {% include "explorer/_page_intro.html" with eyebrow="An open benchmark for AI career coaching" title="Coverage" lede="Which evals apply to which goals. An eval applies when it shares a topic with the goal. Evals labeled general apply to every goal." large=True %}
+
+  {% if not page.loaded %}
+  <section class="cb-card flex flex-col gap-2 p-8">
+    <span class="text-[20px] font-bold">No goals or evals are loaded yet.</span>
+    <span class="text-ink-2">Bench content is loaded from the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
+  </section>
+  {% else %}
+  <form method="get" class="flex flex-wrap items-start gap-7">
+    {% for value in page.goal_categories %}<input type="hidden" name="goal_category" value="{{ value }}">{% endfor %}
+    {% for value in page.eval_categories %}<input type="hidden" name="eval_category" value="{{ value }}">{% endfor %}
+    <aside aria-label="Filter coverage" class="cb-card flex min-w-0 max-w-full flex-[1_1_280px] flex-col gap-5 px-[18px] py-[22px]">
+      <div class="flex min-h-9 items-center justify-between gap-3 px-1">
+        <h2 class="m-0 text-[19px] font-bold">Filter</h2>
+        <a href="{{ page.clear_url }}" class="cb-chip-remove"{% if not page.chips %} hidden{% endif %}>Clear all</a>
+      </div>
+
+      {% for filt in page.filters %}
+      <fieldset class="flex min-w-0 flex-col gap-0.5 border-b border-line pb-4">
+        <legend class="mb-1.5 px-1 text-[14px] font-semibold">{{ filt.title }}</legend>
+        <div class="flex max-h-80 flex-col gap-0.5 overflow-auto">
+          {% for option in filt.options %}
+          <label class="cb-facet">
+            <input type="checkbox" name="{{ filt.item_param }}" value="{{ option.value }}"{% if option.checked %} checked{% endif %}>
+            <span class="cb-facet-box" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span>
+            <span>{{ option.label }}</span>
+          </label>
+          {% empty %}<p class="m-0 px-1 text-[14px] text-ink-2">Nothing here yet.</p>{% endfor %}
+        </div>
+      </fieldset>
+      {% endfor %}
+
+      <p class="m-0 px-1 text-[13px] text-subtle">Each goal and eval is listed once. Checking some narrows the topic chosen in the table.</p>
+      <button type="submit" class="cb-btn-secondary cb-btn-sm self-start">Apply filters</button>
+    </aside>
+
+    <div class="flex min-w-0 flex-[999_1_640px] flex-col gap-7">
+    {% if page.summary_rows %}
+    <section aria-labelledby="summary-h" class="cb-card flex flex-col gap-3 px-[22px] py-5">
+      <h2 id="summary-h" class="m-0 text-[19px] font-bold">By topic</h2>
+      <p class="m-0 text-[14px] text-subtle">Rows are goal topics and columns are eval topics. Each number is how many related pairs sit in that intersection. Click a number to show those goals and those evals in the matrix. Click a topic name to take the whole row or the whole column. Click the same place again to clear it.</p>
+      <div class="overflow-auto">
+        <table class="cb-counts">
+          <caption class="cb-sr-only">Related pairs by goal topic and eval topic. Choose a cell to filter the matrix.</caption>
+          <thead>
+            <tr>
+              <th scope="col">Goal topic \ eval topic</th>
+              {% for column in page.summary_columns %}
+              <th scope="col"><a href="{{ column.url }}"{% if column.active %} class="is-active" aria-current="true"{% endif %}>{{ column.label }}</a></th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in page.summary_rows %}
+            <tr>
+              <th scope="row"><a href="{{ row.url }}"{% if row.active %} class="is-active" aria-current="true"{% endif %}>{{ row.label }}</a></th>
+              {% for cell in row.cells %}
+              <td><a href="{{ cell.url }}"{% if cell.active %} class="is-active" aria-current="true"{% endif %}>{{ cell.count }}</a></td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    <section aria-labelledby="matrix-h" class="flex flex-col gap-5">
+      <div class="flex min-h-[34px] flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <h2 id="matrix-h" class="m-0 text-[21px] font-bold">{{ page.rows|length }} of {{ page.goal_total }} goals</h2>
+        <div class="flex flex-wrap gap-2">
+          {% for chip in page.chips %}
+          <a href="{{ chip.url }}" class="cb-chip-remove" aria-label="Remove filter {{ chip.label }}">
+            {{ chip.label }}
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+
+      {% if page.rows and page.columns %}
+      <div class="flex flex-wrap items-baseline justify-between gap-3">
+        <p class="m-0 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-subtle">
+          <span>{{ page.columns|length }} evals, {{ page.related_pairs }} related pairs.</span>
+          <span class="inline-flex items-center gap-1.5"><span class="cb-matrix-key on" aria-hidden="true">✓</span> Shares a topic</span>
+          <span class="inline-flex items-center gap-1.5"><span class="cb-matrix-key general" aria-hidden="true">✓</span> General, applies to every goal</span>
+        </p>
+        <a class="cb-link text-[14px]" href="{{ page.csv_url }}">Download CSV</a>
+      </div>
+      <div class="cb-card overflow-auto px-3 py-2" style="max-height: 70vh;">
+        <table class="matrix cb-matrix-plain" style="--cell-size: 28px;">
+          <caption class="cb-sr-only">Goals down the side, evals across the top. A green check means they share a topic. A rose check means the eval is general and applies to every goal.</caption>
+          <thead>
+            <tr>
+              <th class="corner" scope="col"><span class="cb-sr-only">Goal</span></th>
+              {% for column in page.columns %}
+              <th class="colhead" scope="col"{% if column.general %} title="General eval: applies to every goal"{% endif %}>
+                <a class="name" href="{{ column.card.url }}" title="{{ column.card.name }}">{{ column.card.name }}</a>
+              </th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in page.rows %}
+            <tr>
+              <th class="rowhead" scope="row">
+                <a class="cb-link" href="{{ row.card.url }}">{{ row.card.name }}</a>
+              </th>
+              {% for mark in row.marks %}
+              <td class="cell {% if mark == 'topic' %}on{% elif mark == 'general' %}general{% else %}empty{% endif %}"{% if mark == 'topic' %} title="Shares a topic"{% elif mark == 'general' %} title="General eval: applies to every goal"{% endif %}>{% if mark %}✓{% endif %}</td>
+              {% endfor %}
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="flex flex-col gap-1.5 py-8">
+        <span class="text-[20px] font-bold">Nothing matches all of these filters.</span>
+        <span class="text-ink-2">Remove a filter above, or clear them all.</span>
+      </div>
+      {% endif %}
+    </section>
+    </div>
+  </form>
+  {% endif %}
+</main>
+{% endblock %}
