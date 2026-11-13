@@ -32,6 +32,13 @@ verdict. A square opens that conversation's result at that step.
 
       <section class="cb-card mt-5 overflow-hidden">
         {% if grid.rows %}
+        <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <label class="cb-search">
+            <span class="cb-sr-only">Filter conversations</span>
+            <input type="search" data-row-filter placeholder="Filter by conversation id, persona or goal" autocomplete="off" class="w-[360px]">
+          </label>
+          <span class="text-[13px] text-subtle"><span data-row-count>{{ grid.rows|length }}</span> of {{ grid.rows|length }} rows</span>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full border-collapse text-left text-[13px]">
             <thead class="bg-tint">
@@ -60,9 +67,10 @@ verdict. A square opens that conversation's result at that step.
             </thead>
             <tbody>
               {% for row in grid.rows %}
-              <tr class="hover:bg-tint">
+              <tr class="hover:bg-tint" data-row data-search="{{ row.transcript_uuid }} {{ row.persona|lower }} {{ row.goal|lower }}">
                 <td class="sticky left-0 z-10 border-b border-divider bg-white px-4 py-2.5">
                   <a class="font-semibold text-ink hover:underline" href="{% url 'explorer:conversation' run.uuid row.transcript_uuid %}">{{ row.persona }} &times; {{ row.goal }}</a>
+                  <div class="select-all font-mono text-[11px] text-subtle" title="Conversation id">{{ row.transcript_uuid }}</div>
                   <div class="font-mono text-[11px] text-subtle">{{ row.judge }}</div>
                 </td>
                 {% for cell in row.cells %}
@@ -91,4 +99,25 @@ verdict. A square opens that conversation's result at that step.
     </div>
   </div>
 </div>
+<script>
+  (function () {
+    // Filter the grid's rows by conversation id, persona or goal; ?q= sets the filter on load.
+    var input = document.querySelector("[data-row-filter]");
+    if (!input) return;
+    var rows = document.querySelectorAll("[data-row]");
+    var count = document.querySelector("[data-row-count]");
+    function apply() {
+      var q = input.value.trim().toLowerCase(), shown = 0;
+      rows.forEach(function (row) {
+        var match = !q || row.getAttribute("data-search").indexOf(q) !== -1;
+        row.hidden = !match;
+        if (match) shown++;
+      });
+      count.textContent = shown;
+    }
+    input.value = new URLSearchParams(location.search).get("q") || "";
+    input.addEventListener("input", apply);
+    apply();
+  })();
+</script>
 {% endblock %}
