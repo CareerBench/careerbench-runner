@@ -204,6 +204,7 @@ can read it.
 | `rev-parse` errors from `load-content` | The item's folder is not committed in the content repo; `git add` it and commit ([Editing content](../concepts/evals-and-content.md#editing-content)) |
 | "can't run here: tool server ... isn't bound" from `load-content`, or an eval left out of a run | The eval calls MCP tools; bind the server it names in `JUDGE_TOOL_SERVERS` and `just up -d` ([Tool servers](../dynamic-evals/tool-servers.md)) |
 | Tool-calling results erroring with "refresh refused ... bind a new refresh token" | An OAuth-bound server rejected the stored refresh token (revoked, expired, or spent by something else). Get a new refresh token from the server's owner, put it in `JUDGE_TOOL_SERVERS` and `just up -d`; the runner starts over from it |
+| MCP / tool steps failing under load (`MCPError(-32603)` and similar) | Set `EVAL_DISPATCH_SEQUENTIAL=1` and `just up -d` so sync-mode pairs run one after another; leave it off for normal throughput. Concurrent eval runs can still overlap |
 | `{"detail": "Unauthorized"}` from curl | `RUNNER_API_KEY` is empty in this terminal (`echo $RUNNER_API_KEY`; `export` lasts one window), or the key was revoked in the admin |
 | A code change has no effect on conversations | The workers still run the old code: `docker compose restart worker worker-eval beat` |
 | Another device can't reach the stack | Ports are bound to `127.0.0.1` by default ([Network exposure](#network-exposure)) |

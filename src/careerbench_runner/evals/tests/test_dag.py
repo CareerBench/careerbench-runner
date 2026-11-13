@@ -369,12 +369,14 @@ class ToolStepTests(SimpleTestCase):
                 patch("careerbench_runner.evals.tool_auth.access_token", return_value="t"):
             return async_to_sync(dag_steps.registry.get("tool").run)(step, step_inputs(step, context), "T", SLOT_A, "v1")
 
-    def test_one_call_per_item_over_one_session(self) -> None:
+    def test_one_call_per_item_in_order(self) -> None:
         client = FakeToolClient(echo_query)
         result = self.run_step(client)
         self.assertEqual(client.calls, [("lookup", {"query": "nurse", "limit": 3, "codes": ["29-1141.00"]}),
                                         ("lookup", {"query": "welder", "limit": 3, "codes": ["29-1141.00"]})])
-        self.assertEqual((len(client.servers), client.servers[0]["authorization_token"]), (1, "t"))
+        # One MCP session per call so a broken transport does not poison the next item.
+        self.assertEqual(len(client.servers), 2)
+        self.assertEqual(client.servers[0]["authorization_token"], "t")
         self.assertEqual(result.output, [{"item": {"query": "nurse"}, "result": {"code": "NURSE"}},
                                          {"item": {"query": "welder"}, "result": {"code": "WELDER"}}])
         self.assertEqual(result.tool_results, {"lookup": [{"code": "NURSE"}, {"code": "WELDER"}]})
@@ -405,7 +407,7 @@ class ToolStepTests(SimpleTestCase):
             self.run_step(FakeToolClient(fail_on_welder))
         self.assertEqual([call["is_error"] for call in raised.exception.tool_calls], [False, True])
 
-    @override_settings(DAG_TOOL_TIMEOUT_S=0.05)
+    @override_settings(DAG_TOOL_TIMEOUT_S=0.05, DAG_TOOL_MAX_ATTEMPTS=1)
     def test_a_slow_server_is_a_step_error(self) -> None:
         async def slow(tool, arguments):
             await asyncio.sleep(1)
@@ -413,10 +415,42 @@ class ToolStepTests(SimpleTestCase):
         with self.assertRaisesRegex(StepError, "didn't answer within 0.1s"):
             self.run_step(FakeToolClient(slow))
 
+    @override_settings(DAG_TOOL_MAX_ATTEMPTS=1)
     def test_a_connection_failure_is_a_step_error(self) -> None:
         client = FakeToolClient(echo_query, connect_error=httpx.ConnectError("refused"))
         with self.assertRaisesRegex(StepError, "calling ref.lookup failed: .*refused"):
             self.run_step(client)
+
+    @override_settings(DAG_TOOL_MAX_ATTEMPTS=3, DAG_TOOL_RETRY_BACKOFF_S=0.01, DAG_TOOL_RETRY_BACKOFF_MAX_S=0.01)
+    def test_a_transient_failure_is_retried(self) -> None:
+        tries = {"n": 0}
+
+        async def fail_twice(tool, arguments):
+            tries["n"] += 1
+            if tries["n"] < 3:
+                raise httpx.ConnectError("flaky")
+            return await echo_query(tool, arguments)
+
+        with patch.object(dag_steps.asyncio, "sleep", new_callable=AsyncMock):
+            result = self.run_step(FakeToolClient(fail_twice), for_each=None,
+                                   arguments={"query": "steps.gate.output.codes.0"},
+                                   output_schema={"type": "object", "required": ["code"]})
+        self.assertEqual(tries["n"], 3)
+        self.assertEqual(result.output, {"code": "29-1141.00"})
+
+    @override_settings(DAG_TOOL_MAX_ATTEMPTS=3, DAG_TOOL_RETRY_BACKOFF_S=0.01, DAG_TOOL_RETRY_BACKOFF_MAX_S=0.01)
+    def test_soft_tool_errors_are_not_retried(self) -> None:
+        tries = {"n": 0}
+
+        async def soft_error(tool, arguments):
+            tries["n"] += 1
+            return tool_result("unknown title", is_error=True)
+
+        with self.assertRaisesRegex(StepError, "lookup returned an error: unknown title"):
+            self.run_step(FakeToolClient(soft_error), for_each=None,
+                          arguments={"query": "steps.gate.output.codes.0"},
+                          output_schema={"type": "object"})
+        self.assertEqual(tries["n"], 1)
 
 
 class FakeStep(dag_steps.StepType):

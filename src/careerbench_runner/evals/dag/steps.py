@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import threading
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
@@ -27,6 +28,8 @@ from jsonschema import Draft202012Validator
 from careerbench_runner.evals.dag.refs import TEMPLATE, as_text, render, walk
 from careerbench_runner.evals.dag.spec import Step
 from careerbench_runner.llm.anthropic_client import TOOL_RESULT_MAX_CHARS
+
+logger = logging.getLogger(__name__)
 
 MAX_CHOICES = 255
 DECISION_VENDOR = "fastino"
@@ -346,21 +349,70 @@ def planned_tool_calls(step: Step, inputs: dict[str, Any]) -> list[tuple[Any, di
     return planned
 
 
+def tool_retry_attempts() -> int:
+    return max(1, int(settings.DAG_TOOL_MAX_ATTEMPTS))
+
+
+def tool_retry_delay(attempt: int) -> float:
+    """Backoff before attempt index ``attempt`` (0-based), after a failed try."""
+    initial = float(settings.DAG_TOOL_RETRY_BACKOFF_S)
+    capped = float(settings.DAG_TOOL_RETRY_BACKOFF_MAX_S)
+    return min(initial * (2 ** attempt), capped)
+
+
+def tool_step_time_limit(n_calls: int) -> float:
+    """Budget for every call of a tool step, including retries and backoff between them."""
+    attempts = tool_retry_attempts()
+    per_call = float(settings.DAG_TOOL_TIMEOUT_S) * attempts
+    backoff = sum(tool_retry_delay(i) for i in range(attempts - 1))
+    return (per_call + backoff) * n_calls
+
+
+async def call_tool_with_retries(step: Step, server: dict[str, Any], arguments: dict[str, Any]) -> Any:
+    """One MCP call; retries transport/protocol failures with exponential backoff.
+
+    Soft tool errors (``result.is_error``) are returned as-is and not retried. Each attempt
+    uses its own session so a broken transport does not poison later tries.
+    """
+    attempts = tool_retry_attempts()
+    last_exc: BaseException | None = None
+    for attempt in range(attempts):
+        try:
+            async with open_tool_client(server) as client:
+                return await client.call_tool(step.tool, arguments)
+        except Exception as exc:
+            last_exc = exc
+            if attempt + 1 >= attempts:
+                break
+            delay = tool_retry_delay(attempt)
+            logger.warning(
+                "tool %s.%s attempt %s/%s failed (%r); retrying in %.1fs",
+                step.server,
+                step.tool,
+                attempt + 1,
+                attempts,
+                exc,
+                delay,
+            )
+            await asyncio.sleep(delay)
+    assert last_exc is not None
+    raise last_exc
+
+
 async def make_tool_calls(step: Step, server: dict[str, Any], planned: list[tuple[Any, dict[str, Any]]],
                           calls: list[dict[str, Any]], results: list[Any]) -> None:
-    """Every planned call over one session, in order, stopping at the first error result.
+    """Every planned call in order, stopping at the first error result.
 
     Fills ``calls`` and ``results`` as it goes, so a failure part-way keeps the calls already made.
     """
-    async with open_tool_client(server) as client:
-        for _item, arguments in planned:
-            result = await client.call_tool(step.tool, arguments)
-            text = "\n".join(tool_result_texts(result))
-            is_error = bool(result.is_error)
-            calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
-            if is_error:
-                return
-            results.append(parse_tool_result(result))
+    for _item, arguments in planned:
+        result = await call_tool_with_retries(step, server, arguments)
+        text = "\n".join(tool_result_texts(result))
+        is_error = bool(result.is_error)
+        calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
+        if is_error:
+            return
+        results.append(parse_tool_result(result))
 
 
 @registry.register
@@ -381,7 +433,7 @@ class ToolStep(StepType):
         bound = await sync_to_async(tool_servers.bind)(step.server_entries())
         calls: list[dict[str, Any]] = []
         results: list[Any] = []
-        time_limit = settings.DAG_TOOL_TIMEOUT_S * len(planned)
+        time_limit = tool_step_time_limit(len(planned))
         try:
             async with asyncio.timeout(time_limit):
                 await make_tool_calls(step, bound[0], planned, calls, results)

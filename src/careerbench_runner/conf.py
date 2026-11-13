@@ -327,6 +327,11 @@ class JudgeConfig(Section):
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
     tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
     tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
+    dispatch_sequential: bool = setting(
+        "EVAL_DISPATCH_SEQUENTIAL",
+        False,
+        "1: enqueue sync-mode transcript×eval pairs as a Celery chain (one after another). Useful for debugging MCP/tool rate limits; leave off for normal throughput",
+    )
 
 
 @dataclass(frozen=True)
@@ -339,6 +344,21 @@ class DagConfig(Section):
     python_steps_enabled: bool = setting("DAG_PYTHON_STEPS_ENABLED", True, "1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one")
     python_timeout_s: float = setting("DAG_PYTHON_TIMEOUT_S", 30.0, "Seconds a python step may run before its row is an error")
     tool_timeout_s: float = setting("DAG_TOOL_TIMEOUT_S", 30.0, "Seconds each MCP call of a tool step may take; the Runner makes the call itself, so it must reach the server's URL")
+    tool_max_attempts: int = setting(
+        "DAG_TOOL_MAX_ATTEMPTS",
+        3,
+        "Attempts per tool-step MCP call on transport/protocol failures (ExceptionGroup, connection errors). Soft tool errors (is_error) are not retried. 1 disables retries",
+    )
+    tool_retry_backoff_s: float = setting(
+        "DAG_TOOL_RETRY_BACKOFF_S",
+        1.0,
+        "Initial backoff seconds before retrying a failed tool-step MCP call; doubles each attempt",
+    )
+    tool_retry_backoff_max_s: float = setting(
+        "DAG_TOOL_RETRY_BACKOFF_MAX_S",
+        30.0,
+        "Cap on tool-step MCP retry backoff seconds",
+    )
     max_steps: int = setting("DAG_MAX_STEPS", 20, "Most steps an eval.yml may declare")
 
 

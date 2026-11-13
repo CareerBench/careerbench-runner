@@ -138,5 +138,8 @@ on a few conversations.
 | `DECISION_TIMEOUT_S` | `60` | Per decision request |
 | `DAG_PYTHON_STEPS_ENABLED` | `1` | `0` rejects evals with a python step |
 | `DAG_PYTHON_TIMEOUT_S` | `30` | Per python step |
-| `DAG_TOOL_TIMEOUT_S` | `30` | Per call of a tool step (a `for_each` step gets this times its number of calls) |
+| `DAG_TOOL_TIMEOUT_S` | `30` | Per call of a tool step (a `for_each` step gets this times its number of calls, attempts, and retry backoff) |
+| `DAG_TOOL_MAX_ATTEMPTS` | `3` | Attempts per tool-step MCP call on transport/protocol failures; soft `is_error` results are not retried. `1` disables retries |
+| `DAG_TOOL_RETRY_BACKOFF_S` | `1` | Initial backoff seconds before a tool-step MCP retry; doubles each attempt |
+| `DAG_TOOL_RETRY_BACKOFF_MAX_S` | `30` | Cap on that backoff |
 | `DAG_MAX_STEPS` | `20` | Most steps an `eval.yml` may declare |

@@ -535,11 +535,20 @@ class EvalPairExecutor:
 
 class EvalDispatcher:
     def dispatch(self, results: list[EvalResult]) -> None:
+        from django.conf import settings
+
         from careerbench_runner.evals.tasks import run_eval_pair
 
-        for result in results:
-            if result.status != EvalResultStatus.PENDING:
-                continue
+        pending = [result for result in results if result.status == EvalResultStatus.PENDING]
+        if not pending:
+            return
+        if settings.EVAL_DISPATCH_SEQUENTIAL:
+            from celery import chain
+
+            # One pair at a time for this run, even when worker-eval concurrency > 1.
+            chain(*[run_eval_pair.s(str(result.uuid)) for result in pending]).delay()
+            return
+        for result in pending:
             run_eval_pair.delay(str(result.uuid))
 
 
