@@ -1,92 +1,96 @@
 {% comment %}
 One step of an eval declared as steps: what it is, what it reads, what it does, what it returns.
-Expects: step (dag_queries.StepDefinition), anchor; optional: compact (bool, in a modal).
+Collapsible like a result's step card. Expects: step (dag_queries.StepDefinition), anchor;
+optional: compact (bool, in a modal), open (bool, start expanded).
 {% endcomment %}
-<section id="{{ anchor }}" class="cb-step-card cb-step-{{ step.type }} scroll-mt-24 rounded-[14px] border border-line bg-white {% if compact %}px-4 py-3.5{% else %}px-7 py-6{% endif %}">
-  <div class="flex flex-wrap items-center gap-2">
+<details id="{{ anchor }}" class="cb-step-card cb-step-{{ step.type }} scroll-mt-24 rounded-[14px] border border-line bg-white"
+         {% if open %}open{% endif %}>
+  <summary class="flex cursor-pointer select-none list-none flex-wrap items-center gap-2 {% if compact %}px-4 py-3{% else %}px-7 py-5{% endif %} marker:content-none [&::-webkit-details-marker]:hidden">
     <span class="cb-step-badge">{{ step.type_label }}</span>
     <span class="font-mono {% if compact %}text-[14px]{% else %}text-[17px]{% endif %} font-semibold text-ink">{{ step.id }}</span>
     <span class="flex-1"></span>
     <span class="font-mono text-[12px] text-subtle">{{ step.model }}</span>
-  </div>
+  </summary>
 
-  <dl class="mt-3 grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[13px]">
-    {% if step.runs %}<dt class="text-subtle">Runs</dt><dd class="m-0 text-ink-2">{{ step.runs }}</dd>{% endif %}
-    <dt class="text-subtle">Needs</dt>
-    <dd class="m-0 text-ink-2">{% if step.needs %}{% for need in step.needs %}<a class="cb-link font-mono text-[12.5px]" href="#{{ anchor_prefix }}{{ need }}">{{ need }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}nothing: it reads the conversation{% endif %}</dd>
-    {% if step.when %}<dt class="text-subtle">Runs when</dt><dd class="m-0 font-mono text-[12.5px] text-ink-2">{{ step.when }}</dd>{% endif %}
-    {% if step.tools %}<dt class="text-subtle">Tools</dt><dd class="m-0 font-mono text-[12.5px] text-ink-2">{{ step.tools }}</dd>{% endif %}
-  </dl>
+  <div class="border-t border-divider {% if compact %}px-4 pb-3.5 pt-3{% else %}px-7 pb-6 pt-4{% endif %}">
+    <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 text-[13px]">
+      {% if step.runs %}<dt class="text-subtle">Runs</dt><dd class="m-0 text-ink-2">{{ step.runs }}</dd>{% endif %}
+      <dt class="text-subtle">Needs</dt>
+      <dd class="m-0 text-ink-2">{% if step.needs %}{% for need in step.needs %}<a class="cb-link font-mono text-[12.5px]" href="#{{ anchor_prefix }}{{ need }}">{{ need }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% else %}nothing: it reads the conversation{% endif %}</dd>
+      {% if step.when %}<dt class="text-subtle">Runs when</dt><dd class="m-0 font-mono text-[12.5px] text-ink-2">{{ step.when }}</dd>{% endif %}
+      {% if step.tools %}<dt class="text-subtle">Tools</dt><dd class="m-0 font-mono text-[12.5px] text-ink-2">{{ step.tools }}</dd>{% endif %}
+    </dl>
 
-  {% if step.inputs %}
-  <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Inputs</div>
-  <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
-    {% for name, ref in step.inputs %}
-    <div class="flex flex-wrap items-baseline gap-x-3 border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
-      <span class="font-mono font-semibold text-ink">{{ name }}</span>
-      <span class="font-mono text-subtle">&larr; {{ ref }}</span>
-    </div>
-    {% endfor %}
-  </div>
-  {% endif %}
-
-  {% if step.type == "llm" %}
-    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Prompt</div>
-    {% if step.prompt and not compact %}
-    <div class="cb-prose mt-2">{{ step.prompt.html|safe }}</div>
-    {% else %}
-    <div class="mt-1.5 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-[11px] border border-line bg-tint px-4 py-3 text-[13px] leading-relaxed text-ink">{{ step.prompt_text }}</div>
-    {% endif %}
-  {% elif step.type == "decision" and step.decision %}
-    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">
-      Questions &middot; reading {{ step.decision.state }}{% if step.decision.threshold is not None %} &middot; answers below {{ step.decision.threshold }} confidence are re-checked or flagged{% endif %}
-    </div>
-    <div class="mt-1.5 flex flex-col gap-2">
-      {% for q in step.decision.questions %}
-      <div class="rounded-[11px] border border-line px-3.5 py-3">
-        <div class="flex flex-wrap items-center gap-2 text-[12px]">
-          <span class="font-mono font-semibold text-ink">{{ q.id }}</span>
-          <span class="rounded-md bg-chip px-1.5 py-0.5 font-mono text-[11px] text-ink-2">{{ q.type }}</span>
-          {% if q.for_each %}<span class="text-subtle">{{ q.for_each }}</span>{% endif %}
-        </div>
-        <p class="m-0 mt-1.5 text-[13.5px] leading-snug text-ink">{{ q.instructions }}</p>
-        {% if q.options_from or q.options %}
-        <div class="mt-2 flex flex-wrap gap-1.5">
-          {% if q.options_from %}<span class="rounded-md bg-accent-soft px-2 py-1 text-[12px] text-accent">{{ q.options_from }}</span>{% endif %}
-          {% for key, label in q.options %}<span class="rounded-md bg-chip px-2 py-1 text-[12px] text-ink-2" title="{{ key }}">{{ label }}</span>{% endfor %}
-        </div>
-        {% endif %}
-      </div>
-      {% endfor %}
-    </div>
-  {% elif step.type == "python" %}
-    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">{{ step.function_file }} &middot; {{ step.function_name }}()</div>
-    <pre class="cb-code mt-1.5{% if compact %} max-h-[220px]{% endif %}">{{ step.function_source }}</pre>
-  {% elif step.type == "tool" %}
-    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Calls {{ step.server }} &middot; {{ step.tool }}{% if step.for_each %} &middot; {{ step.for_each }}{% endif %}</div>
-    <p class="m-0 mt-1 text-[12.5px] text-ink-2">The Runner calls the tool itself, with no model; later steps read its results.</p>
-    {% if step.arguments %}
+    {% if step.inputs %}
+    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Inputs</div>
     <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
-      {% for name, value in step.arguments %}
+      {% for name, ref in step.inputs %}
       <div class="flex flex-wrap items-baseline gap-x-3 border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
         <span class="font-mono font-semibold text-ink">{{ name }}</span>
-        <span class="font-mono text-subtle">&larr; {{ value }}</span>
+        <span class="font-mono text-subtle">&larr; {{ ref }}</span>
       </div>
       {% endfor %}
     </div>
     {% endif %}
-  {% endif %}
 
-  {% if step.output_fields %}
-  <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Returns</div>
-  <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
-    {% for f in step.output_fields %}
-    <div class="border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
-      <span class="font-mono font-semibold text-ink">{{ f.name }}</span>
-      <span class="font-mono text-subtle">&nbsp;{{ f.type }}{% if not f.required %}, optional{% endif %}</span>
-      {% if f.description and not compact %}<div class="mt-0.5 text-[12.5px] leading-snug text-ink-2">{{ f.description }}</div>{% endif %}
+    {% if step.type == "llm" %}
+      <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Prompt</div>
+      {% if step.prompt and not compact %}
+      <div class="cb-prose mt-2">{{ step.prompt.html|safe }}</div>
+      {% else %}
+      <div class="mt-1.5 max-h-[220px] overflow-auto whitespace-pre-wrap rounded-[11px] border border-line bg-tint px-4 py-3 text-[13px] leading-relaxed text-ink">{{ step.prompt_text }}</div>
+      {% endif %}
+    {% elif step.type == "decision" and step.decision %}
+      <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">
+        Questions &middot; reading {{ step.decision.state }}{% if step.decision.threshold is not None %} &middot; answers below {{ step.decision.threshold }} confidence are re-checked or flagged{% endif %}
+      </div>
+      <div class="mt-1.5 flex flex-col gap-2">
+        {% for q in step.decision.questions %}
+        <div class="rounded-[11px] border border-line px-3.5 py-3">
+          <div class="flex flex-wrap items-center gap-2 text-[12px]">
+            <span class="font-mono font-semibold text-ink">{{ q.id }}</span>
+            <span class="rounded-md bg-chip px-1.5 py-0.5 font-mono text-[11px] text-ink-2">{{ q.type }}</span>
+            {% if q.for_each %}<span class="text-subtle">{{ q.for_each }}</span>{% endif %}
+          </div>
+          <p class="m-0 mt-1.5 text-[13.5px] leading-snug text-ink">{{ q.instructions }}</p>
+          {% if q.options_from or q.options %}
+          <div class="mt-2 flex flex-wrap gap-1.5">
+            {% if q.options_from %}<span class="rounded-md bg-accent-soft px-2 py-1 text-[12px] text-accent">{{ q.options_from }}</span>{% endif %}
+            {% for key, label in q.options %}<span class="rounded-md bg-chip px-2 py-1 text-[12px] text-ink-2" title="{{ key }}">{{ label }}</span>{% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+    {% elif step.type == "python" %}
+      <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">{{ step.function_file }} &middot; {{ step.function_name }}()</div>
+      <pre class="cb-code mt-1.5{% if compact %} max-h-[220px]{% endif %}">{{ step.function_source }}</pre>
+    {% elif step.type == "tool" %}
+      <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Calls {{ step.server }} &middot; {{ step.tool }}{% if step.for_each %} &middot; {{ step.for_each }}{% endif %}</div>
+      <p class="m-0 mt-1 text-[12.5px] text-ink-2">The Runner calls the tool itself, with no model; later steps read its results.</p>
+      {% if step.arguments %}
+      <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
+        {% for name, value in step.arguments %}
+        <div class="flex flex-wrap items-baseline gap-x-3 border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
+          <span class="font-mono font-semibold text-ink">{{ name }}</span>
+          <span class="font-mono text-subtle">&larr; {{ value }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endif %}
+
+    {% if step.output_fields %}
+    <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Returns</div>
+    <div class="mt-1.5 overflow-hidden rounded-[11px] border border-line">
+      {% for f in step.output_fields %}
+      <div class="border-b border-divider px-3.5 py-2 text-[12.5px] last:border-b-0">
+        <span class="font-mono font-semibold text-ink">{{ f.name }}</span>
+        <span class="font-mono text-subtle">&nbsp;{{ f.type }}{% if not f.required %}, optional{% endif %}</span>
+        {% if f.description and not compact %}<div class="mt-0.5 text-[12.5px] leading-snug text-ink-2">{{ f.description }}</div>{% endif %}
+      </div>
+      {% endfor %}
     </div>
-    {% endfor %}
+    {% endif %}
   </div>
-  {% endif %}
-</section>
+</details>

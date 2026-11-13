@@ -66,9 +66,9 @@ BROWSE_COPY = {
     KIND_EVALS: {
         "title": "Explore the evals",
         "lede": (
-            "Each eval judges one behavior of an AI advisor across a whole conversation. Filter by career "
-            "topic, the skill being judged, or how far to trust the judge. Evals that judge in steps are "
-            "under Dynamic evals."
+            "Each eval judges one behavior of an AI advisor across a whole conversation with a single LLM "
+            "judge. Filter by career topic, the skill being judged, or how far to trust the judge. Evals that "
+            "judge in steps are under Dynamic."
         ),
         "singular": "eval",
         "with_article": "an eval",
@@ -934,8 +934,9 @@ def eval_page(slug: str) -> EvalPage:
     if eval_definition.dag:
         from careerbench_runner.explorer import dag_queries
 
-        graph = dag_queries.layout(eval_definition.dag)
-        steps = dag_queries.step_definitions(eval_definition.dag, render_prompt)
+        graph = dag_queries.layout(eval_definition.dag, judge_config=eval_definition.judge_config)
+        steps = dag_queries.step_definitions(eval_definition.dag, render_prompt,
+                                            judge_config=eval_definition.judge_config)
     return EvalPage(
         graph=graph,
         steps=steps,

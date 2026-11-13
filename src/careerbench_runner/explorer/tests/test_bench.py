@@ -116,10 +116,12 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         dynamic = self.client.get("/bench/dynamic-evals/?content_category=resume").content.decode()
         self.assertEqual(shown_heading(dynamic), (1, 1))
         self.assertIn("4 steps: 1 LLM, 1 decision, 2 Python", dynamic)
-        self.assertIn('aria-current="page">Dynamic evals</a>', dynamic)
+        self.assertIn('aria-current="page">Dynamic</a>', dynamic)
+        self.assertIn(">Evals</span>", dynamic)
+        self.assertIn(">LLM Judges</a>", dynamic)
         page = self.client.get("/bench/evals/grounded/").content.decode()
         self.assertIn("All dynamic evals", page)
-        self.assertIn('aria-current="page">Dynamic evals</a>', page)
+        self.assertIn('aria-current="page">Dynamic</a>', page)
         self.assertIn('href="/bench/dynamic-evals/?content_category=resume"', page)
 
     def test_goals_filter_by_journey_stage(self) -> None:

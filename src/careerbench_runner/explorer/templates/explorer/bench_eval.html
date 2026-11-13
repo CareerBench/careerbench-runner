@@ -81,7 +81,7 @@
         <span class="px-2.5 pb-2 text-[15px] font-bold">Steps</span>
         <ul>
           {% for step in page.steps %}
-          <li><a href="#step-{{ step.id }}" class="!flex items-center gap-2"><span class="cb-step-{{ step.type }} inline-block h-2.5 w-2.5 flex-none rounded-full" style="background: var(--step-fg);"></span><span class="font-mono text-[13px]">{{ step.id }}</span></a></li>
+          <li><a href="#step-{{ step.id }}" class="!flex items-start gap-2 py-1.5"><span class="cb-step-{{ step.type }} mt-1.5 inline-block h-2.5 w-2.5 flex-none rounded-full" style="background: var(--step-fg);"></span><span class="cb-step-id font-mono text-[13px]">{{ step.id }}</span></a></li>
           {% endfor %}
         </ul>
       </nav>
@@ -121,6 +121,7 @@
           {% endwith %}
           {% endfor %}
         </div>
+        {% include "explorer/_open_dag_step.html" %}
       </article>
       {% else %}
       <article aria-labelledby="prompt-h" class="cb-card px-11 pb-11 pt-9">

@@ -107,6 +107,21 @@ textarea::placeholder { color: var(--faint); }
   text-transform: uppercase;
   color: var(--faint);
 }
+.cb-nav-subgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+}
+.cb-nav-subgroup-label {
+  padding: 4px 12px 2px;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.cb-nav-subgroup .cb-nav-link {
+  padding-left: 24px;
+}
 .cb-nav-step {
   display: inline-flex;
   align-items: center;
@@ -482,10 +497,18 @@ input[type="radio"] { accent-color: var(--accent); }
   color: var(--ink-3, #3F4C50);
   font-size: 14px;
   text-decoration: none;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .cb-toc a:hover { background: var(--tint); color: var(--ink); }
 .cb-toc ul { margin: 0; padding: 0; list-style: none; }
 .cb-toc ul ul a { padding-left: 22px; font-size: 13px; }
+.cb-toc .cb-step-id {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.35;
+}
 
 .cb-prose { max-width: 74ch; font-size: 16px; line-height: 1.7; color: #2C383C; }
 .cb-prose > * + * { margin-top: 14px; }

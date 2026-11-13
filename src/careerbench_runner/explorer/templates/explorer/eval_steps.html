@@ -47,7 +47,7 @@ verdict. A square opens that conversation's result at that step.
                 {% for col in grid.columns %}
                 <th class="cb-step-{{ col.type }} border-b border-line px-2 py-3 text-center align-bottom">
                   <div class="flex flex-col items-center gap-1">
-                    <span class="font-mono text-[12px] font-semibold text-ink">{{ col.id }}</span>
+                    <span class="max-w-[9.5rem] break-all font-mono text-[12px] font-semibold leading-snug text-ink">{{ col.id }}</span>
                     <span class="cb-step-badge">{{ col.type_label }}</span>
                   </div>
                 </th>

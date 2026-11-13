@@ -1296,8 +1296,9 @@ def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionVie
         from careerbench_runner.explorer import dag_queries
 
         scope = "Declared as steps"
-        graph = dag_queries.layout(definition.dag, href=lambda step_id: f"#def-step-{step_id}")
-        steps = dag_queries.step_definitions(definition.dag)
+        graph = dag_queries.layout(definition.dag, href=lambda step_id: f"#def-step-{step_id}",
+                                   judge_config=definition.judge_config)
+        steps = dag_queries.step_definitions(definition.dag, judge_config=definition.judge_config)
     return EvalDefinitionView(
         graph=graph,
         steps=steps,

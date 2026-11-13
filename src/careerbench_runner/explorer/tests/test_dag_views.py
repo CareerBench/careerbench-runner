@@ -73,6 +73,27 @@ class LayoutTests(SimpleTestCase):
         self.assertEqual([node.id for node in graph.nodes][:3], ["gate", "extract", "reference"])
         self.assertEqual(len(graph.edges), 6)
 
+    def test_nodes_widen_for_long_step_ids_so_labels_fit(self) -> None:
+        long_spec = {
+            "order": ["extract_advisor_recommendations", "score"],
+            "steps": {
+                "extract_advisor_recommendations": {
+                    "type": "llm", "prompt": "x", "output_schema": OBJECT,
+                    "model": "anthropic/claude-opus-5-5",
+                },
+                "score": {"type": "python", "needs": ["extract_advisor_recommendations"],
+                          "function": {"file": "f.py", "name": "score", "source": "def score(input):\n    return {}\n"},
+                          "output_schema": OBJECT},
+            },
+            "verdict": {"passed": "steps.score.output.passed", "reasoning": "steps.score.output.rule"},
+        }
+        graph = dag_queries.layout(long_spec)
+        self.assertGreater(graph.node_w, dag_queries.NODE_W)
+        node = next(n for n in graph.nodes if n.id == "extract_advisor_recommendations")
+        self.assertEqual(node.id_short, "extract_advisor_recommendations")
+        self.assertEqual(node.model_short, "claude-opus-5-5")
+        self.assertLess(node.dot_x, node.x + graph.node_w)
+
     def test_statuses_colour_nodes_and_mute_the_edges_into_steps_that_didnt_run(self) -> None:
         statuses = {"gate": "ran", "extract": "skipped", "reference": "ran", "match": "skipped", "score": "ran"}
         graph = dag_queries.layout(SPEC, statuses)
@@ -80,11 +101,19 @@ class LayoutTests(SimpleTestCase):
         self.assertEqual(sum(edge.muted for edge in graph.edges), 3)  # gate->extract, extract->match, reference->match
 
     def test_step_definitions_keep_the_declared_order_and_read_conditions(self) -> None:
-        steps = dag_queries.step_definitions(SPEC)
+        single = {"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"}
+        panel = {"type": "majority_vote", "model": "anthropic/claude-opus-5-5", "effort": "medium", "votes": 3}
+        steps = dag_queries.step_definitions(SPEC, judge_config=single)
         self.assertEqual([s.id for s in steps], SPEC["order"])
         self.assertEqual(steps[1].when, 'steps.gate.output.applicable = true')
-        self.assertEqual(steps[0].runs, "Once per conversation, shared by every judge slot")
-        self.assertEqual(steps[1].runs, "Once per judge slot")
+        # A single judge: no "Runs" line, and an unpinned llm step shows that one model.
+        self.assertEqual(steps[0].runs, "")
+        self.assertEqual(steps[1].runs, "")
+        self.assertEqual(steps[1].model, "anthropic/claude-opus-5-5")
+        multi = dag_queries.step_definitions(SPEC, judge_config=panel)
+        self.assertEqual(multi[0].runs, "Once per conversation, shared by every judge slot")
+        self.assertEqual(multi[1].runs, "Once per judge slot")
+        self.assertEqual(multi[1].model, "each judge's model")
         match = steps[3].decision.questions[0]
         self.assertEqual((match.id, match.options, match.for_each), ("item_{{i.id}}", [("other", "Not on the list")], "one question per item of input.items (as i)"))
         self.assertEqual(steps[4].output_fields[1].description, "The rule that decided.")
@@ -152,9 +181,16 @@ class DagPagesTests(TestCase):
         self.assertEqual(body.count('class="cb-dag-node'), 5)
         positions = [body.index(f'id="step-{step_id}"') for step_id in SPEC["order"]]
         self.assertEqual(positions, sorted(positions))
-        for expected in ("How a conversation is scored", "Once per conversation, shared by every judge slot", "def reference(input):", "Not on the list"):
+        for expected in ("How a conversation is scored", "def reference(input):", "Not on the list"):
             self.assertIn(expected, body)
+        # Single-judge eval: no "judge slot" runs line.
+        self.assertNotIn("Once per judge slot", body)
+        self.assertNotIn("each judge's model", body)
         self.assertNotIn("Exactly what the judges read", body)  # no single judge prompt
+        # Each step is a closed <details>; the summary shows the id, the body stays in the page.
+        self.assertEqual(body.count('<details id="step-'), 5)
+        self.assertNotIn('<details id="step-gate" open', body)
+        self.assertIn("<summary", body[body.index('<details id="step-gate"'):body.index('<details id="step-extract"')])
 
     def test_the_eval_page_shows_a_tool_steps_call(self) -> None:
         EvalDefinition.objects.filter(pk=self.eval.pk).update(dag=TOOL_SPEC)

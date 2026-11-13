@@ -20,7 +20,7 @@ Expects: graph; optional: legend (bool), label.
       <title>{{ node.id }} · {{ node.type_label }} · {{ node.model }}{% if node.status %} · {{ node.status_label }}{% endif %}</title>
       <rect class="body" x="{{ node.x }}" y="{{ node.y }}" width="{{ graph.node_w }}" height="{{ graph.node_h }}" rx="12"></rect>
       <rect class="band" x="{{ node.x|add:2 }}" y="{{ node.y|add:2 }}" width="8" height="{{ graph.node_h|add:-4 }}" rx="5"></rect>
-      <text class="id" x="{{ node.text_x }}" y="{{ node.line1 }}">{{ node.id }}</text>
+      <text class="id" x="{{ node.text_x }}" y="{{ node.line1 }}">{{ node.id_short }}</text>
       <text class="kind" x="{{ node.text_x }}" y="{{ node.line2 }}">{{ node.type_label }}</text>
       <text class="model" x="{{ node.text_x }}" y="{{ node.line3 }}">{{ node.model_short }}</text>
       {% if node.status %}<circle class="dot" cx="{{ node.dot_x }}" cy="{{ node.y|add:16 }}" r="5"></circle>{% endif %}

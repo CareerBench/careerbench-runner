@@ -26,9 +26,68 @@ STATUS_LABELS = {"ran": "Ran", "skipped": "Skipped", "error": "Failed", "not_run
 CONDITION_OPS = {"eq": "=", "ne": "≠", "lt": "<", "le": "≤", "gt": ">", "ge": "≥", "in": "in"}
 
 NODE_W, NODE_H, COL_GAP, ROW_GAP, PAD = 168, 60, 52, 20, 8
+# Text inset inside a node: left of the label, right of the status dot (or trailing margin).
+NODE_TEXT_LEFT, NODE_TEXT_RIGHT = 20, 20
+# Approximate glyph widths for the fonts on .cb-dag-node (DM Mono / Figtree).
+ID_CHAR_W, KIND_CHAR_W, MODEL_CHAR_W = 7.9, 6.6, 6.4
 
 
 # ── graph ────────────────────────────────────────────────────────────────────
+
+
+def fit_label(text: str, max_chars: int) -> str:
+    """Cut a label to ``max_chars`` with an ellipsis when it would overflow the node."""
+    if max_chars < 1:
+        return ""
+    if len(text) <= max_chars:
+        return text
+    if max_chars == 1:
+        return "…"
+    return text[: max_chars - 1] + "…"
+
+
+def judge_slot_count(judge_config: dict[str, Any] | None) -> int:
+    """How many judge slots this eval's config (or the deployment panel) produces."""
+    from careerbench_runner.evals.judges import number_votes, slots_from_judge_config
+
+    if judge_config:
+        return len(slots_from_judge_config(judge_config))
+    return len(number_votes(settings.JUDGE_PANEL))
+
+
+def default_llm_model(judge_config: dict[str, Any] | None) -> str:
+    """What an llm step without a pinned model runs on: the one judge, or 'each judge's model'."""
+    from careerbench_runner.evals.judges import number_votes, slots_from_judge_config
+
+    slots = slots_from_judge_config(judge_config) if judge_config else number_votes(settings.JUDGE_PANEL)
+    if len(slots) != 1:
+        return "each judge's model"
+    slot = slots[0]
+    if slot["provider"] == "openrouter":
+        return slot["model_identifier"]
+    return f"{slot['provider']}/{slot['model_identifier']}"
+
+
+def step_model_label(step: dict[str, Any], judge_config: dict[str, Any] | None = None) -> str:
+    if step.get("type") == "python":
+        return "python"
+    if step.get("type") == "tool":
+        return f"{step.get('server')}/{step.get('tool')}"
+    if step.get("type") == "decision":
+        return step.get("model") or settings.DECISION_MODEL
+    return step.get("model") or default_llm_model(judge_config)
+
+
+def node_width_for(steps: dict[str, Any], judge_config: dict[str, Any] | None = None) -> int:
+    """Wide enough for the longest step id / type / model label in this graph (at least ``NODE_W``)."""
+    widest = NODE_W
+    for step_id, step in steps.items():
+        type_label = STEP_TYPE_LABELS.get(step.get("type", ""), "")
+        model = step_model_label(step, judge_config).split("/", 1)[-1]
+        for text, char_w in ((step_id, ID_CHAR_W), (type_label, KIND_CHAR_W), (model, MODEL_CHAR_W)):
+            needed = NODE_TEXT_LEFT + int(len(text) * char_w + 0.999) + NODE_TEXT_RIGHT
+            widest = max(widest, needed)
+    return widest
 
 
 @dataclass
@@ -39,6 +98,7 @@ class DagNode:
     x: int
     y: int
     model: str
+    width: int = NODE_W
     status: str = ""  # "" on a definition; ran | skipped | error | not_run on a result
     href: str = ""
 
@@ -46,19 +106,28 @@ class DagNode:
     def status_label(self) -> str:
         return STATUS_LABELS.get(self.status, "")
 
+    def _max_chars(self, char_w: float) -> int:
+        usable = self.width - NODE_TEXT_LEFT - NODE_TEXT_RIGHT
+        return max(1, int(usable / char_w))
+
+    @property
+    def id_short(self) -> str:
+        """The step id, cut to fit the node; the full id stays on the title tooltip."""
+        return fit_label(self.id, self._max_chars(ID_CHAR_W))
+
     @property
     def model_short(self) -> str:
         """The model without its vendor, cut to fit the node."""
         name = self.model.split("/", 1)[-1]
-        return name if len(name) <= 21 else name[:20] + "…"
+        return fit_label(name, self._max_chars(MODEL_CHAR_W))
 
     @property
     def text_x(self) -> int:
-        return self.x + 20
+        return self.x + NODE_TEXT_LEFT
 
     @property
     def dot_x(self) -> int:
-        return self.x + NODE_W - 16
+        return self.x + self.width - 16
 
     @property
     def line1(self) -> int:
@@ -94,18 +163,9 @@ class DagGraph:
         return round(self.width * 0.8)
 
 
-def step_model_label(step: dict[str, Any]) -> str:
-    if step.get("type") == "python":
-        return "python"
-    if step.get("type") == "tool":
-        return f"{step.get('server')}/{step.get('tool')}"
-    if step.get("type") == "decision":
-        return step.get("model") or settings.DECISION_MODEL
-    return step.get("model") or "each judge's model"
-
-
 def layout(spec: dict[str, Any], statuses: dict[str, str] | None = None,
-           href: Callable[[str], str] = lambda step_id: f"#step-{step_id}") -> DagGraph:
+           href: Callable[[str], str] = lambda step_id: f"#step-{step_id}",
+           judge_config: dict[str, Any] | None = None) -> DagGraph:
     """Layers by dependency depth, ordered within a layer by their parents' positions."""
     steps = dict(ordered_steps(spec))
     depth: dict[str, int] = {}
@@ -130,22 +190,23 @@ def layout(spec: dict[str, Any], statuses: dict[str, str] | None = None,
             column.sort(key=barycenter)
         for row, step_id in enumerate(column):
             row_of[step_id] = row - (len(column) - 1) / 2
+    node_w = node_width_for(steps, judge_config)
     tallest = max(len(column) for column in columns)
     height = PAD * 2 + tallest * NODE_H + (tallest - 1) * ROW_GAP
-    width = PAD * 2 + len(columns) * NODE_W + (len(columns) - 1) * COL_GAP
+    width = PAD * 2 + len(columns) * node_w + (len(columns) - 1) * COL_GAP
     middle = height / 2
 
     position: dict[str, tuple[float, float]] = {}
     nodes = []
     for index, column in enumerate(columns):
-        x = PAD + index * (NODE_W + COL_GAP)
+        x = PAD + index * (node_w + COL_GAP)
         for step_id in column:
             y = round(middle + row_of[step_id] * (NODE_H + ROW_GAP) - NODE_H / 2)
             position[step_id] = (x, y)
             step = steps[step_id]
             nodes.append(DagNode(
                 id=step_id, type=step.get("type", ""), type_label=STEP_TYPE_LABELS.get(step.get("type", ""), ""),
-                x=x, y=y, model=step_model_label(step),
+                x=x, y=y, model=step_model_label(step, judge_config), width=node_w,
                 status=(statuses or {}).get(step_id, "not_run") if statuses is not None else "", href=href(step_id),
             ))
     edges = []
@@ -155,11 +216,11 @@ def layout(spec: dict[str, Any], statuses: dict[str, str] | None = None,
             if need not in position:
                 continue
             x1, y1 = position[need]
-            sx, sy, ex, ey = x1 + NODE_W, y1 + NODE_H / 2, x2, y2 + NODE_H / 2
+            sx, sy, ex, ey = x1 + node_w, y1 + NODE_H / 2, x2, y2 + NODE_H / 2
             bend = (ex - sx) / 2
             muted = statuses is not None and (statuses or {}).get(step_id, "not_run") != "ran"
             edges.append(DagEdge(path=f"M{sx:.0f},{sy:.0f} C{sx + bend:.0f},{sy:.0f} {ex - bend:.0f},{ey:.0f} {ex:.0f},{ey:.0f}", muted=muted))
-    return DagGraph(nodes=nodes, edges=edges, width=round(width), height=round(height))
+    return DagGraph(nodes=nodes, edges=edges, width=round(width), height=round(height), node_w=node_w)
 
 
 # ── definitions ──────────────────────────────────────────────────────────────
@@ -278,9 +339,12 @@ def decision_view(decision: dict[str, Any]) -> DecisionView:
                         threshold=decision.get("confidence_threshold"), questions=questions)
 
 
-def runs_label(step_id: str, spec: dict[str, Any]) -> str:
+def runs_label(step_id: str, spec: dict[str, Any], judge_config: dict[str, Any] | None = None) -> str:
+    """How often the step runs. Empty when there's only one judge: slot language adds nothing then."""
     from careerbench_runner.evals.dag.spec import SpecError, parse_spec
 
+    if judge_slot_count(judge_config) <= 1:
+        return ""
     try:
         per_slot = parse_spec(spec).per_slot
     except SpecError:
@@ -288,15 +352,18 @@ def runs_label(step_id: str, spec: dict[str, Any]) -> str:
     return "Once per judge slot" if step_id in per_slot else "Once per conversation, shared by every judge slot"
 
 
-def step_definitions(spec: dict[str, Any], render_prompt: Callable[[str, str], Any] | None = None) -> list[StepDefinition]:
+def step_definitions(spec: dict[str, Any], render_prompt: Callable[[str, str], Any] | None = None,
+                     judge_config: dict[str, Any] | None = None) -> list[StepDefinition]:
     """Every step's definition in declaration order; ``render_prompt`` renders prompts as markdown (eval page)."""
     views = []
     for step_id, step in ordered_steps(spec):
         kind = step.get("type", "")
         function = step.get("function") or {}
         view = StepDefinition(
-            id=step_id, type=kind, type_label=STEP_TYPE_LABELS.get(kind, kind), model=step_model_label(step),
-            runs=runs_label(step_id, spec), needs=list(step.get("needs") or []), when=condition_text(step.get("when")),
+            id=step_id, type=kind, type_label=STEP_TYPE_LABELS.get(kind, kind),
+            model=step_model_label(step, judge_config),
+            runs=runs_label(step_id, spec, judge_config), needs=list(step.get("needs") or []),
+            when=condition_text(step.get("when")),
             inputs=list((step.get("input") or {}).items()), tools=describe_tools(step.get("tools")),
             output_fields=schema_fields(step.get("output_schema") or {}),
             prompt_text=step.get("prompt") or "",
