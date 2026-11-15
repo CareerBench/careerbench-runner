@@ -612,6 +612,43 @@ input[type="radio"] { accent-color: var(--accent); }
   outline: 2px solid var(--ink);
   outline-offset: -1px;
 }
+/* Coverage only. The run grid keeps the canvas background and the hatched empty cells. */
+.matrix.cb-matrix-plain,
+.matrix.cb-matrix-plain thead th,
+.matrix.cb-matrix-plain tbody th.rowhead { background: #fff; }
+.matrix.cb-matrix-plain .cell.empty { background: #fff; box-shadow: inset 0 0 0 1px var(--divider); }
+.matrix.cb-matrix-plain .cell.on,
+.matrix.cb-matrix-plain .cell.general {
+  cursor: default;
+  font-family: inherit;
+  font-size: max(14px, calc(var(--cell-size) * 0.62));
+  font-weight: 700;
+}
+.matrix.cb-matrix-plain .cell.on { background: var(--accent-tint); color: var(--accent); }
+.matrix.cb-matrix-plain .cell.general { background: #F8EEF1; color: #B5677E; }
+.cb-matrix-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cb-matrix-key.on { background: var(--accent-tint); color: var(--accent); }
+.cb-matrix-key.general { background: #F8EEF1; color: #B5677E; }
+.cb-counts { border-collapse: collapse; font-size: 14px; }
+.cb-counts th,
+.cb-counts td { padding: 6px 10px; border-bottom: 1px solid var(--divider); text-align: left; white-space: nowrap; }
+.cb-counts td { text-align: right; font-variant-numeric: tabular-nums; }
+.cb-counts a { color: inherit; text-decoration: none; border-radius: 6px; }
+.cb-counts th a,
+.cb-counts td a { display: block; margin: -6px -10px; padding: 6px 10px; }
+.cb-counts a:hover { background: var(--tint); }
+.cb-counts a.is-active { background: var(--accent-soft); font-weight: 600; }
+.cb-counts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Run header tabs: active state follows aria-current / aria-pressed, which the page script re-syncs after htmx swaps. */
 [data-view-tab] { border-bottom: 2px solid transparent; color: var(--subtle); }

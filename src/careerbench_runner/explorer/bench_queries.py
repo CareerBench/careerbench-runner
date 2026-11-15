@@ -707,6 +707,10 @@ class EvalPage:
     prompt: RenderedPrompt
     gate: RenderedPrompt | None
     labels: list[LabelLink]
+    goals: list[BenchCard]
+    goal_count: int
+    goals_url: str
+    coverage_url: str
 
 
 @dataclass
@@ -751,6 +755,7 @@ class GoalPage:
     evals: list[BenchCard]
     eval_count: int
     evals_url: str
+    coverage_url: str
 
 
 def browse_url(kind: str, filters: Mapping[str, Iterable[str]]) -> str:
@@ -871,6 +876,10 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
+    goals = goals_for_eval(card)
+    topics = topics_of(card)
+    # A general eval applies to every goal, so its list is the whole Goals page.
+    goal_filter = {} if "general" in topics else {"content_category": sorted(topics)}
     return EvalPage(
         eval_definition=eval_definition,
         card=card,
@@ -879,6 +888,10 @@ def eval_page(slug: str) -> EvalPage:
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
         labels=label_links(KIND_EVALS, card.labels),
+        goals=goals[:RELATED_LIST_LIMIT],
+        goal_count=len(goals),
+        goals_url=browse_url(KIND_GOALS, goal_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
     )
 
 
@@ -984,6 +997,21 @@ def persona_page(slug: str) -> PersonaPage:
     )
 
 
+def topics_of(card: BenchCard) -> set[str]:
+    return set(card.labels.get("content_category") or [])
+
+
+def eval_applies_to_goal(eval_topics: set[str], goal_topics: set[str]) -> bool:
+    """An eval applies when it shares a content category with the goal, or the eval is general.
+
+    A ``general`` eval applies to every goal, including one with no topic of its own. The goal
+    page, the eval page and the coverage matrix all use this, so the three can't drift apart.
+    """
+    if "general" in eval_topics:
+        return True
+    return bool(eval_topics & goal_topics)
+
+
 def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     """Evals on any of the topics first, then ``general`` evals, which apply to every conversation."""
     specific = []
@@ -991,14 +1019,26 @@ def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     for card in all_cards(KIND_EVALS):
         if card.is_draft:
             continue
-        eval_topics = set(card.labels.get("content_category") or [])
-        if topics & eval_topics:
-            specific.append(card)
-        elif "general" in eval_topics:
+        eval_topics = topics_of(card)
+        if not eval_applies_to_goal(eval_topics, topics):
+            continue
+        if "general" in eval_topics and topics.isdisjoint(eval_topics):
             general.append(card)
-    specific = sort_cards(specific, "confidence")
-    general = sort_cards(general, "confidence")
-    return specific + general
+        else:
+            specific.append(card)
+    return sort_cards(specific, "confidence") + sort_cards(general, "confidence")
+
+
+def goals_for_eval(card: BenchCard) -> list[BenchCard]:
+    """Published goals this eval applies to, by name. Proposed goals stay off this list."""
+    eval_topics = topics_of(card)
+    matched = []
+    for goal in all_cards(KIND_GOALS):
+        if goal.is_draft:
+            continue
+        if eval_applies_to_goal(eval_topics, topics_of(goal)):
+            matched.append(goal)
+    return sort_cards(matched, "name")
 
 
 def goal_page(slug: str) -> GoalPage:
@@ -1016,4 +1056,5 @@ def goal_page(slug: str) -> GoalPage:
         evals=evals[:RELATED_LIST_LIMIT],
         eval_count=len(evals),
         evals_url=browse_url(KIND_EVALS, eval_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?goal={card.slug}",
     )
