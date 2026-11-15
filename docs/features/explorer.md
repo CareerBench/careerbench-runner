@@ -16,11 +16,11 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   create the first admin account; after that, sign in at `/admin/login/`. Any staff login can browse. The pages that
   spend provider money also need a Django model permission, and use Django's CSRF protection instead of an API key
   (see [Who can launch](#who-can-launch)). Settings needs an admin (superuser).
-- **Header:** Evals, Personas and Goals browse the bench; Targets, Synthetic data and
+- **Header:** Evals, Personas, Goals and Coverage browse the bench; Targets, Synthetic data and
   Evaluations run it (shown only to staff who may launch; others get Datasets and
   Targets links under Explore results); Settings is shown to admins.
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py` and `bench_views.py`, the
-  view-model logic in `queries.py`, `bench_queries.py` and `evaluate_queries.py`, the
+  view-model logic in `queries.py`, `bench_queries.py`, `coverage_queries.py` and `evaluate_queries.py`, the
   forms in `forms.py`, the persona/goal/eval pools in `pools.py`, setup and Settings in
   `setup_views.py`, and the target model suggestions in `model_suggestions.py`. The look
   lives in the Tailwind theme in `_head.html` and the `cb-*` component classes in
@@ -72,9 +72,10 @@ The action pages build the same schemas the API accepts and call the same servic
 | Page | Route | Shows |
 |------|-------|-------|
 | Evals | `/bench/evals/` | Every eval as a card with its labels, filterable by label (`?content_category=resume&skill_area=domain_guidance`), searchable (`?q=`), sortable (`?sort=`), proposed items hidden unless `?drafts=1` |
-| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none |
+| Eval | `/bench/evals/<slug>/` | The judge and applicability prompts, its labels, its judge (configured or the deployment panel) and its agreement with expert labels, or "Pending validation" when there is none. Also the published goals the eval applies to (up to eight). See all opens Goals filtered to those topics; See coverage opens Coverage filtered to this eval |
 | Personas, Goals | `/bench/personas/`, `/bench/goals/` | The same browser for personas and goals |
-| Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels |
+| Persona, Goal | `/bench/personas/<slug>/`, `/bench/goals/<slug>/` | The prompt and labels; a persona page also lists up to three published personas sharing the most engagement style, career stage and topic labels. A goal page lists the evals that apply (up to eight): ones on its topics, then the general evals. See all opens Evals filtered to those topics; See coverage opens Coverage filtered to this goal |
+| Coverage | `/bench/coverage/` | Goals down the side, evals across the top, a check where the eval applies: green when they share a topic, rose when the eval is general. The marks come from the `content_category` labels: they say which evals should probably grade a goal, not which ones a run executes (a run uses its `eval_ids`). Above the matrix, the same pairs counted by topic: click a number to show that goal topic and eval topic, or a topic name for the whole row or column (`?goal_category=resume&eval_category=interview`). The sidebar lists each goal and each eval once, to narrow further (`?goal=build_a_resume`). Proposed items stay out. `?format=csv` downloads the matrix on screen |
 
 The filters come from each kind's label file in the content checkout
 (`evals/eval_labels.yml` and so on) and its vocabulary (`<kind>/_schemas/content/labels.yml`).

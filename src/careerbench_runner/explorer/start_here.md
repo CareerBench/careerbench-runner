@@ -69,9 +69,10 @@ The main parts of the menu on the left:
   still in progress, usually because their judge hasn't passed validation yet. They're
   hidden until you turn on **Show proposed**.
 - **Judge confidence.** How well an eval's judge agrees with expert human graders,
-  measured with Cohen's kappa (κ). **High** is κ above 0.6 (Gold), **medium** is 0.4 to
-  0.6 (Silver), **low** is below 0.4 (Bronze), and **pending validation** means the
-  judge hasn't been tested yet.
+  measured with Cohen's kappa (κ). **Strong** is κ of 0.6 or above, **moderate** is 0.4
+  up to 0.6, **directional** is below 0.4, and **pending validation** means the judge
+  hasn't been tested yet. When an eval also has an applicability gate, its confidence is
+  the lower of the two.
 - **Realism.** How convincing a persona is as a real learner. Graders compare a
   persona's conversation with a real learner's and pick the real one. A score of 0.5
   means they can't tell the two apart, which is the goal.

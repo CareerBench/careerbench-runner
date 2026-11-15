@@ -97,23 +97,24 @@ BENCH_TAB_LABELS = {
 EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
 EVAL_DEFAULT_SORT = "confidence"
 
-CONFIDENCE_LEVELS = {"pending_validation": 0, "low": 1, "medium": 2, "high": 3}
+CONFIDENCE_LEVELS = {"pending_validation": 0, "directional": 1, "moderate": 2, "strong": 3}
 
-# The explainer's judge tiers (the content repo's evals/README.md#labels): Gold (high) is
-# Cohen's kappa above 0.6, Silver (medium) 0.4 to 0.6, Bronze (low) below 0.4. The confidence
-# card's tick marks the Gold line.
-KAPPA_HIGH_ABOVE = 0.6
-KAPPA_MEDIUM_MIN = 0.4
+# The bands follow the content repo's rule (see content_labels.confidence_band). The
+# confidence card's tick marks where strong starts.
+KAPPA_STRONG_MIN = content_labels.KAPPA_STRONG_MIN
 
 CONFIDENCE_EXPLANATIONS = {
-    "high": "Gold tier: the judge's agreement with expert labels (κ) is above 0.6. The tick marks 0.6.",
-    "medium": (
-        "Silver tier: the judge's agreement with expert labels (κ) is between 0.4 and 0.6. "
-        "The tick marks 0.6, the Gold line."
+    "strong": (
+        "The judge's agreement with expert labels (κ) is 0.6 or above, so it closely tracks the experts. "
+        "The tick marks 0.6."
     ),
-    "low": (
-        "Bronze tier: the judge was compared with expert labels, but its agreement (κ) is below 0.4. "
-        "Read its verdicts with care."
+    "moderate": (
+        "The judge's agreement with expert labels (κ) is from 0.4 up to 0.6, so it tracks the experts "
+        "reasonably well. Review a sample of its verdicts. The tick marks 0.6, where strong starts."
+    ),
+    "directional": (
+        "The judge was compared with expert labels, but its agreement (κ) is below 0.4. Its verdicts "
+        "show the general pattern across many conversations. Check individual verdicts with a person."
     ),
     "pending_validation": (
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
@@ -231,18 +232,11 @@ def humanized_list(labels: Mapping[str, list[str]], dimension: str) -> list[str]
 
 def confidence_band(stats: Mapping[str, Any] | None) -> str:
     """The content repo's rule (evals/README.md#labels) applied to one validation_stats block."""
-    if not stats:
-        return "pending_validation"
-    kappa = float(stats.get("cohens_kappa") or 0)
-    if kappa > KAPPA_HIGH_ABOVE:
-        return "high"
-    if kappa >= KAPPA_MEDIUM_MIN:
-        return "medium"
-    return "low"
+    return content_labels.confidence_band(stats)
 
 
 def eval_confidence(eval_definition: EvalDefinition) -> str:
-    """The label CI checks (it also folds in the applicability gate); computed from the stats if missing."""
+    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing."""
     labelled = content_labels.label_values(eval_definition.labels or {}, "confidence")
     if labelled:
         return labelled[0]
@@ -719,7 +713,7 @@ class ConfidenceCard:
     ci_high: float | None = None
     bar_left: float = 0
     bar_width: float = 0
-    tick: float = KAPPA_HIGH_ABOVE * 100
+    tick: float = KAPPA_STRONG_MIN * 100
     explanation: str = ""
 
 
@@ -774,6 +768,10 @@ class EvalPage:
     prompt: RenderedPrompt
     gate: RenderedPrompt | None
     labels: list[LabelLink]
+    goals: list[BenchCard]
+    goal_count: int
+    goals_url: str
+    coverage_url: str
     research: ResearchGrounding | None = None
 
 
@@ -819,6 +817,7 @@ class GoalPage:
     evals: list[BenchCard]
     eval_count: int
     evals_url: str
+    coverage_url: str
 
 
 def browse_url(kind: str, filters: Mapping[str, Iterable[str]]) -> str:
@@ -997,6 +996,10 @@ def eval_page(slug: str) -> EvalPage:
     if research:
         # Research-grounded evals skip kappa; don't show Pending validation in Labels.
         labels_for_page.pop("confidence", None)
+    goals = goals_for_eval(card)
+    topics = topics_of(card)
+    # A general eval applies to every goal, so its list is the whole Goals page.
+    goal_filter = {} if "general" in topics else {"content_category": sorted(topics)}
     return EvalPage(
         eval_definition=eval_definition,
         card=card,
@@ -1005,6 +1008,10 @@ def eval_page(slug: str) -> EvalPage:
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
         labels=label_links(KIND_EVALS, labels_for_page),
+        goals=goals[:RELATED_LIST_LIMIT],
+        goal_count=len(goals),
+        goals_url=browse_url(KIND_GOALS, goal_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
         research=research,
     )
 
@@ -1111,6 +1118,21 @@ def persona_page(slug: str) -> PersonaPage:
     )
 
 
+def topics_of(card: BenchCard) -> set[str]:
+    return set(card.labels.get("content_category") or [])
+
+
+def eval_applies_to_goal(eval_topics: set[str], goal_topics: set[str]) -> bool:
+    """An eval applies when it shares a content category with the goal, or the eval is general.
+
+    A ``general`` eval applies to every goal, including one with no topic of its own. The goal
+    page, the eval page and the coverage matrix all use this, so the three can't drift apart.
+    """
+    if "general" in eval_topics:
+        return True
+    return bool(eval_topics & goal_topics)
+
+
 def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     """Evals on any of the topics first, then ``general`` evals, which apply to every conversation."""
     specific = []
@@ -1118,14 +1140,26 @@ def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     for card in all_cards(KIND_EVALS):
         if card.is_draft:
             continue
-        eval_topics = set(card.labels.get("content_category") or [])
-        if topics & eval_topics:
-            specific.append(card)
-        elif "general" in eval_topics:
+        eval_topics = topics_of(card)
+        if not eval_applies_to_goal(eval_topics, topics):
+            continue
+        if "general" in eval_topics and topics.isdisjoint(eval_topics):
             general.append(card)
-    specific = sort_cards(specific, "confidence")
-    general = sort_cards(general, "confidence")
-    return specific + general
+        else:
+            specific.append(card)
+    return sort_cards(specific, "confidence") + sort_cards(general, "confidence")
+
+
+def goals_for_eval(card: BenchCard) -> list[BenchCard]:
+    """Published goals this eval applies to, by name. Proposed goals stay off this list."""
+    eval_topics = topics_of(card)
+    matched = []
+    for goal in all_cards(KIND_GOALS):
+        if goal.is_draft:
+            continue
+        if eval_applies_to_goal(eval_topics, topics_of(goal)):
+            matched.append(goal)
+    return sort_cards(matched, "name")
 
 
 def goal_page(slug: str) -> GoalPage:
@@ -1143,4 +1177,5 @@ def goal_page(slug: str) -> GoalPage:
         evals=evals[:RELATED_LIST_LIMIT],
         eval_count=len(evals),
         evals_url=browse_url(KIND_EVALS, eval_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?goal={card.slug}",
     )

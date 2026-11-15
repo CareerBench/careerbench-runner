@@ -169,8 +169,11 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         draft = EvalDefinition.objects.get(content_id=self.draft_id)
         self.assertEqual(published.status, ContentStatus.PUBLISHED)
         self.assertEqual(draft.status, ContentStatus.PROPOSED)
-        self.assertEqual(published.labels, {"priority": "critical", "skill_area": ["job_search", "networking"]})
-        self.assertEqual(draft.labels, {})
+        self.assertEqual(
+            published.labels,
+            {"priority": "critical", "skill_area": ["job_search", "networking"], "confidence": "pending_validation"},
+        )
+        self.assertEqual(draft.labels, {"confidence": "pending_validation"})
         self.assertEqual(
             published.judge_config,
             {"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3, "effort": "high"},
@@ -211,6 +214,62 @@ CANDIDATE_THEMES = """dimensions:
         label: Empathy, encouragement and non-judgement
         description: Acknowledges feelings.
 """
+
+
+def _judge_with_stats(slug: str, kappa: float | None) -> str:
+    stats = "" if kappa is None else f"validation_stats:\n  cohens_kappa: {kappa}\n  ci_low: -1.0\n  ci_high: 1.0\n"
+    return f"---\nid: {uuid.uuid4()}\nname: {slug}\nstatus: published\n{stats}---\nDid the advisor do the thing?\n"
+
+
+class EvalConfidenceLoaderTests(TestCase):
+    """Each eval gets a confidence band: its judge's, lowered to its applicability gate's."""
+
+    # slug: (judge kappa, gate kappa or "none" for a gate with no stats, or absent for no gate)
+    EVALS = {
+        "no_gate": (0.8, None),
+        "boundary": (0.6, None),
+        "gate_lowers": (0.8, 0.5),
+        "gate_higher": (0.45, 0.9),
+        "negative_gate": (0.7, -0.19),
+        "gate_unvalidated": (0.8, "none"),
+    }
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for slug, (judge_kappa, gate_kappa) in self.EVALS.items():
+            eval_dir = self.root / "evals" / slug
+            eval_dir.mkdir(parents=True)
+            (eval_dir / "judge.md").write_text(_judge_with_stats(slug, judge_kappa))
+            if gate_kappa is not None:
+                gate_stats = "" if gate_kappa == "none" else (
+                    f"validation_stats:\n  cohens_kappa: {gate_kappa}\n  ci_low: -1.0\n  ci_high: 1.0\n"
+                )
+                (eval_dir / "applicability.md").write_text(f"---\n{gate_stats}---\nDoes the eval apply?\n")
+        # An old content checkout may still store a confidence label; the computed band wins.
+        (self.root / "evals" / "eval_labels.yml").write_text("evals:\n  no_gate:\n    confidence: low\n")
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_confidence_is_the_lower_of_judge_and_gate(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.errors, [])
+        bands = {row.slug: row.labels["confidence"] for row in EvalDefinition.objects.all()}
+        self.assertEqual(
+            bands,
+            {
+                "no_gate": "strong",
+                "boundary": "strong",
+                "gate_lowers": "moderate",
+                "gate_higher": "moderate",
+                "negative_gate": "directional",
+                "gate_unvalidated": "pending_validation",
+            },
+        )
 
 
 class CandidateLoaderTests(TestCase):

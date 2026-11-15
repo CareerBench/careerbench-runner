@@ -13,6 +13,7 @@ NAV_SECTIONS = {
     "bench_persona": "personas",
     "bench_goals": "goals",
     "bench_goal": "goals",
+    "bench_coverage": "coverage",
     "targets_list": "targets",
     "target_new": "targets",
     "job_new": "synthetic",
