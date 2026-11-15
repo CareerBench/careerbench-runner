@@ -89,7 +89,7 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(shown_heading(html), (2, 2))
         self.assertIn("2</span> candidates</h2>", html)
         self.assertContains(response, "Candidates for future inclusion in the bench")
-        self.assertContains(response, "These criteria are awaiting further processing")
+        self.assertContains(response, "These criteria are candidates. They come from a community elicitation")
         self.assertContains(response, "A good response should ask about the user&#x27;s field of study first.")
         self.assertContains(response, "Asks clarifying questions / gathers context")
         self.assertContains(response, "Only themes used by a candidate are shown.")
@@ -120,7 +120,7 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
 
     def test_persona_candidates_filter_by_career_stage_only(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["personas"]))
-        self.assertContains(response, "These personas are awaiting further processing")
+        self.assertContains(response, "These personas are candidates. They come from a community elicitation")
         self.assertContains(response, "Career stage")
         self.assertNotContains(response, "Realism</legend>")
         self.assertContains(response, "Awaiting validation · not used in benchmark runs")
@@ -129,7 +129,7 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
 
     def test_goal_cards_show_topic_type_and_stage_pills(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["goals"]))
-        self.assertContains(response, "These goals are awaiting further processing")
+        self.assertContains(response, "These goals are candidates. They come from a community elicitation")
         self.assertContains(response, "Career topic</legend>")
         pill_titles = (
             "Career topic: Career exploration",
@@ -164,7 +164,7 @@ class CandidateDetailTests(StaffClientMixin, TestCase):
         self.assertContains(response, "<h1")
         self.assertContains(response, "Cody")
         self.assertContains(response, "Personal context</h3>")
-        self.assertContains(response, "These personas are awaiting further processing")
+        self.assertContains(response, "These personas are candidates. They come from a community elicitation")
         self.assertContains(response, "Candidate persona</span>")
         self.assertContains(response, "/bench/candidates/personas/?career_stage=early_career")
 
