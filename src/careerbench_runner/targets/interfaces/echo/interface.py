@@ -15,11 +15,11 @@ DEFAULT_TARGET_URL = "http://echo.invalid"
 
 class EchoInterface(TargetInterface):
     """Replies with the learner's own words. The reference interface: a fresh checkout
-    runs against it with no advisor of its own, and it is the fixture the test suite
+    runs against it with no AI coach of its own, and it is the fixture the test suite
     drives every hook with. Static targets only; the url is not contacted. Jobs may
     pass ``target_options={"prefix": "..."}`` to prepend a phrase to every reply.
 
-    A real deployment installs an interface app for its advisor and, if that app
+    A real deployment installs an interface app for its AI coach and, if that app
     sets ``is_default``, leaves this one out of ``INSTALLED_APPS`` (the settings
     checks allow one default at a time).
     """

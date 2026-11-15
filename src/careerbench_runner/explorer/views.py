@@ -550,7 +550,7 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
     return {
         "total": f"{conversations:,}",
         "every_pair": f"{every_pair:,}",
-        "caption": f"conversations, up to {conversations * turns:,} advisor turns",
+        "caption": f"conversations, up to {conversations * turns:,} AI coach turns",
         "rows": [
             {"key": "dataset", "label": "Dataset", "value": slug or "—"},
             {"key": "target", "label": "Target", "value": target_name},

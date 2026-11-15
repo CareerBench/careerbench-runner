@@ -6,8 +6,8 @@ see here may change.
 
 ## What CareerBench is
 
-CareerBench is an open benchmark for the quality of AI career advice. It tests an AI
-advisor in realistic coaching conversations with simulated learners. Then it grades each
+CareerBench is an open benchmark for the quality of AI career advice. It tests an AI career
+coaching agent in realistic coaching conversations with simulated learners. Then it grades each
 conversation against quality criteria that career coaches and other subject-matter
 experts wrote. More than 30 organizations contributed to it, including workforce
 development nonprofits, schools, career-services providers, education technology
@@ -17,7 +17,7 @@ companies, researchers and AI labs.
 
 The CareerBench Explorer is the web interface of CareerBench Runner, the software that
 runs the benchmark. You can use it to browse everything in the bench. With API keys, you
-can also run the benchmark against an AI advisor and look through the results.
+can also run the benchmark against an AI coach and look through the results.
 
 If you opened the static copy of the Explorer from a file, only the **Bench content**
 pages work. The other pages say what they do and how to open them in the Runner.
@@ -36,7 +36,7 @@ pages work. The other pages say what they do and how to open them in the Runner.
   conversation at all.
 
 A benchmark run pairs personas with goals, has each pair hold a conversation with the
-advisor, and grades every conversation against the quality criteria.
+AI coach, and grades every conversation against the quality criteria.
 
 ## What you can do here
 
@@ -45,7 +45,7 @@ The main parts of the menu on the left:
 | Menu | What you can do |
 |---|---|
 | **Bench content** | Browse the quality criteria, personas and goals. Filter them by label, search them, and open any item to read it in full. |
-| **Run a benchmark** | Run the benchmark in three steps. Add the advisor you want to test as a **target**. Generate **synthetic data**: conversations between personas and the advisor. Then run **evaluations** to grade those conversations. |
+| **Run a benchmark** | Run the benchmark in three steps. Add the AI coach you want to test as a **target**. Generate **synthetic data**: conversations between personas and the AI coach. Then run **evaluations** to grade those conversations. |
 | **Explore results** | Look through each run's results, read the conversations and the judges' reasoning, and compare runs. |
 | **Settings** | Load the bench content, and add the API keys that running the benchmark needs. |
 
@@ -58,10 +58,10 @@ The main parts of the menu on the left:
    how well the judge agrees with expert human graders. Browsing needs no API keys.
 3. **Try a small run.** Add an Anthropic API key on **Settings**. On **Targets**, create a
    target with a Claude model and leave the system prompt empty, which gives a neutral
-   career-advisor prompt. On **Synthetic data**, generate one conversation: one persona
+   career-coaching prompt. On **Synthetic data**, generate one conversation: one persona
    and one goal. Then grade it on **Evaluations**. Every run makes paid model calls, and
    the Explorer shows the costs before anything starts.
-4. **Test an advisor of your own.** Create a target with the model and system prompt you
+4. **Test an AI coach of your own.** Create a target with the model and system prompt you
    want to test, or connect your own product (see "Writing a target interface" in the
    Runner's documentation). Run the same personas, goals and criteria against two targets
    to compare them.

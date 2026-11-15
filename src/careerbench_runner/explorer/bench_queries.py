@@ -60,7 +60,7 @@ BROWSE_COPY = {
     KIND_EVALS: {
         "title": "Explore the quality criteria",
         "lede": (
-            "Each quality criterion judges one behavior of an AI advisor across a whole conversation. Filter by career "
+            "Each quality criterion judges one behavior of an AI coach across a whole conversation. Filter by career "
             "topic, the skill being judged, or how far to trust the judge."
         ),
         "singular": "criterion",
