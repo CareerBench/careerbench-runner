@@ -8,7 +8,7 @@ pages and commands may change.
 
 **CareerBench** is an open benchmark for the quality of AI career coaching: realistic personas
 and goals, and rubric-based evals graded by LLM judges validated against expert human graders.
-More than 25 organizations contributed to it. The bench itself (every persona, goal and eval,
+More than 30 organizations contributed to it. The bench itself (every persona, goal and eval,
 with how far each has been validated) lives in the sibling repository
 [careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
