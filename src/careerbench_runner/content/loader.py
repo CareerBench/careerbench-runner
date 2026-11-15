@@ -13,6 +13,7 @@ import yaml
 from django.conf import settings
 from django.db import models
 
+from careerbench_runner.content import labels as content_labels
 from careerbench_runner.content.models import (
     Candidate,
     ContentSnapshot,
@@ -150,6 +151,23 @@ def content_status(meta: dict[str, Any]) -> str:
     if meta.get("status") == ContentStatus.PUBLISHED:
         return ContentStatus.PUBLISHED
     return ContentStatus.PROPOSED
+
+
+def eval_labels(labels: dict[str, Any], judge_meta: dict[str, Any], applicability_path: Path) -> dict[str, Any]:
+    """The eval's labels from eval_labels.yml, plus its ``confidence`` band.
+
+    The content repo doesn't store confidence. It follows from the ``validation_stats`` of
+    the judge and of the applicability gate. Adding it here lets the Explorer filter and
+    sort by it like any other label.
+    """
+    has_applicability = applicability_path.exists()
+    applicability_stats = None
+    if has_applicability:
+        applicability_stats = frontmatter.load(applicability_path).metadata.get("validation_stats")
+    confidence = content_labels.eval_confidence_band(
+        judge_meta.get("validation_stats"), applicability_stats, has_applicability
+    )
+    return {**labels, "confidence": confidence}
 
 
 def sync_row(
@@ -299,7 +317,7 @@ class ContentLoader:
                     "name": str(meta.get("name") or item_dir.name),
                     "description": str(meta.get("description") or ""),
                     "status": content_status(meta),
-                    "labels": labels.get(item_dir.name, {}),
+                    "labels": eval_labels(labels.get(item_dir.name, {}), meta, item_dir / "applicability.md"),
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
