@@ -5,6 +5,9 @@ content repository (checked out as `eval-persona-goal-content`). CareerBench Run
 the published items, generates transcripts against a target, then scores them with
 a multi-provider LLM-as-judge panel.
 
+Opportunity@Work's pathways eval is grounded in STARs research rather than
+kappa validation stats; see [Opportunity@Work](opportunity-at-work.md).
+
 ## Sync content
 
 ```bash

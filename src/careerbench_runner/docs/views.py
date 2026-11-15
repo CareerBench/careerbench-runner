@@ -102,3 +102,13 @@ class DiagramFileView(DocsAccessMixin, View):
         if blocked is not None:
             return blocked
         return FileResponse(path.open("rb"), content_type="application/json")
+
+
+class OawAssetView(DocsAccessMixin, View):
+    """Opportunity@Work study PDFs under ``docs/oaw/``."""
+
+    def get(self, request: HttpRequest, name: str):
+        path = library().oaw_asset(name)
+        if path is None:
+            raise Http404(f"No Opportunity@Work asset {name!r}")
+        return FileResponse(path.open("rb"), content_type="application/pdf", filename=name)
