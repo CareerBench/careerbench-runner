@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import markdown
+import yaml
 from django.conf import settings
 from django.db.models import Model
 from django.http import Http404, QueryDict
@@ -31,6 +34,8 @@ from careerbench_runner.content.models import (
     Persona,
     without_demo,
 )
+
+logger = logging.getLogger(__name__)
 
 KIND_EVALS = "evals"
 KIND_PERSONAS = "personas"
@@ -126,6 +131,35 @@ AVATAR_TINTS = 5
 SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
+
+# Evals grounded in partner research instead of Cohen's kappa. The detail page
+# shows study PDFs and MCP tool signatures from the content repo's tool_servers.yml.
+RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
+    "grounded_next_step_recommendations": {
+        "tool_servers": ["career_pathways"],
+        "studies": [
+            {
+                "title": "Navigating with the STARs",
+                "subtitle": "Reimagining Equitable Pathways to Mobility",
+                "href": "/docs/oaw/navigating-with-the-stars.pdf",
+            },
+            {
+                "title": "Reach for the STARs (2026)",
+                "subtitle": "Skills and Economic Mobility in the AI Economy",
+                "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
+            },
+            {
+                "title": "Skills, degrees, and labor market inequality",
+                "subtitle": "Blair, Debroy, and Heck",
+                "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
+            },
+        ],
+        "grounding_note": (
+            "This eval is grounded in Opportunity@Work's STARs pathway research rather than "
+            "Cohen's κ judge validation. The studies below support the framework and scoring rules."
+        ),
+    },
+}
 
 
 # ── Cards ─────────────────────────────────────────────────────────────────────
@@ -699,6 +733,33 @@ class JudgesCard:
 
 
 @dataclass
+class StudyLink:
+    title: str
+    subtitle: str
+    href: str
+
+
+@dataclass
+class McpTool:
+    name: str
+    description: str
+
+
+@dataclass
+class McpServer:
+    name: str
+    description: str
+    tools: list[McpTool]
+
+
+@dataclass
+class ResearchGrounding:
+    note: str
+    studies: list[StudyLink]
+    tool_servers: list[McpServer]
+
+
+@dataclass
 class EvalPage:
     eval_definition: EvalDefinition
     card: BenchCard
@@ -711,6 +772,7 @@ class EvalPage:
     goal_count: int
     goals_url: str
     coverage_url: str
+    research: ResearchGrounding | None = None
 
 
 @dataclass
@@ -866,6 +928,59 @@ def deployment_judges_card() -> JudgesCard:
     )
 
 
+def load_tool_servers_catalog() -> dict[str, Any]:
+    """Servers and tools from the content repo's ``evals/_schemas/content/tool_servers.yml``."""
+    path = Path(settings.CONTENT_PATH) / "evals" / "_schemas" / "content" / "tool_servers.yml"
+    if not path.is_file():
+        return {}
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        logger.exception("Failed reading tool servers catalog at %s", path)
+        return {}
+    servers = payload.get("servers") or {}
+    if not isinstance(servers, dict):
+        return {}
+    return servers
+
+
+def research_grounding_for(slug: str) -> ResearchGrounding | None:
+    spec = RESEARCH_GROUNDED_EVALS.get(slug)
+    if not spec:
+        return None
+
+    studies = []
+    for study in spec.get("studies") or []:
+        studies.append(
+            StudyLink(
+                title=str(study["title"]),
+                subtitle=str(study.get("subtitle") or ""),
+                href=str(study["href"]),
+            )
+        )
+
+    catalog = load_tool_servers_catalog()
+    servers: list[McpServer] = []
+    for server_name in spec.get("tool_servers") or []:
+        entry = catalog.get(server_name) or {}
+        tools = []
+        for tool_name, description in (entry.get("tools") or {}).items():
+            tools.append(McpTool(name=str(tool_name), description=str(description).strip()))
+        servers.append(
+            McpServer(
+                name=str(server_name),
+                description=str(entry.get("description") or "").strip(),
+                tools=tools,
+            )
+        )
+
+    return ResearchGrounding(
+        note=str(spec.get("grounding_note") or ""),
+        studies=studies,
+        tool_servers=servers,
+    )
+
+
 def eval_page(slug: str) -> EvalPage:
     eval_definition = find_by_slug(EvalDefinition, slug)
     card = eval_card(eval_definition)
@@ -876,6 +991,11 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
+    research = research_grounding_for(slug)
+    labels_for_page = dict(card.labels)
+    if research:
+        # Research-grounded evals skip kappa; don't show Pending validation in Labels.
+        labels_for_page.pop("confidence", None)
     goals = goals_for_eval(card)
     topics = topics_of(card)
     # A general eval applies to every goal, so its list is the whole Goals page.
@@ -887,11 +1007,12 @@ def eval_page(slug: str) -> EvalPage:
         judges=judges,
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
-        labels=label_links(KIND_EVALS, card.labels),
+        labels=label_links(KIND_EVALS, labels_for_page),
         goals=goals[:RELATED_LIST_LIMIT],
         goal_count=len(goals),
         goals_url=browse_url(KIND_GOALS, goal_filter),
         coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
+        research=research,
     )
 
 
