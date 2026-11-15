@@ -181,7 +181,13 @@ class ViewTests(TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp["Content-Type"], "application/pdf")
             self.assertEqual(Client().get("/docs/oaw/missing.pdf").status_code, 404)
-            self.assertEqual(Client().get("/docs/oaw/../nav.yaml").status_code, 404)
+            # Only *.pdf names reach the asset view.
+            self.assertEqual(Client().get("/docs/oaw/nav.yaml").status_code, 404)
+            # A "../" path doesn't match the oaw route, so APPEND_SLASH redirects it to the
+            # page view, which only serves known pages. It must end in a 404, not a file.
+            resp = Client().get("/docs/oaw/../nav.yaml", follow=True)
+            self.assertEqual(resp.status_code, 404)
+            self.assertNotIn(b"sections", resp.content)
 
     def test_internal_diagram_stays_staff_only_when_public(self) -> None:
         (self.root / "diagrams" / "secret.excalidraw").write_text(
