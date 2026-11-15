@@ -9,7 +9,7 @@ see here may change.
 CareerBench is an open benchmark for the quality of AI career advice. It tests an AI
 advisor in realistic coaching conversations with simulated learners. Then it grades each
 conversation against quality criteria that career coaches and other subject-matter
-experts wrote. More than 25 organizations contributed to it, including workforce
+experts wrote. More than 30 organizations contributed to it, including workforce
 development nonprofits, schools, career-services providers, education technology
 companies, researchers and AI labs.
 
