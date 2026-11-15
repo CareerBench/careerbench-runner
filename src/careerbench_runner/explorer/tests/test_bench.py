@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import uuid
+from pathlib import Path
 
 from django.http import QueryDict
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -163,6 +165,37 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn("0.57 – 1.00", html)
         self.assertIn("left: 57.0%; width: 43.0%;", html)
         self.assertIn('href="#gate-gate"', html)
+
+    def test_research_grounded_eval_shows_studies_and_mcp_tools(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        schema = root / "evals" / "_schemas" / "content"
+        schema.mkdir(parents=True)
+        (schema / "tool_servers.yml").write_text(
+            "servers:\n"
+            "  career_pathways:\n"
+            "    description: O@W occupation pathways.\n"
+            "    tools:\n"
+            "      lookup_occupation: Public. Search occupation codes.\n"
+            "      eval_recommended_pathways: Public. Reference next-step list.\n",
+            encoding="utf-8",
+        )
+        make_eval(
+            "grounded_next_step_recommendations",
+            judge_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"},
+            judge_body="# Rubric\n\n{{transcript}}\n",
+        )
+        with self.settings(CONTENT_PATH=str(root)):
+            html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
+        self.assertNotIn("Pending validation", html)
+        self.assertIn("Research grounding", html)
+        self.assertIn("STARs studies", html)
+        self.assertIn("/docs/oaw/navigating-with-the-stars.pdf", html)
+        self.assertIn("/docs/oaw/reach-for-the-stars-2026.pdf", html)
+        self.assertIn("MCP tools", html)
+        self.assertIn("career_pathways", html)
+        self.assertIn("lookup_occupation", html)
+        self.assertIn("eval_recommended_pathways", html)
+        self.assertIn("claude-opus-5-5", html)
 
     def test_persona_page_shows_batch_realism(self) -> None:
         persona = make_persona("graded", labels={"realism": "batch_validated_medium"})
