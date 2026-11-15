@@ -15,7 +15,7 @@ from careerbench_runner.explorer.tests.test_explorer_actions import StaffClientM
 EVAL_VOCABULARY = {
     "content_category": {"position": 0, "order": ["resume", "general"], "values": {"resume": "", "general": ""}},
     "skill_area": {"position": 1, "order": ["domain_guidance"], "values": {"domain_guidance": ""}},
-    "confidence": {"position": 2, "order": ["high", "medium", "low", "pending_validation"], "values": {}},
+    "confidence": {"position": 2, "order": ["strong", "moderate", "directional", "pending_validation"], "values": {}},
 }
 
 
@@ -151,7 +151,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
     def test_configured_judge_and_validation_stats(self) -> None:
         make_eval(
             "par_star",
-            labels={"confidence": "medium"},
+            labels={"confidence": "moderate"},
             judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-5-5", "effort": "high", "votes": 3},
             validation_stats={"cohens_kappa": 0.83, "ci_low": 0.57, "ci_high": 1.0},
             applicability_body="## Gate\n\nOnly interviews.\n\n{{transcript}}",
@@ -247,11 +247,13 @@ class BenchDetailTests(StaffClientMixin, TestCase):
 class ConfidenceBandTests(SimpleTestCase):
     def test_bands_follow_the_content_rule(self) -> None:
         self.assertEqual(bench_queries.confidence_band(None), "pending_validation")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.61, "ci_low": 0.2}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "low")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "strong")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "strong")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.59, "ci_low": 0.2}), "moderate")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "moderate")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "directional")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": -0.1, "ci_low": -0.4}), "directional")
+        self.assertEqual(bench_queries.confidence_band({"ci_low": 0.3}), "pending_validation")
 
     def test_bold_labels_become_headings(self) -> None:
         text = bench_queries.bold_labels_to_headings("**Summary:** Short.\n\n**How she writes**: Briefly.")

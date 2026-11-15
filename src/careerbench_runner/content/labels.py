@@ -56,7 +56,7 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 
 # Values of ordered dimensions, most important first (used for sorting cards).
 VALUE_ORDER = {
-    "confidence": ["high", "medium", "low", "pending_validation"],
+    "confidence": ["strong", "moderate", "directional", "pending_validation"],
     "journey_stage": ["explore", "prepare", "get_the_job", "grow_on_the_job"],
     "realism": [
         "solo_validated_high",
@@ -68,6 +68,44 @@ VALUE_ORDER = {
         "pending_validation",
     ],
 }
+
+
+# Judge confidence, by the content repo's rule (evals/README.md#how-confidence-is-computed).
+# Cohen's kappa between a judge and expert labels on the test set sets a band. An eval with an
+# applicability gate takes the lower of its judge's band and its gate's band. The content repo
+# doesn't store the band, so the loader computes it (see ``loader.eval_labels``).
+KAPPA_STRONG_MIN = 0.6
+KAPPA_MODERATE_MIN = 0.4
+CONFIDENCE_PENDING = "pending_validation"
+
+
+def confidence_band(stats: Mapping[str, Any] | None) -> str:
+    """The band for one ``validation_stats`` block, a judge's or an applicability gate's."""
+    if not isinstance(stats, Mapping):
+        return CONFIDENCE_PENDING
+    kappa = stats.get("cohens_kappa")
+    if isinstance(kappa, bool) or not isinstance(kappa, (int, float)):
+        return CONFIDENCE_PENDING
+    if kappa >= KAPPA_STRONG_MIN:
+        return "strong"
+    if kappa >= KAPPA_MODERATE_MIN:
+        return "moderate"
+    return "directional"
+
+
+def eval_confidence_band(
+    judge_stats: Mapping[str, Any] | None,
+    applicability_stats: Mapping[str, Any] | None,
+    has_applicability: bool,
+) -> str:
+    """The eval's band: the judge's, or the gate's when the gate's is lower.
+
+    A gate with no ``validation_stats`` counts as pending validation.
+    """
+    bands = [confidence_band(judge_stats)]
+    if has_applicability:
+        bands.append(confidence_band(applicability_stats))
+    return max(bands, key=lambda band: value_rank("confidence", band))
 
 
 def humanize_value(dimension: str, value: str) -> str:
@@ -126,7 +164,7 @@ def matches(labels: Mapping[str, Any], selection: Mapping[str, Iterable[str]]) -
 
 
 def parse_selection(tokens: Iterable[str]) -> LabelSelection:
-    """``["skill_area:domain_guidance", "confidence:high"]`` → ``{"skill_area": ["domain_guidance"], ...}``."""
+    """``["skill_area:domain_guidance", "confidence:strong"]`` → ``{"skill_area": ["domain_guidance"], ...}``."""
     selection: LabelSelection = {}
     for token in tokens:
         dimension, separator, value = token.partition(":")
