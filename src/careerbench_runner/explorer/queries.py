@@ -623,12 +623,12 @@ def build_run_detail(run: EvalRun) -> RunDetail:
         PipelineStage(
             stage="Applicability gate",
             model=run.applicability_model or "—",
-            note="Decides whether each non-universal eval applies before it reaches the judge.",
+            note="Decides whether each non-universal criterion applies before it reaches the judge.",
         ),
         PipelineStage(
             stage="Judge panel",
             model=judges,
-            note="Grades each applicable eval as pass or fail with a cited rationale.",
+            note="Grades each applicable criterion as pass or fail with a cited rationale.",
         ),
     ]
     return RunDetail(
@@ -2425,18 +2425,18 @@ def applicability_cost_text(conversations: int, gated_count: int, eval_count: in
     provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
     model = f"{settings.APPLICABILITY_LLM} ({provider})"
     if gated_count == 1 and eval_count == 1:
-        subject = "The eval first asks"
+        subject = "The criterion first asks"
     elif gated_count == eval_count:
-        subject = f"All {eval_count} evals first ask"
+        subject = f"All {eval_count} criteria first ask"
     elif gated_count == 1:
-        subject = f"1 of the {eval_count} evals first asks"
+        subject = f"1 of the {eval_count} criteria first asks"
     else:
-        subject = f"{gated_count} of the {eval_count} evals first ask"
+        subject = f"{gated_count} of the {eval_count} criteria first ask"
     applies = "it applies" if gated_count == 1 else "they apply"
     calls = conversations * gated_count
     return (
         f"{subject} {model} whether {applies} to each conversation, up to {calls} calls. "
-        "A conversation isn't judged on an eval that doesn't apply to it."
+        "A conversation isn't judged on a criterion that doesn't apply to it."
     )
 
 
@@ -2454,9 +2454,9 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
     else:
         scored = f"each of the {conversations} conversations is"
     if chosen:
-        evals = f"the {eval_count} selected eval{'s' if eval_count != 1 else ''}"
+        evals = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
     else:
-        evals = f"all {eval_count} published eval{'s' if eval_count != 1 else ''}"
+        evals = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
     sentences = [
         f"Auto-evaluate is on: {scored} scored against {evals} ({conversations} × {eval_count} = {pairs} pairs)."
     ]
@@ -2464,7 +2464,7 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
         sentences.append(applicability_cost_text(conversations, gated_eval_count, eval_count))
     judges = ", ".join(judge_models)
     verb = "judges" if len(judge_models) == 1 else "judge"
-    sentences.append(f"{judges} {verb} every conversation an eval applies to, up to {judge_calls} calls.")
+    sentences.append(f"{judges} {verb} every conversation a criterion applies to, up to {judge_calls} calls.")
     return " ".join(sentences)
 
 
@@ -2535,7 +2535,7 @@ def build_job_cost_review(
                 judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
             )
         else:
-            lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
+            lines.append(CostLine("Judges", "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged."))
     if max_messages is None:
         max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:

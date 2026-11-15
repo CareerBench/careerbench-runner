@@ -99,11 +99,11 @@ class CandidateBrowseTests(StaffClientMixin, TestCase):
     def test_the_tabs_count_published_bench_items_and_mark_the_current_one(self) -> None:
         response = self.client.get(reverse("explorer:bench_candidates", args=["evals"]))
         html = response.content.decode()
-        self.assertIn('Benchmark evals <span class="cb-tab-count">1</span>', html)
+        self.assertIn('Benchmark criteria <span class="cb-tab-count">1</span>', html)
         self.assertIn('aria-current="page">Candidates <span class="cb-tab-count">2</span>', html)
 
         bench = self.client.get(reverse("explorer:bench_evals")).content.decode()
-        self.assertIn('aria-current="page">Benchmark evals <span class="cb-tab-count">1</span>', bench)
+        self.assertIn('aria-current="page">Benchmark criteria <span class="cb-tab-count">1</span>', bench)
         self.assertIn(f'href="{reverse("explorer:bench_candidates", args=["evals"])}"', bench)
 
     def test_a_bench_page_without_candidates_has_no_tabs(self) -> None:

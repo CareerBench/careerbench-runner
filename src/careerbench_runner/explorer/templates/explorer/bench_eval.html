@@ -1,10 +1,10 @@
 {% extends "explorer/base.html" %}
-{% block title %}{{ page.card.name }} · Evals · {{ explorer_name }}{% endblock %}
+{% block title %}{{ page.card.name }} · Criteria · {{ explorer_name }}{% endblock %}
 
 {% block body %}
 {% with card=page.card confidence=page.confidence judges=page.judges research=page.research %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-9 px-10 pb-[72px] pt-9">
-  <a href="{% url 'explorer:bench_evals' %}" class="cb-link self-start text-[14px]">&larr; All evals</a>
+  <a href="{% url 'explorer:bench_evals' %}" class="cb-link self-start text-[14px]">&larr; All criteria</a>
 
   <section class="flex max-w-[860px] flex-col gap-3.5">
     <div class="flex flex-wrap items-center gap-1.5">
@@ -107,16 +107,16 @@
 
       <div class="cb-card flex flex-col gap-3 px-[22px] py-5">
         <div class="flex items-baseline justify-between gap-3">
-          <h2 class="m-0 text-[15px] font-bold">Goals this eval applies to</h2>
+          <h2 class="m-0 text-[15px] font-bold">Goals this criterion applies to</h2>
           <span class="text-[13px] text-subtle">{{ page.goal_count }}</span>
         </div>
-        <p class="m-0 text-[13px] text-subtle">Goals that share a topic with this eval. A general eval applies to every goal.</p>
+        <p class="m-0 text-[13px] text-subtle">Goals that share a topic with this criterion. A general criterion applies to every goal.</p>
         {% for goal_card in page.goals %}
         <a href="{{ goal_card.url }}" class="flex items-center justify-between gap-3 no-underline">
           <span class="min-w-0 truncate text-[14px] font-semibold">{{ goal_card.name }}</span>
         </a>
         {% empty %}
-        <span class="text-[14px] text-ink-2">No published goal shares a topic with this eval yet.</span>
+        <span class="text-[14px] text-ink-2">No published goal shares a topic with this criterion yet.</span>
         {% endfor %}
         {% if page.goal_count > page.goals|length %}<a href="{{ page.goals_url }}" class="cb-link text-[14px]">See all {{ page.goal_count }}</a>{% endif %}
         {% if page.goal_count %}<a href="{{ page.coverage_url }}" class="cb-link text-[14px]">See coverage</a>{% endif %}
@@ -137,7 +137,7 @@
       <article aria-labelledby="applicability-gate" class="cb-card px-11 pb-11 pt-9">
         <div class="flex max-w-[74ch] flex-col gap-1.5">
           <span class="text-[14px] font-semibold text-accent">Applicability gate</span>
-          <h2 id="applicability-gate" class="m-0 mb-1.5 text-[26px] font-bold">Does this eval apply?</h2>
+          <h2 id="applicability-gate" class="m-0 mb-1.5 text-[26px] font-bold">Does this criterion apply?</h2>
           <p class="m-0 mb-2 text-[14px] text-subtle">Read first. Conversations the gate marks not applicable are left out of the pass rate instead of being judged.</p>
         </div>
         <div class="cb-prose">{{ page.gate.html|safe }}</div>

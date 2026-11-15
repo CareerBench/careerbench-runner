@@ -5,7 +5,7 @@
 
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
-  {% include "explorer/_page_intro.html" with title="Evaluate a dataset" lede="Run a set of evals over every conversation in a finished dataset. Each eval’s applicability gate runs first, and the judge only scores conversations the gate lets through." %}
+  {% include "explorer/_page_intro.html" with title="Evaluate a dataset" lede="Grade every conversation in a finished dataset against a set of quality criteria. Each criterion’s applicability gate runs first, and the judge only scores conversations the gate lets through." %}
 
   <form method="post" class="cb-form flex flex-wrap items-start gap-7" novalidate data-evaluate-form>
     {% csrf_token %}
@@ -32,16 +32,16 @@
       </fieldset>
 
       <fieldset class="cb-section" data-pool="{{ pool.kind }}">
-        <legend>2 &middot; Evals <span class="text-[15px] font-normal text-subtle">&middot; <span data-pool-count>{{ pool.count }} of {{ pool.total }}</span></span></legend>
+        <legend>2 &middot; Criteria <span class="text-[15px] font-normal text-subtle">&middot; <span data-pool-count>{{ pool.count }} of {{ pool.total }}</span></span></legend>
         {{ pool.script_entries|json_script }}
-        <div role="radiogroup" aria-label="Which evals" class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
+        <div role="radiogroup" aria-label="Which criteria" class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-2.5">
           {% for mode in pool.modes %}
           <label class="cb-pick">
             <input type="radio" name="{{ form.eval_mode.html_name }}" value="{{ mode.value }}" data-pool-mode{% if mode.checked %} checked{% endif %}>
             <span class="cb-pick-dot" aria-hidden="true"></span>
             <span class="flex min-w-0 flex-col gap-0.5">
               <span class="cb-pick-title">{{ mode.label }}</span>
-              <span class="cb-pick-detail">{% if mode.value == "all" %}Every eval in the content repo{% else %}{{ mode.detail }}{% endif %}</span>
+              <span class="cb-pick-detail">{% if mode.value == "all" %}Every criterion in the content repo{% else %}{{ mode.detail }}{% endif %}</span>
             </span>
             <span></span>
           </label>
@@ -49,9 +49,9 @@
         </div>
         <div data-mode-panel="label"{% if pool.mode != "label" %} hidden{% endif %}>
           {% if pool.groups %}
-          {% include "explorer/_label_filter.html" with prefix=pool.prefix groups=pool.groups note="Leave a group empty to include everything in it. Same matching rules as the Evals explorer." %}
+          {% include "explorer/_label_filter.html" with prefix=pool.prefix groups=pool.groups note="Leave a group empty to include everything in it. Same matching rules as the Criteria page." %}
           {% else %}
-          <div class="rounded-tile bg-tint px-[18px] py-4 text-[14px] text-ink-2">No eval labels are loaded yet. Load content that includes evals/eval_labels.yml.</div>
+          <div class="rounded-tile bg-tint px-[18px] py-4 text-[14px] text-ink-2">No criterion labels are loaded yet. Load content that includes evals/eval_labels.yml.</div>
           {% endif %}
         </div>
         {% include "explorer/_pool_pick.html" %}
@@ -71,7 +71,7 @@
           <span class="flex min-w-0 flex-col gap-0.5">
             <span class="cb-pick-title">{{ label }}</span>
             {% if value == "configured" %}
-            <span class="cb-pick-detail">Recommended. Single judges, majority votes and panels run as each eval defines them; evals without a judge config use the deployment&rsquo;s panel.</span>
+            <span class="cb-pick-detail">Recommended. Single judges, majority votes and panels run as each criterion defines them; criteria without a judge config use the deployment&rsquo;s panel.</span>
             {% else %}
             <span class="cb-pick-detail">For quick comparisons. Not comparable with validated results.</span>
             {% endif %}
@@ -90,7 +90,7 @@
             </select>
           </div>
           <span class="cb-help">{{ form.judge_model.help_text }}</span>
-          <span class="text-[13px] text-danger">Validation stats only describe each eval&rsquo;s configured judge. Results from an override aren&rsquo;t covered by them.</span>
+          <span class="text-[13px] text-danger">Validation stats only describe each criterion&rsquo;s configured judge. Results from an override aren&rsquo;t covered by them.</span>
           {% for error in form.judge_model.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
         </div>
       </fieldset>
@@ -151,7 +151,7 @@
 
       runName.placeholder = dataset ? dataset.getAttribute('data-title') + ' \u00b7 ' + runName.getAttribute('data-today') : '';
       setSummary('total', fmt(conversations * evals.length));
-      setSummary('caption', 'conversation \u00d7 eval pairs (' + fmt(conversations) + ' conversations \u00d7 ' + evals.length + ' evals)');
+      setSummary('caption', 'conversation \u00d7 criterion pairs (' + fmt(conversations) + ' conversations \u00d7 ' + evals.length + ' criteria)');
       setSummary('dataset', dataset ? dataset.getAttribute('data-title') : '\u2014');
       setSummary('evals', evals.length + (drafts && drafts.checked ? ' (with proposed)' : ''));
       setSummary('judges', isOverride ? 'Override' : 'As configured');
@@ -161,7 +161,7 @@
       launchButtons.forEach(function (button) { button.disabled = !ready; });
       setSummary('note', ready
         ? 'Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower.'
-        : 'Choose a finished dataset and at least one eval.');
+        : 'Choose a finished dataset and at least one criterion.');
     }
 
     form.addEventListener('change', sync);

@@ -145,7 +145,7 @@ def unpriced_text(model_identifiers: list[str]) -> str:
 def judging_caveats(estimate: EvalRunEstimate) -> list[str]:
     caveats = []
     if estimate.has_applicability:
-        caveats.append(f"It assumes evals with an applicability check apply to {APPLICABLE_RATE:.0%} of conversations.")
+        caveats.append(f"It assumes criteria with an applicability check apply to {APPLICABLE_RATE:.0%} of conversations.")
     if estimate.batch:
         caveats.append("It includes the batch discount.")
     if estimate.has_thinking_judges:

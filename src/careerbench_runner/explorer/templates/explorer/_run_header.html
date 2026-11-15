@@ -87,7 +87,7 @@ place while htmx swaps only #run-body. Expects:
          class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'evals' %}border-ink font-semibold text-ink{% else %}border-transparent font-normal text-subtle hover:text-ink{% endif %}"
          href="{% url 'explorer:evals' summary.uuid %}"
          hx-get="{% url 'explorer:evals' summary.uuid %}"
-         hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Evals</a>
+         hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Criteria</a>
     </nav>
     <div class="flex-1"></div>
     <button type="button"
