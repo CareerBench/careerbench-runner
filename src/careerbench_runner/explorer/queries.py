@@ -2124,15 +2124,20 @@ def _find_cell_transcript(
 
 
 def _reduce_results_status(results: list) -> str:
+    """One conversation's verdict on one eval from its judge votes, decided like the run's pass rate.
+
+    Same rule as ``reporting.add_pair``: every row not applicable is n/a; otherwise more passing
+    than failing votes is a pass, anything else (ties included) a fail, and no valid vote at all
+    (every judge errored) an error. An errored vote next to valid ones does not decide the pair.
+    """
     statuses = [_conv_status(res) for res in results]
-    if any(status == "error" for status in statuses):
-        return "error"
-    non_na = [status for status in statuses if status != "na"]
-    if not non_na:
+    if all(status == "na" for status in statuses):
         return "na"
-    if any(status == "fail" for status in non_na):
-        return "fail"
-    return "pass"
+    passes = statuses.count("pass")
+    fails = statuses.count("fail")
+    if passes + fails == 0:
+        return "error"
+    return "pass" if passes > fails else "fail"
 
 
 def _pick_verdict(results: list, status: str) -> str:
