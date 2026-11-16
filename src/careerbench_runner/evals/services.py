@@ -356,7 +356,7 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             status=EvalResultStatus.COMPLETED,
             passed=None,
             error=True,
-            reasoning="Judge call or parse failed",
+            reasoning=f"Judge call or parse failed: {outcome}",
             completed_at=now,
         )
     else:
@@ -433,6 +433,10 @@ class EvalPairExecutor:
         transcript_text: str,
     ) -> None:
         judge_body = results[0].eval_definition.judge_body
+        # A row with no effort of its own loads the parent run. refresh_from_db
+        # dropped that cache, and the load has to happen before the event loop:
+        # inside the gather it raises SynchronousOnlyOperation and fails the pair.
+        efforts = [row_effort(result) for result in results]
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
@@ -440,11 +444,11 @@ class EvalPairExecutor:
                     run_judge(
                         judge_body,
                         transcript_text,
-                        r.judge_provider,
-                        r.judge_model,
-                        row_effort(r),
+                        result.judge_provider,
+                        result.judge_model,
+                        efforts[index],
                     )
-                    for r in results
+                    for index, result in enumerate(results)
                 ],
                 return_exceptions=True,
             )

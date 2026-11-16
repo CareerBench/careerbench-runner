@@ -12,6 +12,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
+from django.utils import timezone
 
 from careerbench_runner.content.models import EvalDefinition, GoalDefinition, Persona
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
@@ -287,6 +288,25 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertEqual(job.generation_spec, {"max_turns": 6})
         dispatch.assert_called_once()
 
+    def test_an_empty_name_defaults_to_the_target_and_todays_date(self) -> None:
+        target = TargetService().default()
+        today = timezone.localdate()
+        expected = f"{target.name} · {today:%b} {today.day}"
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", self.job_data(target, "start", job_name=""))
+        job = SyntheticJob.objects.get()
+        self.assertEqual(job.name, expected)
+
+    def test_a_taken_default_job_name_gets_a_v2_suffix(self) -> None:
+        target = TargetService().default()
+        today = timezone.localdate()
+        base = f"{target.name} · {today:%b} {today.day}"
+        SyntheticJob.objects.create(name=base, target=target)
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", self.job_data(target, "start", job_name=""))
+        job = SyntheticJob.objects.exclude(name=base).get()
+        self.assertEqual(job.name, f"{base} · v2")
+
     def test_all_published_uses_every_published_persona_and_skips_drafts(self) -> None:
         Persona.objects.create(user_persona="Another.", slug="another", name="Another learner")
         Persona.objects.create(user_persona="Draft.", slug="draft", name="Draft learner", status="proposed")
@@ -417,6 +437,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
             "judge_source": "configured",
             "judge_model": "claude-opus-4-6",
             "judge_effort": "",
+            "judge_mode": "batch",
             "run_name": "",
             "action": action,
         }
@@ -432,7 +453,10 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         SyntheticJob.objects.create(name="still-going", status=JobStatus.IN_PROGRESS, target=TargetService().default())
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, "Evaluate a dataset")
-        self.assertContains(response, f'value="{self.job.uuid}" data-title="coach-baseline" data-conversations="2" checked')
+        self.assertContains(
+            response,
+            f'value="{self.job.uuid}" data-title="coach-baseline" data-target="{self.job.target.name}" data-conversations="2" checked',
+        )
         self.assertContains(response, "Still generating")
         self.assertContains(response, "(1 proposed)")
         self.assertContains(response, "Criteria <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
@@ -474,11 +498,21 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
     def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
         response, delay = self.start(self.eval_data("start"))
         run = EvalRun.objects.get()
+        today = timezone.localdate()
+        expected = f"coach-baseline · {self.job.target.name} · {today:%b} {today.day}"
         self.assertRedirects(response, f"/runs/{run.uuid}/evals/", fetch_redirect_response=False)
         self.assertEqual(run.judge_source, "configured")
-        self.assertTrue(run.name.startswith("coach-baseline · "))
+        self.assertEqual(run.name, expected)
         eval_ids = set(delay.call_args.args[2])
         self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.core.content_id)})
+
+    def test_a_taken_default_run_name_gets_a_v2_suffix(self) -> None:
+        today = timezone.localdate()
+        base = f"coach-baseline · {self.job.target.name} · {today:%b} {today.day}"
+        EvalRun.objects.create(name=base, synthetic_job=self.job, status=JobStatus.COMPLETED)
+        self.start(self.eval_data("start"))
+        run = EvalRun.objects.exclude(name=base).get()
+        self.assertEqual(run.name, f"{base} · v2")
 
     def test_filter_by_label_and_include_drafts(self) -> None:
         data = self.eval_data("start", eval_mode="label", eval_label=["priority:critical"], include_drafts="on")
@@ -521,6 +555,25 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         run = EvalRun.objects.get(name="quick look")
         self.assertEqual(run.judge_source, "override")
         self.assertEqual(run.judges, [{"provider": "anthropic", "model_identifier": "claude-sonnet-4-6", "effort": "low"}])
+
+    def test_batch_is_the_recommended_default_and_sync_can_be_chosen(self) -> None:
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, "Batch API (recommended)")
+        self.assertContains(response, 'name="judge_mode" value="batch" checked')
+        self.assertContains(response, "Only choose it when you need the results right away.")
+        self.start(self.eval_data("start", run_name="batched"))
+        self.assertEqual(EvalRun.objects.get(name="batched").judge_mode, "batch")
+        self.start(self.eval_data("start", judge_mode="sync", run_name="right away"))
+        self.assertEqual(EvalRun.objects.get(name="right away").judge_mode, "sync")
+
+    def test_the_review_compares_batch_and_sync_cost_and_warns_about_sync(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "Batch API (recommended): every applicability check")
+        self.assertContains(response, "through the Batch API, about")
+        self.assertNotContains(response, "Sync costs twice as much")
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_mode="sync"))
+        self.assertContains(response, "twice what the Batch API costs")
+        self.assertContains(response, "Sync costs twice as much as the Batch API. Only choose it when you need the results right away.")
 
     def test_the_override_review_warns_that_validation_does_not_cover_it(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))

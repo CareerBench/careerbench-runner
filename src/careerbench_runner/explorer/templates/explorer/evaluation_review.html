@@ -13,6 +13,7 @@
       <dt class="text-subtle">Conversations</dt><dd class="m-0 font-semibold">{{ form.conversation_count }}</dd>
       <dt class="text-subtle">Criteria</dt><dd class="m-0 font-semibold">{{ form.chosen_evals|length }}{% if form.cleaned_data.include_drafts %} (proposed criteria included){% endif %}</dd>
       <dt class="text-subtle">Judges</dt><dd class="m-0 font-semibold">{% if form.is_override %}Override: <span class="cb-mono">{{ form.cleaned_data.judge_model }}</span>{% else %}As configured{% endif %}</dd>
+      <dt class="text-subtle">Judge mode</dt><dd class="m-0 font-semibold">{% if form.cleaned_data.judge_mode == "batch" %}Batch API{% else %}Sync{% endif %}</dd>
     </dl>
   </div>
 

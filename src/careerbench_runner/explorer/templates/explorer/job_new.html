@@ -13,11 +13,11 @@
       {% include "explorer/_form_errors.html" %}
 
       <fieldset class="cb-section">
-        <legend>1 &middot; Name the dataset</legend>
+        <legend>1 &middot; Name the dataset <span class="text-[15px] font-normal text-subtle">(optional)</span></legend>
         <div class="flex flex-col gap-1.5">
           <label for="{{ form.job_name.id_for_label }}" class="cb-label">{{ form.job_name.label }}</label>
-          {{ form.job_name }}
-          <span class="cb-help" data-name-hint>Required. Pick something you&rsquo;ll recognise in a list of runs.</span>
+          <input type="text" name="{{ form.job_name.html_name }}" id="{{ form.job_name.id_for_label }}" value="{{ form.job_name.value|default_if_none:'' }}" aria-label="{{ form.job_name.label }}" autocomplete="off" class="max-w-[520px]" data-job-name data-today="{{ today_label }}">
+          <span class="cb-help" data-name-hint>Left empty, it&rsquo;s named after the target and today&rsquo;s date. A · v2 suffix is added if that name is already used.</span>
           {% for error in form.job_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
         </div>
       </fieldset>
@@ -149,6 +149,7 @@
   </form>
 </main>
 {{ taken_slugs|json_script:"taken-slugs" }}
+{{ taken_job_names|json_script:"taken-job-names" }}
 {% endblock %}
 
 {% block scripts %}
@@ -158,7 +159,8 @@
     var form = document.querySelector('[data-generate-form]');
     if (!form) return;
     var takenSlugs = JSON.parse(document.getElementById('taken-slugs').textContent);
-    var nameInput = form.querySelector('input[name="{{ form.job_name.html_name }}"]');
+    var takenNames = JSON.parse(document.getElementById('taken-job-names').textContent);
+    var nameInput = form.querySelector('[data-job-name]');
     var nameHint = form.querySelector('[data-name-hint]');
     var providerSelect = form.querySelector('[data-learner-provider]');
     var modelInput = form.querySelector('[data-learner-model]');
@@ -180,13 +182,20 @@
     function setSummary(key, text) {
       form.querySelectorAll('[data-summary="' + key + '"]').forEach(function (el) { el.textContent = text; });
     }
+    function nextAvailable(base) {
+      if (takenNames.indexOf(base) === -1) return base;
+      var version = 2;
+      while (takenNames.indexOf(base + ' \u00b7 v' + version) !== -1) version += 1;
+      return base + ' \u00b7 v' + version;
+    }
 
-    function showNameHint(slug) {
+    function showNameHint(resolvedName) {
       nameHint.textContent = '';
-      if (!slug) {
-        nameHint.textContent = 'Required. Pick something you\u2019ll recognise in a list of runs.';
+      if (!resolvedName) {
+        nameHint.textContent = 'Left empty, it\u2019s named after the target and today\u2019s date. A \u00b7 v2 suffix is added if that name is already used.';
         return;
       }
+      var slug = slugify(resolvedName);
       nameHint.appendChild(document.createTextNode('Saved as '));
       var code = document.createElement('span');
       code.className = 'cb-mono text-ink';
@@ -206,8 +215,15 @@
     }
 
     function sync() {
-      var slug = slugify(nameInput.value);
-      showNameHint(slug);
+      var target = form.querySelector('input[name="{{ form.target.html_name }}"]:checked');
+      var defaultName = '';
+      if (target) {
+        defaultName = nextAvailable(target.getAttribute('data-title') + ' \u00b7 ' + nameInput.getAttribute('data-today'));
+      }
+      nameInput.placeholder = defaultName;
+      var typed = nameInput.value.trim();
+      var resolvedName = typed || defaultName;
+      showNameHint(resolvedName);
 
       var sampled = checkedValue('{{ form.pair_mode.html_name }}') === 'sample';
       form.querySelectorAll('[data-sample-only]').forEach(function (el) { el.hidden = !sampled; });
@@ -220,11 +236,10 @@
       var turns = number('{{ form.max_turns.html_name }}');
       var conversations = pairs * runs;
 
-      var target = form.querySelector('input[name="{{ form.target.html_name }}"]:checked');
       form.querySelectorAll('[data-every-pair]').forEach(function (el) { el.textContent = fmt(everyPair); });
       setSummary('total', fmt(conversations));
       setSummary('caption', 'conversations, up to ' + fmt(conversations * turns) + ' AI coach turns');
-      setSummary('dataset', slug || '\u2014');
+      setSummary('dataset', resolvedName || '\u2014');
       setSummary('target', target ? target.getAttribute('data-title') : '\u2014');
       setSummary('personas', fmt(personas));
       setSummary('goals', fmt(goals));
@@ -232,13 +247,13 @@
       setSummary('runs', fmt(runs));
 
       var oversampled = sampled && number('{{ form.sample_size.html_name }}') > everyPair && everyPair > 0;
-      var ready = slug !== '' && conversations > 0 && target !== null && !oversampled;
+      var ready = conversations > 0 && target !== null && !oversampled;
       launchButtons.forEach(function (button) { button.disabled = !ready; });
       var note = 'Conversations save as they finish. You can evaluate the dataset once it completes.';
       if (oversampled) {
         note = 'Only ' + fmt(everyPair) + ' pairs match the current personas and goals. Lower Persona × goal pairs to sample, or run every pair.';
       } else if (!ready) {
-        note = 'Name the dataset and choose at least one persona and goal.';
+        note = 'Choose a target and at least one persona and goal.';
       }
       setSummary('note', note);
 

@@ -110,9 +110,9 @@ and model with every applicability check, stage two one batch per judge with the
 pairs that passed the gate. Beat polls the batches, writes the verdicts with the
 tokens and cost the provider reports, resubmits what the provider failed or
 expired once, and settles the run through the same reconciler. Batches cost half
-and count against separate limits; they can take up to a day. Judges on a
-provider without a batch client run synchronously inside a batch run, and so
-do gates with more than one judge.
+and count against separate limits; they can take up to a day. Anthropic and
+OpenAI have batch clients; judges on any other vendor (through OpenRouter) run
+synchronously inside a batch run, and so do gates with more than one judge.
 
 ## Generate with goals
 

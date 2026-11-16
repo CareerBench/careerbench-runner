@@ -8,7 +8,6 @@ import uuid
 from dataclasses import dataclass
 from typing import Any
 
-from django.conf import settings
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -18,7 +17,7 @@ from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_OVERRIDE,
     eval_judge_slots,
 )
-from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text
+from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text, format_usd
 from careerbench_runner.explorer.queries import (
     CostLine,
     CostReview,
@@ -38,6 +37,7 @@ RECENT_RUN_LIMIT = 4
 class DatasetTile:
     uuid: uuid.UUID
     name: str
+    target_name: str
     meta: str
     conversations: int
     status_text: str
@@ -61,6 +61,7 @@ def list_dataset_tiles() -> list[DatasetTile]:
             DatasetTile(
                 uuid=job.uuid,
                 name=job.name,
+                target_name=job.target_name,
                 meta=job.recent_meta,
                 conversations=job.transcripts_completed,
                 status_text=status_text,
@@ -79,12 +80,21 @@ def judge_slot_counts(evals: list[EvalDefinition], panel: list[dict[str, Any]]) 
     return counts
 
 
+BATCH_MODE_TEXT = (
+    "Batch API (recommended): every applicability check and judge call goes through the providers' "
+    "Batch APIs at half the price of sync. Results usually arrive within an hour, and at most a day."
+)
+SYNC_MODE_TEXT = "Sync: every call runs right away, at full price: twice what the Batch API costs."
+SYNC_WARNING = "Sync costs twice as much as the Batch API. Only choose it when you need the results right away."
+
+
 def build_eval_run_cost_review(
     job_name: str,
     conversations: int,
     evals: list[EvalDefinition],
     judge_source: str,
     panel: list[dict[str, Any]],
+    judge_mode: str = JudgeMode.BATCH,
 ) -> CostReview:
     """The calls an evaluation run will make, by model and the account they bill.
 
@@ -104,20 +114,25 @@ def build_eval_run_cost_review(
     if gated:
         lines.append(applicability_cost_line(conversations, evals, judge_source))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
-    batch = settings.JUDGE_MODE == JudgeMode.BATCH
-    if batch:
-        mode_text = (
-            "Batch: calls go through the providers' Batch APIs at half price. "
-            "Results usually arrive within an hour, and at most a day."
-        )
-    else:
-        mode_text = "Sync: calls run right away, at full price."
-    lines.append(CostLine("Judge mode", mode_text))
+    batch = judge_mode == JudgeMode.BATCH
+    lines.append(CostLine("Judge mode", BATCH_MODE_TEXT if batch else SYNC_MODE_TEXT))
     estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch)
+    other = estimate_eval_run(conversations, evals, judge_source, panel, not batch)
+    if estimate.is_priced and estimate.total_usd > 0:
+        batch_usd, sync_usd = (estimate, other) if batch else (other, estimate)
+        lines.append(
+            CostLine(
+                "Batch vs sync",
+                f"About {format_usd(batch_usd.total_usd)} through the Batch API, "
+                f"about {format_usd(sync_usd.total_usd)} sync.",
+            )
+        )
     estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles show what you're actually billed."
     lines.insert(0, CostLine("Estimated cost", estimate_text))
 
     warnings = []
+    if not batch:
+        warnings.append(SYNC_WARNING)
     if judge_source == JUDGE_SOURCE_OVERRIDE:
         warnings.append(
             "Validation stats only describe each criterion's configured judge. Results from an override aren't covered by them."
