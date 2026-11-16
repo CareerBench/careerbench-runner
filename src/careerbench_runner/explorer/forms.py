@@ -116,9 +116,9 @@ class TargetForm(forms.Form):
     system_prompt = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 6}),
-        help_text="Empty: the shipped neutral career-advisor prompt.",
+        help_text="Empty: the shipped neutral career-coaching prompt.",
     )
-    max_tokens = forms.IntegerField(required=False, min_value=1, help_text="Ceiling on each advisor reply.")
+    max_tokens = forms.IntegerField(required=False, min_value=1, help_text="Ceiling on each AI coach reply.")
     effort = forms.ChoiceField(
         required=False,
         choices=EFFORT_CHOICES,
@@ -127,7 +127,7 @@ class TargetForm(forms.Form):
     temperature = forms.FloatField(
         required=False, min_value=0, max_value=2, help_text="OpenRouter only. Empty: the provider's default."
     )
-    url = forms.CharField(required=False, max_length=500, help_text="Static targets: the advisor's endpoint.")
+    url = forms.CharField(required=False, max_length=500, help_text="Static targets: the AI coach's endpoint.")
     options_json = forms.CharField(
         required=False,
         label="Options (JSON)",
@@ -248,13 +248,14 @@ PAIR_MODE_CHOICES = [
 LEARNER_PROVIDER_CHOICES = [("anthropic", "Anthropic"), ("openrouter", "OpenRouter")]
 
 
-def empty_pool_error(prefix: str, items_field: str, mode: str, noun: str) -> tuple[str, str]:
+def empty_pool_error(prefix: str, items_field: str, mode: str, noun: str, plural: str = "") -> tuple[str, str]:
     """The field to flag and the message when a pool's mode selects nothing."""
+    plural = plural or f"{noun}s"
     if mode == MODE_PICK:
         return items_field, f"Tick at least one {noun}."
     if mode == MODE_LABEL:
-        return f"{prefix}_label", f"No published {noun}s match these labels."
-    return f"{prefix}_mode", f"No published {noun}s are loaded. Use Load content on the Settings page first."
+        return f"{prefix}_label", f"No published {plural} match these labels."
+    return f"{prefix}_mode", f"No published {plural} are loaded. Use Load content on the Settings page first."
 
 
 def today_seed() -> int:
@@ -300,7 +301,7 @@ class JobForm(forms.Form):
         min_value=1,
         max_value=50,
         label="Max turns",
-        help_text="Max turns: learner messages before a conversation stops, each answered by the advisor.",
+        help_text="Max turns: learner messages before a conversation stops, each answered by the AI coach.",
     )
     learner_provider = forms.ChoiceField(choices=LEARNER_PROVIDER_CHOICES, label="Learner provider")
     learner_model = forms.CharField(
@@ -431,7 +432,7 @@ class JobForm(forms.Form):
 
 
 JUDGE_SOURCE_CHOICES = [
-    (JUDGE_SOURCE_CONFIGURED, "Use each eval's configured judge"),
+    (JUDGE_SOURCE_CONFIGURED, "Use each criterion's configured judge"),
     (JUDGE_SOURCE_OVERRIDE, "Override with one model"),
 ]
 
@@ -473,14 +474,14 @@ class EvaluateForm(forms.Form):
     evals = EvalChoiceField(
         queryset=EvalDefinition.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
     )
-    include_drafts = forms.BooleanField(required=False, label="Include proposed evals")
+    include_drafts = forms.BooleanField(required=False, label="Include proposed criteria")
     judge_source = forms.ChoiceField(
         choices=JUDGE_SOURCE_CHOICES, initial=JUDGE_SOURCE_CONFIGURED, widget=forms.RadioSelect
     )
     judge_model = forms.CharField(
         required=False,
         max_length=255,
-        label="Judge model for every eval",
+        label="Judge model for every criterion",
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
         help_text="An Anthropic model id, such as claude-opus-4-6.",
     )
@@ -516,10 +517,10 @@ class EvaluateForm(forms.Form):
         mode = cleaned.get("eval_mode", MODE_ALL)
         self.chosen_evals = resolve_pool(mode, candidates, cleaned.get("eval_label", []), picked)
         if not self.chosen_evals:
-            field_name, message = empty_pool_error("eval", "evals", mode, "eval")
+            field_name, message = empty_pool_error("eval", "evals", mode, "criterion", plural="criteria")
             self.add_error(field_name, message)
         if cleaned.get("judge_source") == JUDGE_SOURCE_OVERRIDE and not cleaned.get("judge_model"):
-            self.add_error("judge_model", "Name the model that judges every eval, or use the configured judges.")
+            self.add_error("judge_model", "Name the model that judges every criterion, or use the configured judges.")
         return cleaned
 
     @property
@@ -551,7 +552,7 @@ class EvaluateForm(forms.Form):
         eval_pool = build_pool(
             "evals",
             "eval",
-            "Evals",
+            "Criteria",
             self.eval_rows,
             self["eval_mode"].value() or MODE_ALL,
             self["eval_label"].value() or [],

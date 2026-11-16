@@ -47,7 +47,7 @@
 
   {% if detail.eval_runs %}
   <div class="mt-6 cb-card p-[18px_24px]">
-    <div class="font-mono text-[11px] uppercase tracking-[.06em] text-subtle">Eval runs on this job</div>
+    <div class="font-mono text-[11px] uppercase tracking-[.06em] text-subtle">Evaluation runs on this job</div>
     <div class="mt-2 flex flex-wrap gap-2">
       {% for run in detail.eval_runs %}
       <a href="{% url 'explorer:evals' run.uuid %}"

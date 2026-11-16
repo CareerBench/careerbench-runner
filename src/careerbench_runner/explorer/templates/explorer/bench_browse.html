@@ -10,7 +10,7 @@
   </div>
 
   {% if page.tabs %}
-  <nav class="cb-tabs" aria-label="Bench or candidate {{ page.kind }}">
+  <nav class="cb-tabs" aria-label="Bench or candidate {{ page.plural }}">
     {% for tab in page.tabs %}
     <a href="{{ tab.url }}" class="cb-tab"{% if tab.current %} aria-current="page"{% endif %}>{{ tab.label }} <span class="cb-tab-count">{{ tab.count }}</span></a>
     {% endfor %}
@@ -30,10 +30,10 @@
   {% if not page.cards %}
   <section class="cb-card flex flex-col gap-2 p-8">
     {% if page.is_candidate %}
-    <span class="text-[20px] font-bold">No candidate {{ page.kind }} are loaded yet.</span>
+    <span class="text-[20px] font-bold">No candidate {{ page.plural }} are loaded yet.</span>
     <span class="text-ink-2">Candidates are loaded from the candidates/ folder of the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
     {% else %}
-    <span class="text-[20px] font-bold">No {{ page.kind }} are loaded yet.</span>
+    <span class="text-[20px] font-bold">No {{ page.plural }} are loaded yet.</span>
     <span class="text-ink-2">Bench content is loaded from the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
     {% endif %}
   </section>
@@ -45,8 +45,8 @@
       <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <label class="cb-search">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5F6B6F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
-          <span class="cb-sr-only">Search {{ page.kind }}</span>
-          <input type="search" name="q" value="{{ page.query }}" placeholder="Search {{ page.kind }}" autocomplete="off">
+          <span class="cb-sr-only">Search {{ page.plural }}</span>
+          <input type="search" name="q" value="{{ page.query }}" placeholder="Search {{ page.plural }}" autocomplete="off">
         </label>
         <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
           {% if page.draft_count %}
@@ -70,7 +70,7 @@
       </div>
 
       <div class="flex min-h-[34px] flex-wrap items-center justify-between gap-x-6 gap-y-3">
-        <h2 id="results-h" class="m-0 text-[21px] font-bold"><span data-shown-count>{{ page.shown_count }}</span> of <span data-total-count>{{ page.total_count }}</span> {% if page.is_candidate %}candidates{% else %}{{ page.kind }}{% endif %}</h2>
+        <h2 id="results-h" class="m-0 text-[21px] font-bold"><span data-shown-count>{{ page.shown_count }}</span> of <span data-total-count>{{ page.total_count }}</span> {% if page.is_candidate %}candidates{% else %}{{ page.plural }}{% endif %}</h2>
         <div class="flex flex-wrap gap-2" data-active-chips>
           {% for chip in page.chips %}
           <button type="button" class="cb-chip-remove" aria-label="Remove filter {{ chip.label }}">
@@ -98,7 +98,7 @@
       {% endif %}
 
       <div class="flex flex-col gap-1.5 py-8" data-empty-state{% if page.shown_count %} hidden{% endif %}>
-        <span class="text-[20px] font-bold">No {% if page.is_candidate %}candidates{% else %}{{ page.kind }}{% endif %} match all of these filters.</span>
+        <span class="text-[20px] font-bold">No {% if page.is_candidate %}candidates{% else %}{{ page.plural }}{% endif %} match all of these filters.</span>
         <span class="text-ink-2">Remove a filter above, clear the search, or clear them all.</span>
       </div>
     </section>

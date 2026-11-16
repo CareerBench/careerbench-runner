@@ -58,13 +58,14 @@ CARD_DIMENSIONS = {
 
 BROWSE_COPY = {
     KIND_EVALS: {
-        "title": "Explore the evals",
+        "title": "Explore the quality criteria",
         "lede": (
-            "Each eval judges one behavior of an AI advisor across a whole conversation. Filter by career "
+            "Each quality criterion judges one behavior of an AI coach across a whole conversation. Filter by career "
             "topic, the skill being judged, or how far to trust the judge."
         ),
-        "singular": "eval",
-        "with_article": "an eval",
+        "singular": "criterion",
+        "plural": "criteria",
+        "with_article": "a criterion",
     },
     KIND_PERSONAS: {
         "title": "Explore the personas",
@@ -74,6 +75,7 @@ BROWSE_COPY = {
             "engage or how realistic they've been rated."
         ),
         "singular": "persona",
+        "plural": "personas",
         "with_article": "a persona",
     },
     KIND_GOALS: {
@@ -83,13 +85,14 @@ BROWSE_COPY = {
             "the kind of goal, or where the learner is in their career journey."
         ),
         "singular": "goal",
+        "plural": "goals",
         "with_article": "a goal",
     },
 }
 
 # The bench tab's label on each browse page; the other tab is "Candidates".
 BENCH_TAB_LABELS = {
-    KIND_EVALS: "Benchmark evals",
+    KIND_EVALS: "Benchmark criteria",
     KIND_PERSONAS: "Personas",
     KIND_GOALS: "Goals",
 }
@@ -155,7 +158,7 @@ RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
             },
         ],
         "grounding_note": (
-            "This eval is grounded in Opportunity@Work's STARs pathway research rather than "
+            "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
             "Cohen's κ judge validation. The studies below support the framework and scoring rules."
         ),
     },
@@ -410,6 +413,7 @@ class BrowsePage:
     title: str
     lede: str
     singular: str
+    plural: str
     with_article: str
     cards: list[BenchCard]
     groups: list[content_labels.FacetGroup]
@@ -555,6 +559,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         title=copy["title"],
         lede=copy["lede"],
         singular=copy["singular"],
+        plural=copy["plural"],
         with_article=copy["with_article"],
         cards=cards,
         groups=groups,
@@ -923,7 +928,7 @@ def deployment_judges_card() -> JudgesCard:
     return JudgesCard(
         title="This deployment's judge panel",
         rows=rows,
-        note="This eval has no judge_config of its own, so evaluation runs use the JUDGE_PANEL setting.",
+        note="This criterion has no judge_config of its own, so evaluation runs use the JUDGE_PANEL setting.",
         configured=False,
     )
 

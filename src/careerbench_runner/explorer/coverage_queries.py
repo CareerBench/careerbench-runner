@@ -297,7 +297,7 @@ def coverage_page(params: QueryDict) -> CoveragePage:
         summary_rows=summary_rows,
         filters=[
             item_filter(goals, "goal", picked.get("goal", []), title="Goals"),
-            item_filter(evals, "eval", picked.get("eval", []), title="Evals"),
+            item_filter(evals, "eval", picked.get("eval", []), title="Criteria"),
         ],
         goal_categories=picked.get("goal_category", []),
         eval_categories=picked.get("eval_category", []),
@@ -314,7 +314,7 @@ def coverage_csv(page: CoveragePage) -> str:
     """The matrix on the page: goal slugs down, eval slugs across, ``x`` where the eval applies."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    writer.writerow(["goal \\ eval"] + [column.card.slug for column in page.columns])
+    writer.writerow(["goal \\ criterion"] + [column.card.slug for column in page.columns])
     for row in page.rows:
         writer.writerow([row.card.slug] + ["x" if mark else "" for mark in row.marks])
     return buffer.getvalue()

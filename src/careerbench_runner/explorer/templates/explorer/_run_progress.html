@@ -3,7 +3,7 @@
   <div class="flex items-baseline justify-between gap-3 text-[13px] text-ink-2">
     <span>
       <strong class="font-semibold text-ink">Evaluating</strong> &middot;
-      {% if progress.pairs_total %}{{ progress.pairs_done }} of {{ progress.pairs_total }} conversation &times; eval pair{{ progress.pairs_total|pluralize }} judged{% else %}queued, waiting for a worker{% endif %}
+      {% if progress.pairs_total %}{{ progress.pairs_done }} of {{ progress.pairs_total }} conversation &times; criterion pair{{ progress.pairs_total|pluralize }} judged{% else %}queued, waiting for a worker{% endif %}
     </span>
     <span class="font-semibold text-ink">{{ progress.pct }}%</span>
   </div>

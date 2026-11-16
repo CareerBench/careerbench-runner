@@ -13,25 +13,25 @@ criterion, with how far each has been validated) lives in the sibling repository
 [careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
 
-In the Explorer and in file and folder names, a quality criterion is called an **eval**.
+In web addresses and in file and folder names, a quality criterion is called an **eval**.
 
 ## This repository: CareerBench Runner
 
-**CareerBench Runner** is a software package for running the bench against an advisor. A
-persona (a scripted learner played by an LLM) talks to an **advisor target** for a few turns
+**CareerBench Runner** is a software package for running the bench against an AI career coaching agent (an AI coach, for short). A
+persona (a scripted learner played by an LLM) talks to the AI coach, set up as a **target**, for a few turns
 towards a goal; every conversation is judged against the quality criteria by a panel of LLM judges, one
 call per pair or through the providers' Batch API. Run the same bench against two versions of
-an advisor and `GET /api/compare` says whether the change made coaching better, with the n
+an AI coach and `GET /api/compare` says whether the change made coaching better, with the n
 behind every rate. Its **Explorer** is a web UI for browsing the bench, starting jobs and
 exploring the results.
 
 The Runner reports a pass rate for each criterion. CareerBench doesn't have an overall score yet;
 the scoring approach is planned for the first quarter of 2027 (see the content README).
 
-Advisors are plugins: a target interface is one Django app implementing one session class and
+AI coaches are plugins: a target interface is one Django app implementing one session class and
 a few optional hooks. CareerBench Runner ships a reference interface, `echo`, so a fresh checkout runs
 end to end; `openrouter`, which benches any model OpenRouter serves with a system prompt; and
-`anthropic`, which benches a Claude model directly on the Anthropic API. Your advisor is one app of your own
+`anthropic`, which benches a Claude model directly on the Anthropic API. Your AI coach is one app of your own
 ([Writing a target interface](./docs/architecture/target-contract.md)).
 
 The bench content lives in its own repository, and the Runner reads it from there. Load
@@ -130,7 +130,7 @@ Two single-key setups:
   still needs `ANTHROPIC_API_KEY`, so leave Auto-evaluate off.
 
 See [Targets](./docs/concepts/targets.md). Every job makes paid calls (the persona always, the
-advisor unless it is `echo`, the judges when auto-evaluating); the Explorer shows which
+AI coach unless it is `echo`, the judges when auto-evaluating); the Explorer shows which
 before a job starts.
 
 | Surface | URL |
@@ -161,7 +161,7 @@ Python 3.14+, Django 5, Django Ninja, Celery with Redis, Postgres, uvicorn.
 
 CareerBench v1.0, including this Runner, is released on December 7, 2026, and new versions
 will follow throughout 2027. Contributions to the Runner are welcome after the release, for
-example new target interfaces for other kinds of advisors. Ways to contribute to the bench
+example new target interfaces for other kinds of AI coaches. Ways to contribute to the bench
 itself are listed in the content README's
 [Roadmap and how to get involved](https://github.com/CareerBench/careerbench-content#roadmap-and-how-to-get-involved).
 

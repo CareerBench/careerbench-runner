@@ -263,7 +263,7 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.start_judging()
         self.client.force_login(self.staff)
         response = self.client.get(f"/runs/{self.run.uuid}/evals/")
-        self.assertContains(response, "1 of 2 conversation &times; eval pairs judged")
+        self.assertContains(response, "1 of 2 conversation &times; criterion pairs judged")
         self.assertContains(response, f'hx-get="/runs/{self.run.uuid}/progress/"')
 
     def test_a_finished_evaluation_has_no_progress_bar(self) -> None:
@@ -400,7 +400,7 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
 
     def test_job_detail_links_its_eval_runs(self) -> None:
         response = self.client.get(f"/jobs/{self.job.uuid}/")
-        self.assertContains(response, "Eval runs on this job")
+        self.assertContains(response, "Evaluation runs on this job")
         self.assertContains(response, f"/runs/{self.run.uuid}/evals/")
 
     def test_job_conversation_renders_a_partial_transcript(self) -> None:

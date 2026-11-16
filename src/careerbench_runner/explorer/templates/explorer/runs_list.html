@@ -5,7 +5,7 @@
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="All runs" lede="Each run grades one dataset's conversations with a panel of evals. Open one to explore the persona × goal grid and the eval breakdown." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="All runs" lede="Each run grades one dataset's conversations with a set of quality criteria. Open one to explore the persona × goal grid and the breakdown by criterion." %}
     {% if perms.jobs.add_evalrun %}<a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>{% endif %}
   </div>
 
@@ -66,7 +66,7 @@
           <div class="flex flex-col gap-2 text-[11.5px] text-ink-2">
             {% if run.top_eval %}
             <div class="rounded-[10px] bg-pass-bg px-2.5 py-2">
-              <span class="font-semibold text-pass-fg">Top eval &middot; {{ run.top_eval.pass_pct }}%</span>
+              <span class="font-semibold text-pass-fg">Top criterion &middot; {{ run.top_eval.pass_pct }}%</span>
               <span class="ml-1">{{ run.top_eval.name }}</span>
             </div>
             {% endif %}
@@ -78,14 +78,14 @@
             {% endif %}
           </div>
           {% else %}
-          <div class="text-xs italic text-subtle">No LLM eval extremes yet.</div>
+          <div class="text-xs italic text-subtle">No LLM-judged criterion extremes yet.</div>
           {% endif %}
         </div>
         <div>
           <div class="mb-2 font-mono text-[10.5px] uppercase tracking-[.06em] text-subtle">Deterministic</div>
           {% include "explorer/_det_chips.html" with chips=run.deterministic.chips %}
           {% if not run.deterministic.has_engineering_rows %}
-          <div class="mt-1 text-xs text-subtle">Engineering evals not generated.</div>
+          <div class="mt-1 text-xs text-subtle">Engineering checks not generated.</div>
           {% endif %}
         </div>
       </div>

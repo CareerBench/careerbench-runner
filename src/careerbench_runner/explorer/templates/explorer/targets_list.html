@@ -5,9 +5,9 @@
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   {% if perms.targets.add_target %}
-  {% include "explorer/_page_intro.html" with title="Create a target" lede="A target is the advisor being tested: an interface plus the options you set on it. Save it once and reuse it across datasets." %}
+  {% include "explorer/_page_intro.html" with title="Create a target" lede="A target is the AI coach being tested: an interface plus the options you set on it. Save it once and reuse it across datasets." %}
   {% else %}
-  {% include "explorer/_page_intro.html" with title="Targets" lede="A target is the advisor being tested: an interface plus the options set on it." %}
+  {% include "explorer/_page_intro.html" with title="Targets" lede="A target is the AI coach being tested: an interface plus the options set on it." %}
   {% endif %}
   {% if next_step %}{% include "explorer/_next_step.html" with step=next_step %}{% endif %}
 
@@ -20,7 +20,7 @@
 
       <fieldset class="cb-section">
         <legend>1 &middot; Interface</legend>
-        <p class="m-0 text-[14px] text-ink-2">How the runner talks to the advisor. Each interface decides which options a target can set.</p>
+        <p class="m-0 text-[14px] text-ink-2">How the runner talks to the AI coach. Each interface decides which options a target can set.</p>
         <div role="radiogroup" aria-label="Interface" class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-2.5">
           {% for tile in interface_tiles %}
           <label class="cb-pick cb-pick-top">
@@ -71,7 +71,7 @@
       <div class="flex flex-col gap-3.5 border-t border-divider pt-6">
         <div id="target-test-result" aria-live="polite"></div>
         <div class="flex flex-wrap items-center justify-end gap-2.5">
-          <span class="cb-help mr-auto max-w-[46ch]" data-test-only>A test sends one real message to the advisor. For Anthropic and OpenRouter that is one small paid call.</span>
+          <span class="cb-help mr-auto max-w-[46ch]" data-test-only>A test sends one real message to the AI coach. For Anthropic and OpenRouter that is one small paid call.</span>
           <button type="button" class="cb-btn-secondary" data-test-only
                   hx-post="{% url 'explorer:target_test_message' %}" hx-include="closest form" hx-target="#target-test-result" hx-disabled-elt="this">Send a test message</button>
           <button type="submit" class="cb-btn-primary">Save target</button>

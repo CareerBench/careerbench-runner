@@ -265,7 +265,7 @@ class NewJobTests(StaffClientMixin, TestCase):
         response = self.client.post("/jobs/new/", self.job_data(target, "review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 conversations")
-        self.assertContains(response, "No advisor cost")
+        self.assertContains(response, "No AI coach cost")
         self.assertContains(response, "Persona")
         self.assertNotContains(response, "Judges")
         self.assertFalse(SyntheticJob.objects.filter(name="first-job").exists())
@@ -432,7 +432,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.assertContains(response, f'value="{self.job.uuid}" data-title="coach-baseline" data-conversations="2" checked')
         self.assertContains(response, "Still generating")
         self.assertContains(response, "(1 proposed)")
-        self.assertContains(response, "Evals <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
+        self.assertContains(response, "Criteria <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
 
     def test_review_spells_out_the_pairs_and_starts_nothing(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
@@ -440,7 +440,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.assertContains(response, "2 finished conversations × 2 evals = 4 pairs.")
         self.assertContains(
             response,
-            "1 of the 2 evals first asks claude-sonnet-4-6 (Anthropic) whether it applies to each conversation, up to 2 calls.",
+            "1 of the 2 criteria first asks claude-sonnet-4-6 (Anthropic) whether it applies to each conversation, up to 2 calls.",
         )
         self.assertContains(response, "2 evals use the default judges: claude-opus-4-6 (Anthropic)")
         self.assertContains(response, "Estimated cost")
@@ -449,7 +449,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
     def test_an_evals_own_judge_config_is_named_in_the_review(self) -> None:
         self.make_eval("voted", labels={}, judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3})
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
-        self.assertContains(response, "1 eval uses its own judges: Majority vote of 3 · claude-opus-4-6")
+        self.assertContains(response, "1 criterion uses its own judges: Majority vote of 3 · claude-opus-4-6")
         self.assertContains(response, "up to 10 calls")
 
     def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
@@ -470,7 +470,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
     def test_the_page_offers_choosing_evals_one_by_one(self) -> None:
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, 'name="eval_mode" value="pick"')
-        self.assertContains(response, "Pick specific evals")
+        self.assertContains(response, "Pick specific criteria")
         self.assertContains(response, f'name="evals" value="{self.core.uuid}"')
 
     def test_choosing_runs_only_the_ticked_evals(self) -> None:
@@ -487,7 +487,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
 
     def test_choosing_nothing_is_a_form_error(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="pick"))
-        self.assertContains(response, "Tick at least one eval.")
+        self.assertContains(response, "Tick at least one criterion.")
         self.assertNotContains(response, "This will incur costs")
 
     def test_an_override_scores_every_eval_with_one_model(self) -> None:
@@ -503,7 +503,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
 
     def test_an_override_needs_a_model(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override", judge_model=""))
-        self.assertContains(response, "Name the model that judges every eval")
+        self.assertContains(response, "Name the model that judges every criterion")
         self.assertNotContains(response, "This will incur costs")
 
     def test_a_dataset_still_generating_cannot_be_evaluated(self) -> None:
@@ -514,17 +514,17 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
 
     def test_labels_that_match_nothing_are_a_form_error(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="label", eval_label=["priority:nice_to_have"]))
-        self.assertContains(response, "No published evals match these labels.")
+        self.assertContains(response, "No published criteria match these labels.")
 
     def test_recent_runs_are_listed(self) -> None:
         EvalRun.objects.create(name="first look", synthetic_job=self.job, status=JobStatus.COMPLETED)
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, "first look")
-        self.assertContains(response, "0 evals · 0 judgements")
+        self.assertContains(response, "0 criteria · 0 judgements")
 
     def test_a_finished_dataset_points_to_evaluating_it(self) -> None:
         response = self.client.get(f"/jobs/{self.job.uuid}/")
-        self.assertContains(response, "2 finished conversations are ready to be scored against the evals.")
+        self.assertContains(response, "2 finished conversations are ready to be scored against the quality criteria.")
         self.assertContains(response, f'href="/evaluations/new/?dataset={self.job.uuid}" class="cb-btn-primary"')
 
     def test_a_dataset_still_generating_says_evaluation_comes_later(self) -> None:
@@ -577,7 +577,7 @@ class ResumeAndExportTests(StaffClientMixin, TestCase):
             auto_evaluate=True, eval_spec={"eval_ids": [str(chosen.content_id)]}
         )
         response = self.client.get(f"/jobs/{self.job.uuid}/resume/")
-        self.assertContains(response, "scored against the 1 selected eval (2 × 1 = 2 pairs).")
+        self.assertContains(response, "scored against the 1 selected criterion (2 × 1 = 2 pairs).")
 
     def test_confirming_resets_and_redispatches_the_failed_conversation(self) -> None:
         with patch(DISPATCH) as dispatch:
