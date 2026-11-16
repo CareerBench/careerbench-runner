@@ -354,14 +354,14 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
 def all_cards(kind: str) -> list[BenchCard]:
     cards = []
     if kind == KIND_EVALS:
-        for eval_definition in without_demo(EvalDefinition.objects.all()):
+        for eval_definition in without_demo(EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)):
             cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
-        for persona in without_demo(Persona.objects.exclude(slug="")):
+        for persona in without_demo(Persona.objects.exclude(slug="").exclude(status=ContentStatus.REMOVED)):
             cards.append(persona_card(persona))
     else:
-        for goal in without_demo(GoalDefinition.objects.all()):
+        for goal in without_demo(GoalDefinition.objects.exclude(status=ContentStatus.REMOVED)):
             cards.append(goal_card(goal))
     return cards
 
@@ -849,8 +849,12 @@ def label_links(kind: str, labels: Mapping[str, list[str]]) -> list[LabelLink]:
 
 
 def find_by_slug(model: type[Model], slug: str) -> Any:
-    """Published first when a draft shares the slug."""
-    row = model.objects.filter(slug=slug).order_by("-status").first()
+    """Published first when a draft shares the slug, then proposed; a removed row only when nothing else has it.
+
+    A removed row still opens so pages for older results can link to it.
+    """
+    rows = model.objects.filter(slug=slug)
+    row = rows.exclude(status=ContentStatus.REMOVED).order_by("-status").first() or rows.first()
     if row is None:
         raise Http404(f"No {model._meta.verbose_name} {slug!r}")
     return row

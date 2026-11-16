@@ -467,6 +467,12 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         eval_ids = set(delay.call_args.args[2])
         self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.draft.content_id)})
 
+    def test_an_eval_removed_from_the_content_repo_is_never_offered_or_run(self) -> None:
+        removed = self.make_eval("removed-eval", labels={"priority": "critical"}, status="removed")
+        self.assertNotContains(self.client.get("/evaluations/new/"), f'value="{removed.uuid}"')
+        _response, delay = self.start(self.eval_data("start", include_drafts="on"))
+        self.assertNotIn(str(removed.content_id), delay.call_args.args[2])
+
     def test_the_page_offers_choosing_evals_one_by_one(self) -> None:
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, 'name="eval_mode" value="pick"')
