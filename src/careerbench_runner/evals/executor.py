@@ -1,6 +1,7 @@
 """Applicability + judge execution for eval pairs."""
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from django.conf import settings
@@ -17,13 +18,14 @@ async def run_applicability(
     transcript: str,
     provider: str,
     model: str,
+    effort: str | None = None,
 ) -> ApplicabilityVerdict:
     """Score applicability once for a chat×eval pair."""
     if not applicability_body.strip():
         return ApplicabilityVerdict(
             applicable=True, reasoning="No applicability gate; always applies."
         )
-    client = create_llm_client(provider)
+    client = create_llm_client(provider, thinking_effort=effort)
     prompt = inject_transcript(applicability_body, transcript)
     try:
         return await client.generate_structured(
@@ -31,6 +33,50 @@ async def run_applicability(
         )
     finally:
         await client.aclose()
+
+
+async def run_gate(applicability_body: str, transcript: str, slots: list[dict]) -> ApplicabilityVerdict:
+    """The gate's verdict for a chat×eval pair: one call per slot (``evals.judges`` gate slots), by majority."""
+    if len(slots) == 1 or not applicability_body.strip():
+        slot = slots[0]
+        return await run_applicability(
+            applicability_body, transcript, slot["provider"], slot["model_identifier"], slot.get("effort")
+        )
+    outcomes = await asyncio.gather(
+        *(
+            run_applicability(applicability_body, transcript, s["provider"], s["model_identifier"], s.get("effort"))
+            for s in slots
+        ),
+        return_exceptions=True,
+    )
+    return decide_gate(slots, outcomes)
+
+
+def decide_gate(slots: list[dict], outcomes: list[ApplicabilityVerdict | BaseException]) -> ApplicabilityVerdict:
+    """A majority of the votes decides; a failed vote counts only when the others can't reach one."""
+    needed = len(slots) // 2 + 1
+    repeated = len({s["model_identifier"] for s in slots}) < len(slots)
+    applies = 0
+    declines = 0
+    lines = []
+    for slot, outcome in zip(slots, outcomes, strict=True):
+        name = slot["model_identifier"] + (f" (vote {slot.get('vote_index', 0) + 1})" if repeated else "")
+        if isinstance(outcome, BaseException):
+            lines.append(f"{name}: failed: {outcome}")
+        elif outcome.applicable:
+            applies += 1
+            lines.append(f"{name}: applies. {outcome.reasoning.strip()}")
+        else:
+            declines += 1
+            lines.append(f"{name}: does not apply. {outcome.reasoning.strip()}")
+    if applies < needed and declines < needed:
+        raise ValueError(
+            f"{applies} applies, {declines} does not, of {len(slots)} votes: no majority. " + " | ".join(lines)
+        )
+    return ApplicabilityVerdict(
+        applicable=applies >= needed,
+        reasoning=f"{applies} of {len(slots)} judges say it applies.\n" + "\n".join(lines),
+    )
 
 
 async def run_judge(

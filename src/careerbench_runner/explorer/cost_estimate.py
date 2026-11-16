@@ -9,10 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from django.conf import settings
-
 from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.evals.judges import eval_judge_slots
+from careerbench_runner.evals.executor import default_applicability_model, default_applicability_provider
+from careerbench_runner.evals.judges import eval_gate_slots, eval_judge_slots, gate_slot
 from careerbench_runner.llm.batch import BATCH_PRICE_FACTOR
 from careerbench_runner.llm.cost import pricing_for
 
@@ -76,7 +75,7 @@ def estimate_eval_run(
     """
     estimate = EvalRunEstimate(batch=batch)
     applicability_input = TRANSCRIPT_TOKENS + APPLICABILITY_BODY_TOKENS
-    applicability_call = call_cost(settings.APPLICABILITY_LLM, applicability_input, APPLICABILITY_OUTPUT_TOKENS)
+    default_gate = gate_slot(default_applicability_provider(), default_applicability_model())
     judge_input = TRANSCRIPT_TOKENS + JUDGE_BODY_TOKENS
 
     for eval_definition in evals:
@@ -84,10 +83,15 @@ def estimate_eval_run(
         if eval_definition.applicability_body.strip():
             estimate.has_applicability = True
             judged_pairs = conversations * APPLICABLE_RATE
-            if applicability_call is None:
-                estimate.note_unpriced(settings.APPLICABILITY_LLM)
-            else:
-                estimate.applicability_usd += conversations * applicability_call
+            for gate in eval_gate_slots(eval_definition, judge_source, default_gate):
+                model = gate["model_identifier"]
+                if gate.get("effort", "none") != "none":
+                    estimate.has_thinking_judges = True
+                applicability_call = call_cost(model, applicability_input, APPLICABILITY_OUTPUT_TOKENS)
+                if applicability_call is None:
+                    estimate.note_unpriced(model)
+                else:
+                    estimate.applicability_usd += conversations * applicability_call
 
         for slot in eval_judge_slots(eval_definition, judge_source, panel):
             model = slot["model_identifier"]

@@ -401,10 +401,13 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.core = self.make_eval("warmth", labels={"priority": "core"}, applicability="Applies when...")
         self.draft = self.make_eval("draft-eval", labels={"priority": "critical"}, status="proposed")
 
-    def make_eval(self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None) -> EvalDefinition:
+    def make_eval(
+        self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None, gate_config=None
+    ) -> EvalDefinition:
         return EvalDefinition.objects.create(
             content_id=uuid.uuid4(), slug=slug, name=slug, status=status, labels=labels,
             judge_body="Judge it.", applicability_body=applicability, content_hash="h", judge_config=judge_config,
+            applicability_judge_config=gate_config,
         )
 
     def eval_data(self, action: str, **overrides) -> dict:
@@ -438,19 +441,35 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 finished conversations × 2 evals = 4 pairs.")
-        self.assertContains(
-            response,
-            "1 of the 2 criteria first asks claude-sonnet-4-6 (Anthropic) whether it applies to each conversation, up to 2 calls.",
-        )
-        self.assertContains(response, "2 evals use the default judges: claude-opus-4-6 (Anthropic)")
         self.assertContains(response, "Estimated cost")
+        self.assertContains(response, "claude-opus-4-6 (Anthropic)")
         self.assertFalse(EvalRun.objects.exists())
 
     def test_an_evals_own_judge_config_is_named_in_the_review(self) -> None:
         self.make_eval("voted", labels={}, judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3})
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
-        self.assertContains(response, "1 criterion uses its own judges: Majority vote of 3 · claude-opus-4-6")
-        self.assertContains(response, "up to 10 calls")
+        self.assertContains(response, "Majority vote of 3 · claude-opus-4-6")
+
+    def test_a_gates_own_judge_config_is_named_in_the_review(self) -> None:
+        panel = {
+            "type": "panel",
+            "judges": [
+                {"model": "anthropic/claude-opus-5-5", "effort": "high"},
+                {"model": "openai/gpt-6.1-sol", "effort": "medium"},
+                {"model": "openai/gpt-6-astra", "effort": "medium"},
+            ],
+        }
+        self.make_eval("paneled", labels={}, applicability="Applies when...", gate_config=panel)
+        self.make_eval("single", labels={}, applicability="Applies when...", gate_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "high"})
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "Panel of 3")
+        self.assertContains(response, "Single judge · claude-opus-5-5 (high)")
+
+    def test_an_override_gates_every_criterion_on_the_applicability_model(self) -> None:
+        self.make_eval("single", labels={}, applicability="Applies when...", gate_config={"type": "single", "model": "anthropic/claude-opus-5-5"})
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))
+        self.assertContains(response, "claude-sonnet-4-6 (Anthropic)")
+        self.assertNotContains(response, "claude-opus-5-5")
 
     def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
         response, delay = self.start(self.eval_data("start"))

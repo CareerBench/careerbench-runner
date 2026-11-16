@@ -5,7 +5,6 @@ Kept out of ``queries.py``, which is already very long.
 from __future__ import annotations
 
 import uuid
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,7 +16,6 @@ from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
-    describe_slots,
     eval_judge_slots,
 )
 from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text
@@ -25,8 +23,8 @@ from careerbench_runner.explorer.queries import (
     CostLine,
     CostReview,
     _StatusBadgeMixin,
-    account_name,
-    applicability_cost_text,
+    applicability_cost_line,
+    judges_cost_line,
     list_job_summaries,
 )
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode
@@ -81,46 +79,6 @@ def judge_slot_counts(evals: list[EvalDefinition], panel: list[dict[str, Any]]) 
     return counts
 
 
-def panel_text(panel: list[dict[str, Any]]) -> str:
-    judges = []
-    for judge in panel:
-        judges.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
-    return ", ".join(judges)
-
-
-def judges_cost_line(
-    conversations: int, evals: list[EvalDefinition], judge_source: str, panel: list[dict[str, Any]]
-) -> CostLine:
-    configured_groups: Counter[str] = Counter()
-    panel_eval_count = 0
-    judge_calls = 0
-    for eval_definition in evals:
-        slots = eval_judge_slots(eval_definition, judge_source, panel)
-        judge_calls += conversations * len(slots)
-        if judge_source == JUDGE_SOURCE_CONFIGURED and eval_definition.judge_config:
-            configured_groups[describe_slots(slots, eval_definition.judge_config)] += 1
-        else:
-            panel_eval_count += 1
-
-    parts = []
-    for description, eval_count in configured_groups.items():
-        if eval_count == 1:
-            parts.append(f"1 criterion uses its own judges: {description}")
-        else:
-            parts.append(f"{eval_count} evals use their own judges: {description}")
-    if panel_eval_count:
-        if judge_source == JUDGE_SOURCE_OVERRIDE:
-            source = "the judges you picked"
-        else:
-            source = "the default judges"
-        if panel_eval_count == 1:
-            parts.append(f"1 criterion uses {source}: {panel_text(panel)}")
-        else:
-            parts.append(f"{panel_eval_count} evals use {source}: {panel_text(panel)}")
-    text = "; ".join(parts) + f". Each judge scores every conversation a criterion applies to, up to {judge_calls} calls."
-    return CostLine("Judges", text)
-
-
 def build_eval_run_cost_review(
     job_name: str,
     conversations: int,
@@ -134,10 +92,7 @@ def build_eval_run_cost_review(
     """
     eval_count = len(evals)
     pairs = conversations * eval_count
-    gated_count = 0
-    for eval_definition in evals:
-        if eval_definition.applicability_body:
-            gated_count += 1
+    gated = any(eval_definition.applicability_body.strip() for eval_definition in evals)
 
     lines = [
         CostLine(
@@ -146,8 +101,8 @@ def build_eval_run_cost_review(
             f"{eval_count} eval{'s' if eval_count != 1 else ''} = {pairs} pairs.",
         )
     ]
-    if gated_count:
-        lines.append(CostLine("Applicability", applicability_cost_text(conversations, gated_count, eval_count)))
+    if gated:
+        lines.append(applicability_cost_line(conversations, evals, judge_source))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
     batch = settings.JUDGE_MODE == JudgeMode.BATCH
     if batch:

@@ -260,6 +260,14 @@ class EvalRun(AbstractJob):
         blank=True,
         help_text="Judge slots per eval content id, resolved from each eval's judge_config at submission.",
     )
+    gate_slots = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text=(
+            "Applicability slots per eval content id, resolved at submission from the judge_config in each "
+            "eval's applicability.md (configured runs only); other gates run on `applicability_model`."
+        ),
+    )
 
     objects = EvalRunManager()
 
