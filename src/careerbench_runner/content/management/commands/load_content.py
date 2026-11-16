@@ -28,7 +28,7 @@ class Command(BaseCommand):
         for label, counts in result.rows():
             self.stdout.write(
                 f"  {label}: created={counts.created} updated={counts.updated} "
-                f"skipped={counts.skipped} deleted={counts.deleted} errors={len(counts.errors)}"
+                f"skipped={counts.skipped} removed={counts.removed} deleted={counts.deleted} errors={len(counts.errors)}"
             )
             for err in counts.errors:
                 self.stdout.write(self.style.ERROR(f"    {err}"))

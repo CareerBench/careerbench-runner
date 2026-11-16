@@ -40,6 +40,8 @@ def without_demo(queryset: models.QuerySet) -> models.QuerySet:
 class ContentStatus(models.TextChoices):
     PUBLISHED = "published", "Published"
     PROPOSED = "proposed", "Proposed"
+    # No longer in the content repo. The row stays because transcripts and eval results point at it.
+    REMOVED = "removed", "Removed"
 
 
 class Persona(UUIDModel, TimestampedModel):

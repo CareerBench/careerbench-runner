@@ -216,7 +216,7 @@ class EvalRunSubmissionService:
     @staticmethod
     def _select_evals(payload: EvalRunSubmissionSchema) -> list[EvalDefinition]:
         """The ticked evals, or every published one (proposed ones too with include_drafts) when none are given."""
-        evals_qs = EvalDefinition.objects.all()
+        evals_qs = EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)
         if not payload.include_drafts:
             evals_qs = evals_qs.filter(status=ContentStatus.PUBLISHED)
         if not payload.eval_ids:

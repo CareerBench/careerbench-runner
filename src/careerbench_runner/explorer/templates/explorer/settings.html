@@ -59,7 +59,7 @@
     <div class="cb-mono flex flex-col gap-0.5 rounded-tile bg-tint p-4 text-[12px] leading-relaxed" role="status">
       <div>content commit: {{ load_result.commit }}</div>
       {% for label, counts in load_rows %}
-      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }}{% if counts.deleted %} deleted={{ counts.deleted }}{% endif %} errors={{ counts.errors|length }}</div>
+      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }}{% if counts.removed %} removed={{ counts.removed }}{% endif %}{% if counts.deleted %} deleted={{ counts.deleted }}{% endif %} errors={{ counts.errors|length }}</div>
       {% for error in counts.errors %}<div class="pl-4 text-danger">{{ error }}</div>{% endfor %}
       {% for warning in counts.warnings %}<div class="pl-4 text-warn-fg">{{ warning }}</div>{% endfor %}
       {% endfor %}
