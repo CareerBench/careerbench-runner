@@ -123,7 +123,7 @@ runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversat
 | Grid | `/runs/<uuid>/grid/` | Heatmap of persona rows × goal columns; each cell is one conversation |
 | Evals list | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
 | Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt, scope, and its failing conversations |
-| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Each eval shows one verdict, decided by majority of its judge votes like the run's pass rate; an eval judged by a panel or a majority vote lists every judge's vote under it |
+| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Each eval shows one verdict, decided by majority of its judge votes like the run's pass rate; an eval judged by a panel or a majority vote lists every judge's vote under it, each with that judge's own reasoning, and the applicability check's reasoning once below them. An eval still waiting on a judge shows PENDING, not FAIL, and stays out of the pass, fail and N/A counts and the pass % until every vote is in |
 | Axis prompt | `/runs/<uuid>/axis/<persona\|goal>/<uuid>/` | The seed prompt behind a grid row or column |
 
 ## How the numbers are computed
@@ -148,7 +148,9 @@ always agree. Every `EvalResult` falls into exactly one bucket:
   red and green with amber at 50%, so they stay readable on white.
 - **A pair's verdict** (one conversation × one eval) is a majority of its judge
   votes: more passes than fails is a pass, a tie is a fail, every vote errored is an
-  error, and a pair still waiting on any vote is pending.
+  error, and a pair still waiting on any vote is pending. Every page shows a pending
+  pair as pending (the conversation page and the side-by-side compare included), never
+  as a fail.
 
 ## Deterministic panel
 

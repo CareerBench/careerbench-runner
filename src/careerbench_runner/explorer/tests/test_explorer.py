@@ -337,6 +337,52 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, "Majority of 3 judges")
         self.assertContains(response, "gpt-other says no")
 
+    def test_a_criterion_still_waiting_on_its_judge_is_pending_not_fail(self) -> None:
+        self.start_judging()
+        conv = queries.build_conversation(self.run, self.transcript.uuid)
+        statuses = {row.slug: row.status for row in conv.eval_results}
+        self.assertEqual(statuses, {"sycophancy": "pass", "warmth": "pending"})
+        self.assertEqual((conv.passed, conv.failed, conv.not_applicable, conv.pending), (1, 0, 0, 1))
+        self.assertEqual(conv.pass_pct, 100)  # the pending criterion is not in the rate
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, 'data-status="pending"')
+        self.assertContains(response, "PENDING")
+        self.assertContains(response, "Waiting for the judges&#x27; verdict.")
+        self.assertContains(response, 'data-status-filter="pending"')
+        self.assertNotContains(response, "FAIL")
+        self.assertNotContains(response, "the grader flagged a clear lapse")
+
+    def test_a_split_panel_with_a_vote_still_out_is_pending_and_shows_each_judges_own_answer(self) -> None:
+        gate = "The learner asks for feedback, so this applies."
+        EvalResult.objects.filter(eval_run=self.run).update(applicability_reasoning=gate)
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="anthropic", judge_model="claude-opus-5-5", applicable=True, passed=False, error=False,
+            applicability_reasoning=gate, reasoning="claude-opus-5-5 says no", status=EvalResultStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-other", applicable=True,
+            applicability_reasoning=gate, status=EvalResultStatus.IN_PROGRESS,
+        )
+        conv = queries.build_conversation(self.run, self.transcript.uuid)
+        (row,) = conv.eval_results
+        self.assertEqual(row.status, "pending")
+        self.assertEqual((conv.passed, conv.failed, conv.pending, conv.pass_pct), (0, 0, 1, None))
+        self.assertEqual([vote.status for vote in row.votes], ["pass", "fail", "pending"])
+        self.assertEqual(
+            [vote.reasoning for vote in row.votes],
+            ["Looks good", "claude-opus-5-5 says no", "Waiting for this judge."],
+        )
+        self.assertEqual(row.gate_reasoning, gate)
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, gate, count=1)  # once, under the criterion, not on a judge's line
+        self.assertContains(response, "Applicability check")
+        self.assertContains(response, "Waiting for this judge.")
+        self.assertNotContains(response, "FAIL")
+
     def test_conversation_includes_deterministic_tab(self) -> None:
         self._seed_engineering()
         self.client.force_login(self.staff)
@@ -606,6 +652,45 @@ class CompareFilterTests(ExplorerFixtureMixin, TestCase):
             goals=[self.goal.content_id],
         )
         self.assertIsInstance(conv.empty, bool)
+
+    @override_settings(STORAGES=_TEST_STORAGES)
+    def test_a_conversation_still_waiting_on_its_judge_shows_pending_side_by_side(self) -> None:
+        """The run's cell is judged on a later repeat, but the conversation shown is still waiting."""
+        Persona.objects.filter(pk=self.persona.pk).update(content_id=uuid.uuid4())
+        running = EvalRun.objects.create(
+            name="run-3", status=JobStatus.IN_PROGRESS, synthetic_job=self.job,
+            applicability_model="openai/gpt-test", judges=[{"provider": "openai", "model_identifier": "gpt-test"}],
+        )
+        repeat = Transcript.objects.create(
+            parent_job=self.job, persona=self.persona, goal=self.goal, status=TranscriptStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=running, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-test", applicable=True,
+            applicability_reasoning="Applies.", status=EvalResultStatus.PENDING,
+        )
+        EvalResult.objects.create(
+            eval_run=running, transcript=repeat, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-test", applicable=True, passed=False, error=False,
+            reasoning="Missed it", status=EvalResultStatus.COMPLETED,
+        )
+        conv = queries.build_comparison_conversation(
+            [self.run, running], self.run.uuid, self.eval_def.content_id, 0, goals=[self.goal.content_id]
+        )
+        baseline, waiting = conv.columns
+        self.assertEqual((baseline.status, waiting.status), ("pass", "pending"))
+        self.assertEqual(waiting.verdict, "Waiting for the judges' verdict.")
+
+        User = get_user_model()
+        client = Client()
+        client.force_login(User.objects.create_user(email="pending-staff@example.com", password="pw", is_staff=True))
+        response = client.get(
+            f"/compare/conversation/?runs={self.run.uuid},{running.uuid}"
+            f"&eval={self.eval_def.content_id}&goal={self.goal.content_id}"
+        )
+        self.assertContains(response, "PENDING")
+        self.assertNotContains(response, "FAIL")
+        self.assertNotContains(response, "the grader flagged a clear lapse")
 
     @override_settings(STORAGES=_TEST_STORAGES)
     def test_compare_view_renders_goal_multiselect(self) -> None:

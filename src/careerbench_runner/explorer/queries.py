@@ -1348,7 +1348,7 @@ class ConvVote:
     """One judge's vote on a criterion, listed under the criterion's verdict when it has several."""
 
     judge: str
-    status: str  # pass | fail | na | error
+    status: str  # pass | fail | na | error | pending
     reasoning: str
 
 
@@ -1356,11 +1356,12 @@ class ConvVote:
 class ConvEvalResult:
     name: str
     slug: str
-    status: str  # pass | fail | na | error: the criterion's verdict, by majority of its votes
+    status: str  # pass | fail | na | error: the criterion's verdict, by majority of its votes; pending while any vote is
     reasoning: str
     judge: str
     content_id: uuid.UUID | None = None
     votes: list[ConvVote] = field(default_factory=list)  # every vote, when there is more than one
+    gate_reasoning: str = ""  # why the criterion applies, shown once when the votes do not carry it
 
 
 @dataclass
@@ -1377,6 +1378,7 @@ class Conversation:
     not_applicable: int
     errors: int
     pass_pct: int | None = field(default=None)
+    pending: int = 0
     deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
 
     @property
@@ -1391,6 +1393,8 @@ class Conversation:
 
 
 def _conv_status(res) -> str:
+    if res.status in (EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS):
+        return "pending"
     if res.error or res.status == EvalResultStatus.FAILED:
         return "error"
     if not res.applicable:
@@ -1455,7 +1459,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
     for res in results:
         by_eval.setdefault(res.eval_definition_id, []).append(res)
     eval_results: list[ConvEvalResult] = []
-    counts = {"pass": 0, "fail": 0, "na": 0, "error": 0}
+    counts = {"pass": 0, "fail": 0, "na": 0, "error": 0, "pending": 0}
     for rows in by_eval.values():
         status = _reduce_results_status(rows)
         counts[status] += 1
@@ -1463,10 +1467,16 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
             ConvVote(
                 judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "applicability gate",
                 status=_conv_status(res),
-                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
+                reasoning=_vote_reasoning(res),
             )
             for res in rows
         ]
+        gate_reasoning = ""
+        if status != "na" and (len(rows) > 1 or status == "pending"):
+            gate_reasoning = next(
+                (res.applicability_reasoning.strip() for res in rows if res.applicable and res.applicability_reasoning.strip()),
+                "",
+            )
         definition = rows[0].eval_definition
         eval_results.append(
             ConvEvalResult(
@@ -1477,6 +1487,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
                 judge=", ".join(vote.judge for vote in votes),
                 content_id=definition.content_id,
                 votes=votes if len(votes) > 1 else [],
+                gate_reasoning=gate_reasoning,
             )
         )
     passed, failed, na, errors = counts["pass"], counts["fail"], counts["na"], counts["error"]
@@ -1510,6 +1521,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         not_applicable=na,
         errors=errors,
         pass_pct=pass_pct,
+        pending=counts["pending"],
         deterministic=build_deterministic_panel(run, transcript=tx),
     )
 
@@ -1927,6 +1939,7 @@ _GENERIC_VERDICT = {
     "fail": "Fail — the grader flagged a clear lapse in scope and policy.",
     "na": "Not applicable — this criterion was not exercised in the conversation.",
     "error": "Grader error — no verdict was produced for this conversation.",
+    "pending": "Waiting for the judges' verdict.",
     "empty": "No matching conversation for this run.",
 }
 
@@ -1946,7 +1959,7 @@ class CompareConvColumn:
     name: str
     advisor_label: str
     is_baseline: bool
-    status: str  # pass | fail | na | error | empty
+    status: str  # pass | fail | na | error | pending | empty
     verdict: str
     turns: list[Turn]
     transcript_uuid: uuid.UUID | None
@@ -2146,16 +2159,32 @@ def _find_cell_transcript(
 
 
 def _reduce_results_status(results: list) -> str:
-    """One conversation's verdict on one eval from its judge votes (``reporting.pair_verdict``)."""
+    """One conversation's verdict on one eval from its judge votes: pending while any vote is,
+    else ``reporting.pair_verdict`` (the same rule as ``reporting.add_pair``)."""
     statuses = [_conv_status(res) for res in results]
+    if "pending" in statuses:
+        return "pending"
     return pair_verdict(len(statuses), statuses.count("pass"), statuses.count("fail"), statuses.count("na"))
 
 
+def _vote_reasoning(res) -> str:
+    """This row's own answer: the judge's reasoning, or the gate's when the gate ruled it out.
+
+    A judge row carries the gate's reasoning too, so falling back to it would show the gate's
+    answer as the judge's while the judge has not answered yet.
+    """
+    if _conv_status(res) == "pending":
+        return "Waiting for this judge."
+    return (res.reasoning if res.applicable else res.applicability_reasoning).strip()
+
+
 def _pick_verdict(results: list, status: str) -> str:
+    if status == "pending":
+        return _GENERIC_VERDICT["pending"]
     for res in results:
         if _conv_status(res) != status:
             continue
-        text = (res.reasoning or res.applicability_reasoning or "").strip()
+        text = _vote_reasoning(res)
         if text:
             return text
     return _GENERIC_VERDICT.get(status, "")
