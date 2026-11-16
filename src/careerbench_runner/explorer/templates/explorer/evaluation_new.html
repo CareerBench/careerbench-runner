@@ -16,7 +16,7 @@
         <legend>1 &middot; Dataset</legend>
         {% for tile in dataset_tiles %}
         <label class="cb-pick">
-          <input type="radio" name="{{ form.dataset.html_name }}" value="{{ tile.uuid }}" data-title="{{ tile.name }}" data-conversations="{{ tile.conversations }}"{% if tile.uuid|stringformat:"s" == chosen_dataset and not tile.disabled %} checked{% endif %}{% if tile.disabled %} disabled{% endif %}>
+          <input type="radio" name="{{ form.dataset.html_name }}" value="{{ tile.uuid }}" data-title="{{ tile.name }}" data-target="{{ tile.target_name }}" data-conversations="{{ tile.conversations }}"{% if tile.uuid|stringformat:"s" == chosen_dataset and not tile.disabled %} checked{% endif %}{% if tile.disabled %} disabled{% endif %}>
           <span class="cb-pick-dot" aria-hidden="true"></span>
           <span class="flex min-w-0 flex-col gap-0.5">
             <span class="cb-pick-title cb-mono truncate text-[14px] font-medium">{{ tile.name }}</span>
@@ -119,7 +119,7 @@
       <fieldset class="cb-section">
         <legend>5 &middot; Name this run <span class="text-[15px] font-normal text-subtle">(optional)</span></legend>
         <input type="text" name="{{ form.run_name.html_name }}" value="{{ form.run_name.value|default_if_none:'' }}" aria-label="Run name" class="max-w-[520px]" data-run-name data-today="{{ today_label }}">
-        <span class="cb-help">Left empty, it&rsquo;s named after the dataset and today&rsquo;s date.</span>
+        <span class="cb-help">Left empty, it&rsquo;s named after the dataset, its target, and today&rsquo;s date. A · v2 suffix is added if that name is already used.</span>
         {% for error in form.run_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
       </fieldset>
 
@@ -142,6 +142,7 @@
     </aside>
   </form>
 </main>
+{{ taken_run_names|json_script:"taken-run-names" }}
 {% endblock %}
 
 {% block scripts %}
@@ -153,10 +154,17 @@
     var launchButtons = form.querySelectorAll('[data-summary-launch]');
     var runName = form.querySelector('[data-run-name]');
     var drafts = form.querySelector('input[data-pool-drafts]');
+    var takenNames = JSON.parse(document.getElementById('taken-run-names').textContent);
 
     function fmt(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
     function setSummary(key, text) {
       form.querySelectorAll('[data-summary="' + key + '"]').forEach(function (el) { el.textContent = text; });
+    }
+    function nextAvailable(base) {
+      if (takenNames.indexOf(base) === -1) return base;
+      var version = 2;
+      while (takenNames.indexOf(base + ' \u00b7 v' + version) !== -1) version += 1;
+      return base + ' \u00b7 v' + version;
     }
 
     function sync() {
@@ -170,7 +178,12 @@
       var slots = 0;
       evals.forEach(function (entry) { slots += isOverride ? 1 : (entry.slots || 1); });
 
-      runName.placeholder = dataset ? dataset.getAttribute('data-title') + ' \u00b7 ' + runName.getAttribute('data-today') : '';
+      if (dataset) {
+        var base = dataset.getAttribute('data-title') + ' \u00b7 ' + dataset.getAttribute('data-target') + ' \u00b7 ' + runName.getAttribute('data-today');
+        runName.placeholder = nextAvailable(base);
+      } else {
+        runName.placeholder = '';
+      }
       setSummary('total', fmt(conversations * evals.length));
       setSummary('caption', 'conversation \u00d7 criterion pairs (' + fmt(conversations) + ' conversations \u00d7 ' + evals.length + ' criteria)');
       setSummary('dataset', dataset ? dataset.getAttribute('data-title') : '\u2014');

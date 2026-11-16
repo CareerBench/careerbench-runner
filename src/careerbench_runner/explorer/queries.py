@@ -700,6 +700,7 @@ class JobSummary(_StatusBadgeMixin):
     system: str
     date: object
     advisor_label: str
+    target_name: str
     target_interface: str
     transcripts_total: int
     transcripts_pending: int
@@ -745,6 +746,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
     eval_run_count = getattr(job, "n_eval_runs", None)
     if eval_run_count is None:
         eval_run_count = job.eval_runs.count()
+    target = getattr(job, "target", None)
     return JobSummary(
         uuid=job.uuid,
         name=job.name or str(job.uuid)[:8],
@@ -752,6 +754,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         system=_job_system_label(job),
         date=job.created_at,
         advisor_label=_job_advisor_label(job),
+        target_name=target.name if target is not None else "AI coach",
         target_interface=_job_target_interface(job),
         transcripts_total=sum(by_status.values()),
         transcripts_pending=by_status.get(TranscriptStatus.PENDING, 0),

@@ -4,7 +4,7 @@
 
 {% block body %}
 <main class="mx-auto flex max-w-[900px] flex-col gap-7 px-10 pb-[72px] pt-6">
-  {% include "explorer/_page_intro.html" with eyebrow="Generate a synthetic dataset" title="Review and start" lede=form.cleaned_data.job_name %}
+  {% include "explorer/_page_intro.html" with eyebrow="Generate a synthetic dataset" title="Review and start" lede=form.chosen_job_name %}
 
   <div class="cb-card flex flex-col gap-2 p-6">
     <h2 class="m-0 text-[19px] font-bold">What will run</h2>

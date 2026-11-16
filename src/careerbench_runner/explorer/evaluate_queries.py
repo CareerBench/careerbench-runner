@@ -37,6 +37,7 @@ RECENT_RUN_LIMIT = 4
 class DatasetTile:
     uuid: uuid.UUID
     name: str
+    target_name: str
     meta: str
     conversations: int
     status_text: str
@@ -60,6 +61,7 @@ def list_dataset_tiles() -> list[DatasetTile]:
             DatasetTile(
                 uuid=job.uuid,
                 name=job.name,
+                target_name=job.target_name,
                 meta=job.recent_meta,
                 conversations=job.transcripts_completed,
                 status_text=status_text,

@@ -541,18 +541,19 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
     for row in target_rows:
         if str(row.uuid) == chosen_target:
             target_name = row.name
-    slug = slugify(form["job_name"].value() or "")
+    typed_name = (form["job_name"].value() or "").strip()
+    dataset_label = typed_name or "—"
 
-    if slug and conversations:
+    if conversations and (typed_name or target_name != "—"):
         note = "Conversations save as they finish. You can evaluate the dataset once it completes."
     else:
-        note = "Name the dataset and choose at least one persona and goal."
+        note = "Choose a target and at least one persona and goal."
     return {
         "total": f"{conversations:,}",
         "every_pair": f"{every_pair:,}",
         "caption": f"conversations, up to {conversations * turns:,} AI coach turns",
         "rows": [
-            {"key": "dataset", "label": "Dataset", "value": slug or "—"},
+            {"key": "dataset", "label": "Dataset", "value": dataset_label},
             {"key": "target", "label": "Target", "value": target_name},
             {"key": "personas", "label": "Personas", "value": f"{persona_count:,}"},
             {"key": "goals", "label": "Goals", "value": f"{goal_count:,}"},
@@ -570,9 +571,11 @@ def render_job_new(request: HttpRequest, form: JobForm) -> HttpResponse:
         if row.is_ready:
             target_rows.append(row)
     snapshot = latest_snapshot()
+    taken_job_names = list(SyntheticJob.objects.exclude(name="").values_list("name", flat=True))
     taken_slugs = set()
-    for name in SyntheticJob.objects.exclude(name="").values_list("name", flat=True):
+    for name in taken_job_names:
         taken_slugs.add(slugify(name))
+    today = timezone.localdate()
     context = {
         "form": form,
         "pools": pools,
@@ -582,6 +585,8 @@ def render_job_new(request: HttpRequest, form: JobForm) -> HttpResponse:
         "content_version": snapshot.version_label if snapshot else "",
         "recent_jobs": queries.list_job_summaries(limit=4),
         "taken_slugs": sorted(taken_slugs),
+        "taken_job_names": taken_job_names,
+        "today_label": f"{today:%b} {today.day}",
         "model_suggestions": model_suggestions(),
     }
     return render(request, "explorer/job_new.html", context)
@@ -687,6 +692,7 @@ def render_evaluation_new(request: HttpRequest, form: EvaluateForm) -> HttpRespo
         if eval_definition.status != "published":
             draft_count += 1
     today = timezone.localdate()
+    taken_run_names = list(EvalRun.objects.exclude(name="").values_list("name", flat=True))
     context = {
         "form": form,
         "pool": eval_pool,
@@ -697,6 +703,7 @@ def render_evaluation_new(request: HttpRequest, form: EvaluateForm) -> HttpRespo
         "content_version": snapshot.version_label if snapshot else "",
         "recent_runs": list_recent_eval_runs(),
         "today_label": f"{today:%b} {today.day}",
+        "taken_run_names": taken_run_names,
     }
     return render(request, "explorer/evaluation_new.html", context)
 

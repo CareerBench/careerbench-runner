@@ -30,7 +30,7 @@ from careerbench_runner.explorer.pools import (
     resolve_pool,
 )
 from careerbench_runner.jobs.enums import JobStatus, JudgeMode, TranscriptStatus
-from careerbench_runner.jobs.models import SyntheticJob
+from careerbench_runner.jobs.models import EvalRun, SyntheticJob
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
@@ -272,9 +272,10 @@ class JobForm(forms.Form):
     """
 
     job_name = forms.CharField(
+        required=False,
         max_length=255,
         label="Dataset name",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Coach November baseline", "autocomplete": "off"}),
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
     target = TargetChoiceField(
         queryset=Target.objects.none(), empty_label=None, to_field_name="uuid", widget=forms.RadioSelect
@@ -385,6 +386,10 @@ class JobForm(forms.Form):
             return None
         return {"provider": provider, "model_identifier": model, "temperature": settings.PERSONA_TEMPERATURE}
 
+    @property
+    def chosen_job_name(self) -> str:
+        return self.cleaned_data["job_name"].strip() or default_job_name(self.cleaned_data["target"])
+
     def pools(self) -> list[ContentPool]:
         persona_pool = build_pool(
             "personas",
@@ -418,7 +423,7 @@ class JobForm(forms.Form):
             sample_size = data["sample_size"]
             seed = data["seed"]
         return JobSubmissionSchema(
-            job_name=data["job_name"],
+            job_name=self.chosen_job_name,
             persona_ids=persona_ids,
             goal_ids=goal_ids,
             multiplier=data["multiplier"],
@@ -452,10 +457,37 @@ def default_override_model() -> str:
     return ""
 
 
-def default_run_name(job: SyntheticJob) -> str:
-    """"coach-v031-baseline · Nov 3": the dataset and today's date."""
+def next_available_name(base: str, taken: set[str]) -> str:
+    """Return base, or base · v2 / v3 / … when that name is already used."""
+    if base not in taken:
+        return base
+    version = 2
+    while True:
+        candidate = f"{base} · v{version}"
+        if candidate not in taken:
+            return candidate
+        version += 1
+
+
+def today_label() -> str:
     today = timezone.localdate()
-    return f"{job.name or str(job.uuid)[:8]} · {today:%b} {today.day}"
+    return f"{today:%b} {today.day}"
+
+
+def default_job_name(target: Target) -> str:
+    """"echo · Nov 16", or with · v2 when that name is taken."""
+    base = f"{target.name} · {today_label()}"
+    taken = set(SyntheticJob.objects.exclude(name="").values_list("name", flat=True))
+    return next_available_name(base, taken)
+
+
+def default_run_name(job: SyntheticJob) -> str:
+    """"coach-baseline · echo · Nov 16", or with · v2 when that name is taken."""
+    dataset = job.name or str(job.uuid)[:8]
+    target = job.target.name if job.target_id else "AI coach"
+    base = f"{dataset} · {target} · {today_label()}"
+    taken = set(EvalRun.objects.exclude(name="").values_list("name", flat=True))
+    return next_available_name(base, taken)
 
 
 class DatasetChoiceField(forms.ModelChoiceField):

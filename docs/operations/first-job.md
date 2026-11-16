@@ -33,8 +33,8 @@ automatically; otherwise sign in with your admin account).
    be edited: to change the model or prompt, create another one. Saving checks that the
    model exists and costs nothing.
 
-2. **Generate a dataset.** Open **Synthetic data**. Name the dataset and pick the
-   target. Under personas and goals choose **Choose** and tick one of each, and under
+2. **Generate a dataset.** Open **Synthetic data**. Pick the target (the dataset
+   name is optional: left empty it defaults to the target and today's date). Under personas and goals choose **Choose** and tick one of each, and under
    how many conversations pick **Every persona × every goal** with one run per pair:
    one conversation is a cheap test. (For a real comparison, keep **All published** or
    **Filter by label** and a **Random sample** with a fixed seed, so a second target gets
