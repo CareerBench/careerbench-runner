@@ -7,11 +7,12 @@ adapter: build the requests, submit, poll, stream the results back keyed by
 ``custom_id``. What the requests mean and where the verdicts go is
 :mod:`careerbench_runner.evals.batching`.
 
-Structured output travels as the provider's native JSON schema format
-(``output_config.format``), the same mechanism the synchronous Anthropic client
-uses. Forced tool calls are not an option: newer models (Claude Opus 5.5) reject
-``tool_choice`` ``tool`` and ``any``. No retry loop is needed, because a batch
-result is parsed once and a bad one is recorded as an error, not retried in place.
+Structured output travels as each provider's native JSON schema format
+(Anthropic ``output_config.format``, OpenAI ``response_format``), the same
+mechanism the synchronous clients use. Forced tool calls are not an option:
+newer models (Claude Opus 5.5) reject ``tool_choice`` ``tool`` and ``any``. No
+retry loop is needed, because a batch result is parsed once and a bad one is
+recorded as an error, not retried in place.
 """
 from __future__ import annotations
 
@@ -202,7 +203,155 @@ class AnthropicBatchClient(BaseBatchClient):
         return BatchOutcome(item.custom_id, "canceled", error="canceled", retryable=False)
 
 
-_CLIENTS: dict[str, type[BaseBatchClient]] = {AnthropicBatchClient.provider: AnthropicBatchClient}
+class OpenAIBatchClient(BaseBatchClient):
+    """OpenAI Batch API over Chat Completions: a JSONL input file in, output and error files back.
+
+    Each request is the call the synchronous client makes: a JSON schema response
+    format, and either ``temperature`` with ``max_completion_tokens`` or, for a
+    reasoning judge, ``reasoning_effort`` (reasoning models reject a temperature).
+    """
+
+    provider = "openai"
+    ENDPOINT = "/v1/chat/completions"
+    TEMPERATURE = 0.1
+    _ENDED = {"completed", "failed", "expired", "cancelled"}
+
+    def __init__(self, client: Any = None) -> None:
+        self._client = client
+
+    @property
+    def client(self):
+        if self._client is None:
+            import openai
+
+            from careerbench_runner.llm.openai_client import _openai_sdk_base_url
+
+            self._client = openai.OpenAI(
+                api_key=settings.OPENAI_API_KEY, base_url=_openai_sdk_base_url(settings.OPENAI_BASE_URL)
+            )
+        return self._client
+
+    @classmethod
+    def request_body(cls, request: BatchRequest) -> dict[str, Any]:
+        """The Chat Completions body for one request: the prompt plus the verdict schema as the response format."""
+        body: dict[str, Any] = {
+            "model": request.model,
+            "messages": [{"role": "user", "content": request.prompt}],
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {"name": request.schema.__name__, "schema": request.schema.model_json_schema()},
+            },
+            "max_completion_tokens": request.max_tokens,
+        }
+        if request.effort and request.effort != "none":
+            body["reasoning_effort"] = request.effort
+        else:
+            body["temperature"] = cls.TEMPERATURE
+        return body
+
+    def submit(self, requests: Sequence[BatchRequest]) -> str:
+        lines = [
+            json.dumps({"custom_id": r.custom_id, "method": "POST", "url": self.ENDPOINT, "body": self.request_body(r)})
+            for r in requests
+        ]
+        upload = self.client.files.create(file=("batch.jsonl", "\n".join(lines).encode("utf-8")), purpose="batch")
+        batch = self.client.batches.create(input_file_id=upload.id, endpoint=self.ENDPOINT, completion_window="24h")
+        logger.info("Submitted OpenAI batch %s with %d requests", batch.id, len(requests))
+        return batch.id
+
+    def status(self, batch_id: str) -> BatchStatus:
+        batch = self.client.batches.retrieve(batch_id)
+        counts = batch.request_counts
+        total = int(getattr(counts, "total", 0) or 0)
+        completed = int(getattr(counts, "completed", 0) or 0)
+        failed = int(getattr(counts, "failed", 0) or 0)
+        if batch.status in self._ENDED:
+            processing_status = "ended"
+        elif batch.status == "cancelling":
+            processing_status = "canceling"
+        else:
+            processing_status = "in_progress"
+        return BatchStatus(
+            processing_status=processing_status,
+            counts={"processing": max(total - completed - failed, 0), "succeeded": completed, "errored": failed,
+                    "canceled": 0, "expired": 0},
+        )
+
+    def results(self, batch_id: str) -> Iterator[BatchOutcome]:
+        """Every request of the batch, once: answered ones from the output and error files, the rest as failures.
+
+        A batch that failed validation, expired or was canceled leaves requests in
+        neither file; they come back as outcomes too, so no row waits forever.
+        """
+        batch = self.client.batches.retrieve(batch_id)
+        seen: set[str] = set()
+        for file_id in (batch.output_file_id, batch.error_file_id):
+            for line in self._lines(file_id):
+                outcome = self._outcome(line)
+                seen.add(outcome.custom_id)
+                yield outcome
+        for line in self._lines(batch.input_file_id):
+            if line["custom_id"] not in seen:
+                yield self._unanswered(line["custom_id"], batch)
+
+    def cancel(self, batch_id: str) -> None:
+        self.client.batches.cancel(batch_id)
+
+    def _lines(self, file_id: str | None) -> Iterator[dict[str, Any]]:
+        if not file_id:
+            return
+        for raw in self.client.files.content(file_id).text.splitlines():
+            if raw.strip():
+                yield json.loads(raw)
+
+    @staticmethod
+    def _unanswered(custom_id: str, batch: Any) -> BatchOutcome:
+        if batch.status == "expired":
+            return BatchOutcome(custom_id, "expired", error="expired before it was processed", retryable=True)
+        if batch.status == "cancelled":
+            return BatchOutcome(custom_id, "canceled", error="canceled", retryable=False)
+        errors = getattr(getattr(batch, "errors", None), "data", None) or []
+        reason = "; ".join(str(getattr(e, "message", "") or "") for e in errors) or "no result in the batch output"
+        return BatchOutcome(custom_id, "errored", error=f"batch {batch.status}: {reason}", retryable=False)
+
+    @staticmethod
+    def _outcome(line: dict[str, Any]) -> BatchOutcome:
+        custom_id = line["custom_id"]
+        response = line.get("response") or {}
+        body = response.get("body") or {}
+        error = line.get("error") or body.get("error")
+        status_code = int(response.get("status_code") or 0)
+        if error or status_code != 200:
+            code = str((error or {}).get("code") or (error or {}).get("type") or status_code or "")
+            message = str((error or {}).get("message") or "")
+            if code == "batch_expired":
+                return BatchOutcome(custom_id, "expired", error="expired before it was processed", retryable=True)
+            if code == "batch_cancelled":
+                return BatchOutcome(custom_id, "canceled", error="canceled", retryable=False)
+            retryable = status_code == 429 or status_code >= 500
+            return BatchOutcome(custom_id, "errored", error=f"{code}: {message}".strip(": "), retryable=retryable)
+        usage = body.get("usage") or {}
+        cached = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+        usage_dict = {
+            "input_tokens": int(usage.get("prompt_tokens") or 0) - cached,
+            "output_tokens": int(usage.get("completion_tokens") or 0),
+            "cache_read_input_tokens": cached,
+        }
+        choices = body.get("choices") or [{}]
+        text = (choices[0].get("message") or {}).get("content") or ""
+        try:
+            data = json.loads(text)
+        except ValueError:
+            data = None
+        if isinstance(data, dict):
+            return BatchOutcome(custom_id, "succeeded", data=data, usage=usage_dict)
+        return BatchOutcome(custom_id, "errored", usage=usage_dict, error="no structured output in the reply", retryable=False)
+
+
+_CLIENTS: dict[str, type[BaseBatchClient]] = {
+    AnthropicBatchClient.provider: AnthropicBatchClient,
+    OpenAIBatchClient.provider: OpenAIBatchClient,
+}
 
 
 def batch_client_for(provider: str) -> BaseBatchClient | None:
