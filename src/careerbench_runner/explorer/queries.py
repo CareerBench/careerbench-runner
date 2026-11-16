@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import uuid
 import json
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -24,8 +25,20 @@ from careerbench_runner.llm.config import (
     persona_snapshot_from_settings,
 )
 from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
-from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_judges_label
+from careerbench_runner.evals.judges import (
+    JUDGE_SOURCE_CONFIGURED,
+    describe_slots,
+    eval_gate_slots,
+    gate_slot,
+    has_own_gate,
+)
+from careerbench_runner.evals.reporting import (
+    BucketCounts,
+    overall_buckets,
+    pair_buckets,
+    run_gates_label,
+    run_judges_label,
+)
 from careerbench_runner.explorer.cost_estimate import (
     EvalRunEstimate,
     estimate_eval_run,
@@ -622,7 +635,7 @@ def build_run_detail(run: EvalRun) -> RunDetail:
         ),
         PipelineStage(
             stage="Applicability gate",
-            model=run.applicability_model or "—",
+            model=run_gates_label(run),
             note="Decides whether each non-universal criterion applies before it reaches the judge.",
         ),
         PipelineStage(
@@ -2420,32 +2433,67 @@ def persona_cost_text(persona_llm: dict) -> str:
     )
 
 
-def applicability_cost_text(conversations: int, gated_count: int, eval_count: int) -> str:
-    """The applicability check's model and call count, for evals that have one."""
-    provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
-    model = f"{settings.APPLICABILITY_LLM} ({provider})"
-    if gated_count == 1 and eval_count == 1:
-        subject = "The criterion first asks"
+def applicability_cost_text(conversations: int, evals: list[EvalDefinition], judge_source: str) -> str:
+    """Who checks whether each gated eval applies, and how many calls that makes.
+
+    In a configured run a gate whose applicability.md has its own judge_config runs on it;
+    every other gate asks the deployment's applicability model.
+    """
+    provider = settings.APPLICABILITY_LLM_PROVIDER
+    model = f"{settings.APPLICABILITY_LLM} ({account_name(provider)})"
+    default = gate_slot(provider, settings.APPLICABILITY_LLM)
+    own_gates: Counter[str] = Counter()
+    default_count = 0
+    calls = 0
+    for eval_definition in evals:
+        if not eval_definition.applicability_body.strip():
+            continue
+        slots = eval_gate_slots(eval_definition, judge_source, default)
+        calls += conversations * len(slots)
+        if has_own_gate(eval_definition, judge_source):
+            own_gates[describe_slots(slots, eval_definition.applicability_judge_config)] += 1
+        else:
+            default_count += 1
+
+    gated_count = sum(own_gates.values()) + default_count
+    eval_count = len(evals)
+    one = gated_count == 1
+    if one and eval_count == 1:
+        subject = "The criterion first"
     elif gated_count == eval_count:
-        subject = f"All {eval_count} criteria first ask"
-    elif gated_count == 1:
-        subject = f"1 of the {eval_count} criteria first asks"
+        subject = f"All {eval_count} criteria first"
     else:
-        subject = f"{gated_count} of the {eval_count} criteria first ask"
-    applies = "it applies" if gated_count == 1 else "they apply"
-    calls = conversations * gated_count
+        subject = f"{gated_count} of the {eval_count} criteria first"
+    applies = "it applies" if one else "they apply"
+    closing = "A conversation isn't judged on a criterion that doesn't apply to it."
+    if not own_gates:
+        verb = "asks" if one else "ask"
+        return f"{subject} {verb} {model} whether {applies} to each conversation, up to {calls} calls. {closing}"
+
+    verb = "checks" if one else "check"
+    parts = []
+    for description, count in own_gates.items():
+        if count == 1:
+            parts.append(f"1 gate uses its own judges: {description}")
+        else:
+            parts.append(f"{count} gates use their own judges: {description}")
+    if default_count == 1:
+        parts.append(f"1 gate asks the default applicability model, {model}")
+    elif default_count:
+        parts.append(f"{default_count} gates ask the default applicability model, {model}")
     return (
-        f"{subject} {model} whether {applies} to each conversation, up to {calls} calls. "
-        "A conversation isn't judged on a criterion that doesn't apply to it."
+        f"{subject} {verb} whether {applies} to each conversation, up to {calls} calls. "
+        f"{'; '.join(parts)}. {closing}"
     )
 
 
-def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int, chosen: bool) -> str:
+def judges_cost_text(conversations: int, evals: list[EvalDefinition], chosen: bool) -> str:
     """Spells out the multiplication, because pairs = conversations × every published eval
     and a small job can still make hundreds of judge calls."""
     judge_models = []
     for judge in settings.JUDGE_PANEL:
         judge_models.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
+    eval_count = len(evals)
     pairs = conversations * eval_count
     judge_calls = pairs * len(settings.JUDGE_PANEL)
 
@@ -2454,14 +2502,14 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
     else:
         scored = f"each of the {conversations} conversations is"
     if chosen:
-        evals = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
+        criteria = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
     else:
-        evals = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
+        criteria = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
     sentences = [
-        f"Auto-evaluate is on: {scored} scored against {evals} ({conversations} × {eval_count} = {pairs} pairs)."
+        f"Auto-evaluate is on: {scored} scored against {criteria} ({conversations} × {eval_count} = {pairs} pairs)."
     ]
-    if gated_eval_count:
-        sentences.append(applicability_cost_text(conversations, gated_eval_count, eval_count))
+    if any(eval_definition.applicability_body.strip() for eval_definition in evals):
+        sentences.append(applicability_cost_text(conversations, evals, JUDGE_SOURCE_CONFIGURED))
     judges = ", ".join(judge_models)
     verb = "judges" if len(judge_models) == 1 else "judge"
     sentences.append(f"{judges} {verb} every conversation a criterion applies to, up to {judge_calls} calls.")
@@ -2525,14 +2573,13 @@ def build_job_cost_review(
         judged_evals = EvalDefinition.objects.filter(status="published")
         if eval_ids:
             judged_evals = judged_evals.filter(content_id__in=eval_ids)
-        eval_count = judged_evals.count()
-        gated_eval_count = judged_evals.exclude(applicability_body="").count()
-        if eval_count:
-            judges_text = judges_cost_text(judged_conversations, eval_count, gated_eval_count, chosen=bool(eval_ids))
+        judged_evals = list(judged_evals)
+        if judged_evals:
+            judges_text = judges_cost_text(judged_conversations, judged_evals, chosen=bool(eval_ids))
             lines.append(CostLine("Judges", judges_text))
             batch = settings.JUDGE_MODE == JudgeMode.BATCH
             judge_estimate = estimate_eval_run(
-                judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+                judged_conversations, judged_evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
             )
         else:
             lines.append(CostLine("Judges", "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged."))

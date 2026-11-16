@@ -134,10 +134,7 @@ def build_eval_run_cost_review(
     """
     eval_count = len(evals)
     pairs = conversations * eval_count
-    gated_count = 0
-    for eval_definition in evals:
-        if eval_definition.applicability_body:
-            gated_count += 1
+    gated = any(eval_definition.applicability_body.strip() for eval_definition in evals)
 
     lines = [
         CostLine(
@@ -146,8 +143,8 @@ def build_eval_run_cost_review(
             f"{eval_count} eval{'s' if eval_count != 1 else ''} = {pairs} pairs.",
         )
     ]
-    if gated_count:
-        lines.append(CostLine("Applicability", applicability_cost_text(conversations, gated_count, eval_count)))
+    if gated:
+        lines.append(CostLine("Applicability", applicability_cost_text(conversations, evals, judge_source)))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
     batch = settings.JUDGE_MODE == JudgeMode.BATCH
     if batch:

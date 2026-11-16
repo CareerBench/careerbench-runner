@@ -84,6 +84,13 @@ def run_judges_label(run: EvalRun) -> str:
     return panel
 
 
+def run_gates_label(run: EvalRun) -> str:
+    model = run.applicability_model or "—"
+    if run.gate_slots:
+        return f"each eval's own gate judges (others: {model})"
+    return model
+
+
 def select_runs(run_ids: list[str] | None = None) -> QuerySet[EvalRun]:
     """Return EvalRuns ordered by pk. Empty run_ids → all runs."""
     qs = EvalRun.objects.select_related("synthetic_job").order_by("pk")
@@ -250,7 +257,7 @@ def _render_run_section(stats: RunStats) -> str:
         f"- **Status:** {run.status}",
         f"- **Synthetic job:** `{job.uuid}` ({job.name})",
         f"- **Judges:** {judges}",
-        f"- **Applicability model:** {run.applicability_model or '—'}",
+        f"- **Applicability model:** {run_gates_label(run)}",
         f"- **Commit hash:** `{run.commit_hash or '—'}`",
         f"- **Created:** {run.created_at.isoformat() if run.created_at else '—'}",
         f"- **Completed:** {run.completed_at.isoformat() if run.completed_at else '—'}",

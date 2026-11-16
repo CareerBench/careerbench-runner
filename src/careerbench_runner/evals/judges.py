@@ -101,6 +101,47 @@ def eval_judge_slots(eval_definition: EvalDefinition, judge_source: str, panel: 
     return number_votes(panel)
 
 
+def gate_slot(provider: str, model: str) -> dict[str, Any]:
+    """The run's applicability model as the one slot of a gate without its own judge_config."""
+    return {"provider": provider, "model_identifier": model, "vote_index": 0}
+
+
+def has_own_gate(eval_definition: EvalDefinition, judge_source: str) -> bool:
+    """True when this eval's gate runs on the judge_config in its applicability.md."""
+    return bool(
+        judge_source == JUDGE_SOURCE_CONFIGURED
+        and eval_definition.applicability_body.strip()
+        and eval_definition.applicability_judge_config
+    )
+
+
+def resolve_eval_gates(evals: Iterable[EvalDefinition], judge_source: str) -> dict[str, list[dict[str, Any]]]:
+    """The gate slots of every eval whose applicability.md brings its own judge, keyed by content id.
+
+    Empty for an override run, and for gates without one (they use the run's applicability model).
+    """
+    resolved = {}
+    for eval_definition in evals:
+        if has_own_gate(eval_definition, judge_source):
+            resolved[str(eval_definition.content_id)] = slots_from_judge_config(eval_definition.applicability_judge_config)
+    return resolved
+
+
+def gate_slots_for(run: Any, eval_definition: EvalDefinition, default: dict[str, Any]) -> list[dict[str, Any]]:
+    """The applicability calls one pair of this run makes; ``default`` is the run's applicability model (``gate_slot``)."""
+    configured = (run.gate_slots or {}).get(str(eval_definition.content_id))
+    if configured:
+        return configured
+    return [default]
+
+
+def eval_gate_slots(eval_definition: EvalDefinition, judge_source: str, default: dict[str, Any]) -> list[dict[str, Any]]:
+    """The applicability calls one pair makes, matching what ``EvalRunSubmissionService`` stores."""
+    if has_own_gate(eval_definition, judge_source):
+        return slots_from_judge_config(eval_definition.applicability_judge_config)
+    return [default]
+
+
 def describe_slots(slots: list[dict[str, Any]], config: dict[str, Any] | None = None) -> str:
     """"Majority vote of 3 · claude-opus-4-6 (high)" and the like, for the UI."""
     if not slots:
