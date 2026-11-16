@@ -67,9 +67,9 @@ CANDIDATE_CARD_FOOTER = "Awaiting validation · not used in benchmark runs"
 
 # Where every candidate came from, and how to help. Shared by the three candidate banners.
 CANDIDATE_SOURCE = (
-    "They come from a community elicitation, facilitated by the Collective Intelligence Project, in "
-    "which dozens of career practitioners and other subject-matter experts described real career "
-    "situations and what good AI coaching should do in each one."
+    "They come from a community elicitation, run by the Collective Intelligence Project and the AI for "
+    "Career Development Coalition, in which dozens of career practitioners and other subject-matter "
+    "experts described real career situations and what good AI coaching should do in each one."
 )
 CANDIDATE_INVITE = (
     "To suggest new candidates, or to help grade conversations so that more of them can join the "
