@@ -493,6 +493,10 @@ class EvalPairExecutor:
         transcript_text: str,
     ) -> None:
         eval_definition = results[0].eval_definition
+        # A row with no effort of its own loads the parent run. refresh_from_db
+        # dropped that cache, and the load has to happen before the event loop:
+        # inside the gather it raises SynchronousOnlyOperation and fails the pair.
+        efforts = [row_effort(result) for result in results]
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
@@ -500,13 +504,13 @@ class EvalPairExecutor:
                     run_judge(
                         eval_definition.judge_body,
                         transcript_text,
-                        r.judge_provider,
-                        r.judge_model,
-                        row_effort(r),
+                        result.judge_provider,
+                        result.judge_model,
+                        efforts[index],
                         eval_definition.judge_tools,
                         eval_definition.output_schema,
                     )
-                    for r in results
+                    for index, result in enumerate(results)
                 ],
                 return_exceptions=True,
             )
