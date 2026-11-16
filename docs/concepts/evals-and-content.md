@@ -113,6 +113,9 @@ expired once, and settles the run through the same reconciler. Batches cost half
 and count against separate limits; they can take up to a day. Anthropic and
 OpenAI have batch clients; judges on any other vendor (through OpenRouter) run
 synchronously inside a batch run, and so do gates with more than one judge.
+Only those synchronous judge rows count against `MAX_CONCURRENT_EVAL`: rows
+waiting on a provider batch take no worker, so a long batch run does not block
+new evaluations.
 
 ## Generate with goals
 

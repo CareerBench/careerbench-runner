@@ -354,6 +354,11 @@ _CLIENTS: dict[str, type[BaseBatchClient]] = {
 }
 
 
+def batch_providers() -> tuple[str, ...]:
+    """Providers with a batch client; a batch run's judges on any other run as Celery tasks."""
+    return tuple(_CLIENTS)
+
+
 def batch_client_for(provider: str) -> BaseBatchClient | None:
     """The batch client for a provider, or None when that provider runs synchronously only."""
     cls = _CLIENTS.get((provider or "").strip().lower())

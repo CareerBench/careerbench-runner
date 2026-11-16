@@ -48,7 +48,9 @@ the queues in its `CELERY_QUEUES` environment variable
 **Admission control.** Each queue has a cap on pending and in-progress work
 (`MAX_CONCURRENT_<QUEUE>`, falling back to `MAX_CONCURRENT_CELERY_TASKS`). A
 saturated queue makes new submissions return 429 naming the queue; other queues
-keep accepting (`jobs/admission.py`). Parallelism inside a worker is
+keep accepting (`jobs/admission.py`). A batch-mode eval run's rows count only
+when a worker judges them (a judge on a provider without a batch client); the
+rest wait on a provider batch and take no worker. Parallelism inside a worker is
 `CELERY_WORKER_CONCURRENCY`.
 
 **Surviving worker loss.** `jobs.run_transcript` and `evals.run_pair` acknowledge
