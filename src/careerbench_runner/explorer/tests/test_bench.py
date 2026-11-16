@@ -89,6 +89,16 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(shown_heading(html), (4, 4))
         self.assertIn("cb-badge-draft", html)
 
+    def test_items_removed_from_the_content_repo_are_not_listed(self) -> None:
+        make_eval("removed_eval", status="removed")
+        make_persona("removed_persona", status="removed")
+        for url in ("/bench/evals/", "/bench/evals/?drafts=1", "/bench/personas/?drafts=1"):
+            with self.subTest(url=url):
+                html = self.client.get(url).content.decode()
+                self.assertNotIn("Removed Eval", html)
+                self.assertNotIn("Removed Persona", html)
+        self.assertEqual(shown_heading(self.client.get("/bench/evals/?drafts=1").content.decode()), (4, 4))
+
     def test_query_string_filters_the_first_render(self) -> None:
         html = self.client.get("/bench/evals/?content_category=resume").content.decode()
         self.assertEqual(shown_heading(html), (2, 3))
@@ -244,6 +254,17 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn('title="How they engage: Terse"', html)
         self.assertIn('<span class="cb-dim-dot cb-dim-engagement_style" aria-hidden="true"></span>How they engage', html)
         self.assertNotIn("cb-dim-realism", html)
+
+    def test_a_slug_shared_with_a_removed_row_shows_the_current_one(self) -> None:
+        make_eval("facts", status="removed", judge_body="## Criteria\n\nThe old one.\n")
+        make_eval("facts", judge_body="## Criteria\n\nThe current one.\n")
+        html = self.client.get("/bench/evals/facts/").content.decode()
+        self.assertIn("The current one.", html)
+        self.assertNotIn("The old one.", html)
+
+    def test_a_removed_eval_page_still_opens_for_older_results(self) -> None:
+        make_eval("facts", status="removed")
+        self.assertEqual(self.client.get("/bench/evals/facts/").status_code, 200)
 
     def test_unknown_slug_is_404(self) -> None:
         self.assertEqual(self.client.get("/bench/evals/missing/").status_code, 404)

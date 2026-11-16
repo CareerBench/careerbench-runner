@@ -46,9 +46,9 @@ each item's hash is `git rev-parse HEAD:<folder>`. So:
 
 ```
 content commit: 3f2c1a9...
-  evals: created=0 updated=0 skipped=12 errors=0
-  goals: created=1 updated=0 skipped=7 errors=0
-  personas: created=2 updated=0 skipped=10 errors=0
+  evals: created=0 updated=0 skipped=12 removed=1 deleted=0 errors=0
+  goals: created=1 updated=0 skipped=7 removed=0 deleted=0 errors=0
+  personas: created=2 updated=0 skipped=10 removed=0 deleted=0 errors=0
 ```
 
 `skipped` counts both unchanged items and proposed ones. A yellow line under `goals`, such as
@@ -56,21 +56,15 @@ content commit: 3f2c1a9...
 interface would refuse that goal at job submission (usually a missing entry in the goal
 refs map). The shipped interfaces accept every goal, so with only those you see none.
 
-**Deleting a folder does not remove the item.** The loader only adds and updates,
-so a deleted goal stays published in the database and is still picked when a job
-selects "all goals". Archive it instead, from `just shell`:
-
-```python
-from careerbench_runner.content.models import GoalDefinition
-GoalDefinition.objects.filter(slug="old-goal-slug").update(status="archived")
-```
-
-The same works for `EvalDefinition`. Republishing the item and running `load-content`
-brings it back only if its folder changed; otherwise set `status="published"` the same way.
-
-Personas have no status: to leave one out, list `persona_ids` explicitly in the API,
-or leave it out with **Choose** or a label filter on the Explorer's Generate a synthetic dataset page. Rows are kept rather than
-deleted because existing transcripts and eval results point at them.
+**Deleting a folder marks the item removed.** Each load compares the bench folders with
+the database: an eval, goal or persona whose folder is gone gets `status="removed"` and
+counts under `removed`. Removed items drop out of the Explorer's bench pages and pickers
+and out of "all" selections in the API, so the Explorer shows what the loaded commit has.
+The rows themselves stay, because existing transcripts and eval results point at them;
+their pages still open from older results. A folder that comes back (same `id`) takes its
+status from the frontmatter again on the next load. A folder that fails to load keeps its
+row as it was. Candidates are not marked: their rows are deleted (`deleted`), since
+nothing points at them.
 
 ## List evals
 
@@ -96,7 +90,8 @@ deleted because existing transcripts and eval results point at them.
 ```
 
 - ``eval_ids``: omit / null / `[]` = **all** published evals; otherwise only those content ids
-- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI is only an optional additional judge; the applicability gate is Anthropic only (the persona can also run on OpenRouter)
+- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI is only an optional additional judge; the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
+- An eval whose `applicability.md` frontmatter has its own `judge_config` (single, majority vote or panel, OpenAI members allowed) is gated by those judges when the run uses each eval's configured judges; with several, the majority decides, and a failed vote only errors the pair when the rest can't reach a majority. Other gates, and every gate of an override run, use the run's applicability model
 - Default panel from `JUDGE_PANEL` when `judges` omitted (a single Anthropic judge unless the deployment overrides it)
 - Jobs submitted with `auto_evaluate` (the default) run this evaluation automatically when generation finishes, using the judges / evals / mode stored on the job if the generate payload set them. `POST /api/evaluate-job` is for manual jobs, re-judging, or overriding that snapshot
 - One Celery task per chat×eval (`evals.run_pair`): applicability first, then panel judges in parallel (one per provider). One `EvalResult` per judge when applicable; a single N/A stub otherwise
@@ -117,7 +112,7 @@ tokens and cost the provider reports, resubmits what the provider failed or
 expired once, and settles the run through the same reconciler. Batches cost half
 and count against separate limits; they can take up to a day. Anthropic and
 OpenAI have batch clients; judges on any other vendor (through OpenRouter) run
-synchronously inside a batch run.
+synchronously inside a batch run, and so do gates with more than one judge.
 
 ## Generate with goals
 

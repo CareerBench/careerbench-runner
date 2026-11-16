@@ -19,13 +19,16 @@ from careerbench_runner.evals.executor import (
     default_applicability_model,
     default_applicability_provider,
     row_effort,
-    run_applicability,
+    run_gate,
     run_judge,
 )
 from careerbench_runner.content.models import ContentStatus, EvalDefinition
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
     JUDGE_SOURCE_OVERRIDE,
+    gate_slot,
+    gate_slots_for,
+    resolve_eval_gates,
     resolve_eval_judges,
     slots_for,
 )
@@ -131,6 +134,11 @@ def split_applicability_model(run: EvalRun) -> tuple[str, str]:
     return default_applicability_provider(), default_applicability_model()
 
 
+def run_gate_slots(run: EvalRun, eval_definition: EvalDefinition) -> list[dict[str, Any]]:
+    """The applicability calls one pair of this run makes for this eval."""
+    return gate_slots_for(run, eval_definition, gate_slot(*split_applicability_model(run)))
+
+
 def most_judge_calls(run: EvalRun, evals: list[EvalDefinition]) -> int:
     most = 0
     for eval_definition in evals:
@@ -168,6 +176,7 @@ class EvalRunSubmissionService:
             raise ValueError("judges is an override panel; send judge_source=override with it, or omit judges")
         judges = normalize_judges(payload.judges)
         eval_judges = resolve_eval_judges(evals, judge_source)
+        gate_slots = resolve_eval_gates(evals, judge_source)
         app_model = payload.applicability_model or default_applicability_model()
         app_provider = (
             (payload.applicability_provider or default_applicability_provider())
@@ -190,6 +199,7 @@ class EvalRunSubmissionService:
                 judge_mode=judge_mode,
                 judge_source=judge_source,
                 eval_judges=eval_judges,
+                gate_slots=gate_slots,
                 commit_hash=self._latest_commit(evals),
             )
 
@@ -216,7 +226,7 @@ class EvalRunSubmissionService:
     @staticmethod
     def _select_evals(payload: EvalRunSubmissionSchema) -> list[EvalDefinition]:
         """The ticked evals, or every published one (proposed ones too with include_drafts) when none are given."""
-        evals_qs = EvalDefinition.objects.all()
+        evals_qs = EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)
         if not payload.include_drafts:
             evals_qs = evals_qs.filter(status=ContentStatus.PUBLISHED)
         if not payload.eval_ids:
@@ -367,7 +377,7 @@ class EvalPairExecutor:
         judges = slots_for(run, stub.eval_definition)
         if not judges:
             raise ValueError("EvalRun has empty judge panel")
-        app_provider, app_model = split_applicability_model(run)
+        gates = run_gate_slots(run, stub.eval_definition)
 
         EvalResult.objects.filter(pk=stub.pk).update(
             status=EvalResultStatus.IN_PROGRESS, updated_at=timezone.now()  # the sweeper ages rows by it
@@ -376,12 +386,7 @@ class EvalPairExecutor:
 
         transcript_text = format_transcript(stub.transcript)
         try:
-            app = async_to_sync(run_applicability)(
-                stub.eval_definition.applicability_body,
-                transcript_text,
-                app_provider,
-                app_model,
-            )
+            app = async_to_sync(run_gate)(stub.eval_definition.applicability_body, transcript_text, gates)
         except Exception as exc:
             logger.exception(
                 "Applicability failed transcript=%s eval=%s",

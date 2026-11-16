@@ -496,7 +496,7 @@ class EvaluateForm(forms.Form):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["dataset"].queryset = SyntheticJob.objects.all()
-        evals = without_demo(EvalDefinition.objects.all())
+        evals = without_demo(EvalDefinition.objects.exclude(status=ContentStatus.REMOVED))
         self.eval_rows = list(evals.order_by("name", "slug"))
         self.fields["evals"].queryset = evals
         self.fields["judge_model"].initial = default_override_model()

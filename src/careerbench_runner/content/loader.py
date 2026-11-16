@@ -1,4 +1,7 @@
-"""Load content (published, proposed and candidates) from eval-persona-goal-content into Postgres."""
+"""Load content (published, proposed and candidates) from eval-persona-goal-content into Postgres.
+
+Bench items whose folder is gone are marked removed rather than deleted; candidates are deleted.
+"""
 from __future__ import annotations
 
 import logging
@@ -51,6 +54,7 @@ class LoadCounts:
     updated: int = 0
     skipped: int = 0
     deleted: int = 0
+    removed: int = 0
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -140,11 +144,12 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
-def read_applicability(path: Path) -> str:
-    """The gate prompt; frontmatter (its own judge_config) is not part of the prompt."""
+def read_applicability(path: Path) -> tuple[str, dict[str, Any] | None]:
+    """The gate prompt and its own judge_config from the frontmatter."""
     if not path.exists():
-        return ""
-    return frontmatter.load(path).content.strip()
+        return "", None
+    post = frontmatter.load(path)
+    return post.content.strip(), post.metadata.get("judge_config")
 
 
 def content_status(meta: dict[str, Any]) -> str:
@@ -198,6 +203,23 @@ def sync_row(
     existing.save(update_fields=[*changed, "source_commit", "updated_at"])
     counts.updated += 1
     return existing
+
+
+def mark_removed(
+    model: type[models.Model], seen_ids: list[uuid.UUID], failed_slugs: list[str], commit: str, counts: LoadCounts
+) -> None:
+    """Mark rows whose folder is gone from the content repo as removed.
+
+    They are kept, not deleted: transcripts and eval results point at them. A folder that
+    failed to load keeps its row as it was. Rows without a content id didn't come from the repo.
+    """
+    stale = (
+        model.objects.exclude(content_id=None)
+        .exclude(content_id__in=seen_ids)
+        .exclude(slug__in=failed_slugs)
+        .exclude(status=ContentStatus.REMOVED)
+    )
+    counts.removed = stale.update(status=ContentStatus.REMOVED, source_commit=commit)
 
 
 def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
@@ -303,15 +325,19 @@ class ContentLoader:
 
     def _load_evals(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("evals"):
             judge_path = item_dir / "judge.md"
             if not judge_path.exists():
                 counts.errors.append(f"evals/{item_dir.name}: missing judge.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
                 content_id = uuid.UUID(str(meta["id"]))
+                applicability_body, applicability_judge_config = read_applicability(item_dir / "applicability.md")
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
@@ -321,13 +347,17 @@ class ContentLoader:
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
-                    "applicability_body": read_applicability(item_dir / "applicability.md"),
+                    "applicability_body": applicability_body,
+                    "applicability_judge_config": applicability_judge_config,
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
                 sync_row(EvalDefinition, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
             except Exception as exc:
                 logger.exception("Failed loading eval %s", item_dir.name)
                 counts.errors.append(f"evals/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(EvalDefinition, seen_ids, failed_slugs, commit, counts)
         return counts
 
     def _load_goals(
@@ -335,10 +365,13 @@ class ContentLoader:
     ) -> LoadCounts:
         counts = LoadCounts()
         published_goals = []
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("goals"):
             goal_path = item_dir / "goal.md"
             if not goal_path.exists():
                 counts.errors.append(f"goals/{item_dir.name}: missing goal.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(goal_path)
@@ -356,20 +389,26 @@ class ContentLoader:
                     "content_hash": _tree_hash(self.content_root, f"goals/{slug}"),
                 }
                 goal = sync_row(GoalDefinition, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
                 if goal.status == ContentStatus.PUBLISHED:
                     published_goals.append(goal)
             except Exception as exc:
                 logger.exception("Failed loading goal %s", item_dir.name)
                 counts.errors.append(f"goals/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(GoalDefinition, seen_ids, failed_slugs, commit, counts)
         counts.warnings.extend(find_unrunnable_goals(published_goals))
         return counts
 
     def _load_personas(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("personas"):
             persona_path = item_dir / "persona.md"
             if not persona_path.exists():
                 counts.errors.append(f"personas/{item_dir.name}: missing persona.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(persona_path)
@@ -387,7 +426,10 @@ class ContentLoader:
                     "content_hash": _tree_hash(self.content_root, f"personas/{item_dir.name}"),
                 }
                 sync_row(Persona, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
             except Exception as exc:
                 logger.exception("Failed loading persona %s", item_dir.name)
                 counts.errors.append(f"personas/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(Persona, seen_ids, failed_slugs, commit, counts)
         return counts
