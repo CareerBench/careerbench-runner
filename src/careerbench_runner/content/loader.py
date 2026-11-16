@@ -140,11 +140,12 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
-def read_applicability(path: Path) -> str:
-    """The gate prompt; frontmatter (its own judge_config) is not part of the prompt."""
+def read_applicability(path: Path) -> tuple[str, dict[str, Any] | None]:
+    """The gate prompt and its own judge_config from the frontmatter."""
     if not path.exists():
-        return ""
-    return frontmatter.load(path).content.strip()
+        return "", None
+    post = frontmatter.load(path)
+    return post.content.strip(), post.metadata.get("judge_config")
 
 
 def content_status(meta: dict[str, Any]) -> str:
@@ -312,6 +313,7 @@ class ContentLoader:
                 post = frontmatter.load(judge_path)
                 meta = post.metadata
                 content_id = uuid.UUID(str(meta["id"]))
+                applicability_body, applicability_judge_config = read_applicability(item_dir / "applicability.md")
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
@@ -321,7 +323,8 @@ class ContentLoader:
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
-                    "applicability_body": read_applicability(item_dir / "applicability.md"),
+                    "applicability_body": applicability_body,
+                    "applicability_judge_config": applicability_judge_config,
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
                 sync_row(EvalDefinition, content_id, fields, commit, counts)
