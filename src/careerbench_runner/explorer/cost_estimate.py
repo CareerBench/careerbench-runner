@@ -6,7 +6,6 @@ the estimates only say what order of magnitude to expect. Prices come from
 """
 from __future__ import annotations
 
-from collections.abc import Collection
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -14,8 +13,7 @@ from django.conf import settings
 
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import eval_judge_slots
-from careerbench_runner.evals.executor import default_applicability_provider
-from careerbench_runner.llm.batch import BATCH_PRICE_FACTOR, is_batched
+from careerbench_runner.llm.batch import BATCH_PRICE_FACTOR
 from careerbench_runner.llm.cost import pricing_for
 
 # A finished conversation, both sides; it is injected into every applicability and judge prompt.
@@ -70,18 +68,13 @@ def estimate_eval_run(
     evals: list[EvalDefinition],
     judge_source: str,
     panel: list[dict[str, Any]],
-    batch_providers: Collection[str] = (),
+    batch: bool,
 ) -> EvalRunEstimate:
     """Applicability and judge spend for scoring ``conversations`` against ``evals``.
 
     Only evals with an applicability body are gated; the others judge every pair.
-    Calls on a provider in ``batch_providers`` get the batch discount; empty: a sync run.
     """
-    def factor(provider: str) -> float:
-        return BATCH_PRICE_FACTOR if batch_providers and is_batched(provider, list(batch_providers)) else 1.0
-
-    applicability_factor = factor(default_applicability_provider())
-    estimate = EvalRunEstimate(batch=bool(batch_providers))
+    estimate = EvalRunEstimate(batch=batch)
     applicability_input = TRANSCRIPT_TOKENS + APPLICABILITY_BODY_TOKENS
     applicability_call = call_cost(settings.APPLICABILITY_LLM, applicability_input, APPLICABILITY_OUTPUT_TOKENS)
     judge_input = TRANSCRIPT_TOKENS + JUDGE_BODY_TOKENS
@@ -94,7 +87,7 @@ def estimate_eval_run(
             if applicability_call is None:
                 estimate.note_unpriced(settings.APPLICABILITY_LLM)
             else:
-                estimate.applicability_usd += conversations * applicability_call * applicability_factor
+                estimate.applicability_usd += conversations * applicability_call
 
         for slot in eval_judge_slots(eval_definition, judge_source, panel):
             model = slot["model_identifier"]
@@ -104,7 +97,11 @@ def estimate_eval_run(
             if judge_call is None:
                 estimate.note_unpriced(model)
                 continue
-            estimate.judges_usd += judged_pairs * judge_call * factor(slot.get("provider", ""))
+            estimate.judges_usd += judged_pairs * judge_call
+
+    if batch:
+        estimate.applicability_usd *= BATCH_PRICE_FACTOR
+        estimate.judges_usd *= BATCH_PRICE_FACTOR
     return estimate
 
 
@@ -150,7 +147,7 @@ def judging_caveats(estimate: EvalRunEstimate) -> list[str]:
     if estimate.has_applicability:
         caveats.append(f"It assumes criteria with an applicability check apply to {APPLICABLE_RATE:.0%} of conversations.")
     if estimate.batch:
-        caveats.append("It includes the batch discount on the calls that go through a Batch API.")
+        caveats.append("It includes the batch discount.")
     if estimate.has_thinking_judges:
         caveats.append("Judges that use thinking will cost more.")
     if estimate.unpriced_models:

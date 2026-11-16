@@ -732,7 +732,7 @@ def evaluation_new(request: HttpRequest) -> HttpResponse:
             form.chosen_evals,
             form.cleaned_data["judge_source"],
             form.judge_panel(),
-            form.cleaned_data["batch_providers"],
+            form.cleaned_data["judge_mode"],
         )
         return render(request, "explorer/evaluation_review.html", {"form": form, "review": review})
 

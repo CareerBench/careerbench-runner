@@ -97,14 +97,23 @@
 
       <fieldset class="cb-section">
         <legend>4 &middot; How to call the judges</legend>
-        <span class="cb-help">Ticked: that family&rsquo;s gates and judges go through its Batch API, at half price, with results usually within an hour and at most a day. Unticked: called right away, at full price. Other vendors are always called right away.</span>
-        {% for value, label in form.fields.batch_providers.choices %}
-        <label class="flex items-center gap-2.5">
-          <input type="checkbox" name="{{ form.batch_providers.html_name }}" value="{{ value }}"{% if value in form.batch_providers.value %} checked{% endif %}>
-          <span class="text-[14px]">Use the Batch API for {{ label }}</span>
+        {% for value, label in form.fields.judge_mode.choices %}
+        <label class="cb-pick">
+          <input type="radio" name="{{ form.judge_mode.html_name }}" value="{{ value }}"{% if form.judge_mode.value == value %} checked{% endif %}>
+          <span class="cb-pick-dot" aria-hidden="true"></span>
+          <span class="flex min-w-0 flex-col gap-0.5">
+            {% if value == "batch" %}
+            <span class="cb-pick-title">{{ label }} (recommended)</span>
+            <span class="cb-pick-detail">Every applicability check and judge call goes through the providers&rsquo; Batch APIs at half the price of sync. Results usually arrive within an hour, and at most a day.</span>
+            {% else %}
+            <span class="cb-pick-title">{{ label }}</span>
+            <span class="cb-pick-detail">Every call runs right away, at full price: twice what the Batch API costs. Only choose it when you need the results right away.</span>
+            {% endif %}
+          </span>
+          <span></span>
         </label>
         {% endfor %}
-        {% for error in form.batch_providers.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+        {% for error in form.judge_mode.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
       </fieldset>
 
       <fieldset class="cb-section">

@@ -91,10 +91,10 @@ class BatchFixtureMixin:
     def _on_terminal(self, sender, *, run, **kw):
         self.terminal.append(run.uuid)
 
-    def make_run(self, judges=PANEL, judge_mode=JudgeMode.BATCH, evals=None, batch_providers=None) -> EvalRun:
+    def make_run(self, judges=PANEL, judge_mode=JudgeMode.BATCH, evals=None) -> EvalRun:
         run = EvalRun.objects.create(
             name="r", synthetic_job=self.job, judges=judges, judge_mode=judge_mode,
-            applicability_model="anthropic/claude-sonnet-4-6", batch_providers=batch_providers or [],
+            applicability_model="anthropic/claude-sonnet-4-6",
         )
         evals = evals or [self.gated, self.open]
         start_eval_run(str(run.uuid), [str(self.tx.uuid)], [str(e.content_id) for e in evals])
@@ -206,15 +206,6 @@ class TwoStageTests(BatchFixtureMixin, TestCase):
         openai_row = EvalResult.objects.get(eval_run=run, judge_provider="openai")
         task.delay.assert_called_once_with(str(openai_row.uuid))
         self.assertEqual(openai_row.status, EvalResultStatus.IN_PROGRESS)
-
-    def test_a_provider_left_out_of_batch_providers_is_judged_as_tasks(self) -> None:
-        both = patch("careerbench_runner.evals.batching.batch_client_for", side_effect=lambda p: self.fake)
-        with both, patch("careerbench_runner.evals.tasks.run_judge_row") as task:
-            run = self.make_run(judges=MIXED_PANEL, evals=[self.open], batch_providers=["openai"])
-        judge_batch = JudgeBatch.objects.get(eval_run=run, stage=JudgeBatchStage.JUDGE)
-        self.assertEqual((judge_batch.provider, judge_batch.requests_total), ("openai", 1))
-        anthropic_row = EvalResult.objects.get(eval_run=run, judge_provider="anthropic")
-        task.delay.assert_called_once_with(str(anthropic_row.uuid))
 
 
 class FailureTests(BatchFixtureMixin, TestCase):

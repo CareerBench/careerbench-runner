@@ -20,7 +20,6 @@ from careerbench_runner.core.models import ProviderKey
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED, JUDGE_SOURCE_OVERRIDE
 from careerbench_runner.evals.schemas import EvalRunSubmissionSchema
 from careerbench_runner.explorer.evaluate_queries import judge_slot_counts
-from careerbench_runner.explorer.queries import account_name
 from careerbench_runner.explorer.pools import (
     MODE_ALL,
     MODE_LABEL,
@@ -33,7 +32,6 @@ from careerbench_runner.explorer.pools import (
 from careerbench_runner.jobs.enums import JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import SyntheticJob
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
-from careerbench_runner.llm.batch import BATCH_PROVIDERS
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
@@ -488,11 +486,10 @@ class EvaluateForm(forms.Form):
         help_text="An Anthropic model id, such as claude-opus-4-6.",
     )
     judge_effort = forms.ChoiceField(required=False, choices=JUDGE_EFFORT_CHOICES, label="Thinking effort")
-    batch_providers = forms.MultipleChoiceField(
-        required=False,
-        choices=[(provider, account_name(provider)) for provider in BATCH_PROVIDERS],
-        widget=forms.CheckboxSelectMultiple,
-        label="Use the Batch API for",
+    judge_mode = forms.ChoiceField(
+        choices=[(JudgeMode.BATCH, "Batch API"), (JudgeMode.SYNC, "Sync")],
+        initial=JudgeMode.BATCH,
+        widget=forms.RadioSelect,
     )
     run_name = forms.CharField(required=False, max_length=255, label="Run name")
 
@@ -503,8 +500,6 @@ class EvaluateForm(forms.Form):
         self.eval_rows = list(evals.order_by("name", "slug"))
         self.fields["evals"].queryset = evals
         self.fields["judge_model"].initial = default_override_model()
-        if settings.JUDGE_MODE == JudgeMode.BATCH:
-            self.fields["batch_providers"].initial = list(BATCH_PROVIDERS)
         self.chosen_evals: list[EvalDefinition] = []
 
     def clean_dataset(self) -> SyntheticJob:
@@ -540,12 +535,6 @@ class EvaluateForm(forms.Form):
     @property
     def conversation_count(self) -> int:
         return self.cleaned_data["dataset"].transcripts.filter(status=TranscriptStatus.COMPLETED).count()
-
-    @property
-    def batch_label(self) -> str:
-        """"Anthropic, OpenAI", or "None (all sync)"."""
-        chosen = self.cleaned_data["batch_providers"]
-        return ", ".join(account_name(p) for p in BATCH_PROVIDERS if p in chosen) or "None (all sync)"
 
     @property
     def chosen_run_name(self) -> str:
@@ -592,8 +581,7 @@ class EvaluateForm(forms.Form):
             judges=judges,
             judge_source=data["judge_source"],
             include_drafts=data["include_drafts"],
-            judge_mode=JudgeMode.BATCH if data["batch_providers"] else JudgeMode.SYNC,
-            batch_providers=data["batch_providers"] or None,
+            judge_mode=data["judge_mode"],
         )
 
 

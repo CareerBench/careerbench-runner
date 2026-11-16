@@ -42,7 +42,6 @@ from careerbench_runner.llm.batch import (
     BatchRequest,
     batch_client_for,
     chunk_requests,
-    is_batched,
 )
 from careerbench_runner.llm.cost import CostCalculator
 
@@ -94,12 +93,6 @@ class JudgeBatchService:
         self.client_for = client_factory or (lambda provider: batch_client_for(provider))
         self.costs = CostCalculator()
 
-    def _client_for_run(self, run: EvalRun, provider: str) -> BaseBatchClient | None:
-        """The batch client for ``provider`` in this run, or None when the run calls it synchronously."""
-        if not is_batched(provider, run.batch_providers or []):
-            return None
-        return self.client_for(provider)
-
     # ── stage 1 ──────────────────────────────────────────────────────────────
 
     def start(self, run: EvalRun, stubs: Iterable[EvalResult] | None = None, deadline: float | None = None) -> bool:
@@ -111,7 +104,7 @@ class JudgeBatchService:
         from careerbench_runner.evals.services import split_applicability_model
 
         provider, model = split_applicability_model(run)
-        client = self._client_for_run(run, provider)
+        client = self.client_for(provider)
         texts: dict[int, str] = {}
         requests: list[BatchRequest] = []
         request_pks: list[int] = []
@@ -237,7 +230,7 @@ class JudgeBatchService:
             for (provider, model), chunk in pending.items():
                 if not chunk:
                     continue
-                self._submit(run, self._client_for_run(run, provider), JudgeBatchStage.JUDGE, provider, model, chunk)
+                self._submit(run, self.client_for(provider), JudgeBatchStage.JUDGE, provider, model, chunk)
                 submitted = True
             pending.clear()
             pending_bytes.clear()
@@ -251,7 +244,7 @@ class JudgeBatchService:
                 text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
                 judges = slots_for(run, stub.eval_definition)
                 for row in materialize_judge_rows(stub, judges, stub.applicability_reasoning):
-                    client = self._client_for_run(run, row.judge_provider)
+                    client = self.client_for(row.judge_provider)
                     if client is None:
                         from careerbench_runner.evals.tasks import run_judge_row
 

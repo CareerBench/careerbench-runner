@@ -19,7 +19,7 @@ from careerbench_runner.evals.judges import (
     describe_slots,
     eval_judge_slots,
 )
-from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text
+from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text, format_usd
 from careerbench_runner.explorer.queries import (
     CostLine,
     CostReview,
@@ -28,9 +28,8 @@ from careerbench_runner.explorer.queries import (
     applicability_cost_text,
     list_job_summaries,
 )
-from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode
 from careerbench_runner.jobs.models import EvalRun
-from careerbench_runner.llm.batch import BATCH_PROVIDERS
 
 RECENT_DATASET_LIMIT = 8
 RECENT_RUN_LIMIT = 4
@@ -121,16 +120,12 @@ def judges_cost_line(
     return CostLine("Judges", text)
 
 
-def judge_mode_text(batch_providers: list[str]) -> str:
-    """How each judge family is called: "Batch API for Anthropic (half price, ...). Sync for OpenAI and other vendors (...)"."""
-    if not batch_providers:
-        return "Sync: calls run right away, at full price."
-    batched = [account_name(p) for p in BATCH_PROVIDERS if p in batch_providers]
-    synced = [account_name(p) for p in BATCH_PROVIDERS if p not in batch_providers] + ["other vendors"]
-    return (
-        f"Batch API for {' and '.join(batched)}: half price, results usually within an hour and at most a day. "
-        f"Sync for {' and '.join(synced)}: right away, at full price."
-    )
+BATCH_MODE_TEXT = (
+    "Batch API (recommended): every applicability check and judge call goes through the providers' "
+    "Batch APIs at half the price of sync. Results usually arrive within an hour, and at most a day."
+)
+SYNC_MODE_TEXT = "Sync: every call runs right away, at full price: twice what the Batch API costs."
+SYNC_WARNING = "Sync costs twice as much as the Batch API. Only choose it when you need the results right away."
 
 
 def build_eval_run_cost_review(
@@ -139,14 +134,12 @@ def build_eval_run_cost_review(
     evals: list[EvalDefinition],
     judge_source: str,
     panel: list[dict[str, Any]],
-    batch_providers: list[str] | None = None,
+    judge_mode: str = JudgeMode.BATCH,
 ) -> CostReview:
     """The calls an evaluation run will make, by model and the account they bill.
 
     ``panel`` is the override judges, or JUDGE_PANEL for configured runs (it scores evals without a judge_config).
-    ``batch_providers``: the providers whose calls go through their Batch API; empty or None, a sync run.
     """
-    batch_providers = list(batch_providers or [])
     eval_count = len(evals)
     pairs = conversations * eval_count
     gated_count = 0
@@ -164,12 +157,25 @@ def build_eval_run_cost_review(
     if gated_count:
         lines.append(CostLine("Applicability", applicability_cost_text(conversations, gated_count, eval_count)))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
-    lines.append(CostLine("Judge mode", judge_mode_text(batch_providers)))
-    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch_providers)
+    batch = judge_mode == JudgeMode.BATCH
+    lines.append(CostLine("Judge mode", BATCH_MODE_TEXT if batch else SYNC_MODE_TEXT))
+    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch)
+    other = estimate_eval_run(conversations, evals, judge_source, panel, not batch)
+    if estimate.is_priced and estimate.total_usd > 0:
+        batch_usd, sync_usd = (estimate, other) if batch else (other, estimate)
+        lines.append(
+            CostLine(
+                "Batch vs sync",
+                f"About {format_usd(batch_usd.total_usd)} through the Batch API, "
+                f"about {format_usd(sync_usd.total_usd)} sync.",
+            )
+        )
     estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles show what you're actually billed."
     lines.insert(0, CostLine("Estimated cost", estimate_text))
 
     warnings = []
+    if not batch:
+        warnings.append(SYNC_WARNING)
     if judge_source == JUDGE_SOURCE_OVERRIDE:
         warnings.append(
             "Validation stats only describe each criterion's configured judge. Results from an override aren't covered by them."
