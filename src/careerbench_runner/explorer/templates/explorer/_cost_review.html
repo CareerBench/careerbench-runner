@@ -9,10 +9,30 @@
   {% for warning in review.warnings %}
   <div class="rounded-[10px] bg-danger-soft px-3.5 py-2.5 text-[14px] text-danger">{{ warning }}</div>
   {% endfor %}
-  <dl class="m-0 grid grid-cols-1 gap-x-5 gap-y-3 text-[14px] sm:grid-cols-[140px_1fr]">
+  <dl class="m-0 grid grid-cols-1 gap-x-5 gap-y-3 text-[14px] sm:grid-cols-[160px_1fr]">
     {% for line in review.lines %}
     <dt class="font-semibold">{{ line.label }}</dt>
-    <dd class="m-0 text-ink-2">{{ line.text }}</dd>
+    <dd class="m-0 text-ink-2">
+      {{ line.text }}
+      {% if line.rows %}
+      <table class="mt-2 border-collapse text-[13px]">
+        <thead>
+          <tr class="text-left text-[11px] uppercase tracking-[.06em] text-subtle">
+            <th class="pr-4 pb-1 font-semibold">{{ line.row_headers.0|default:"Count" }}</th>
+            <th class="pb-1 font-semibold">{{ line.row_headers.1|default:"Setup" }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for count, description in line.rows %}
+          <tr>
+            <td class="pr-4 py-0.5 font-semibold tabular-nums text-ink align-top">{{ count }}</td>
+            <td class="py-0.5 align-top">{{ description }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% endif %}
+    </dd>
     {% endfor %}
   </dl>
 </div>

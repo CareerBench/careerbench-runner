@@ -7,11 +7,12 @@ definition drilldown, and conversation view). Aggregation semantics match
 """
 from __future__ import annotations
 
-import uuid
 import json
+import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
@@ -27,8 +28,10 @@ from careerbench_runner.llm.config import (
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
+    JUDGE_SOURCE_OVERRIDE,
     describe_slots,
     eval_gate_slots,
+    eval_judge_slots,
     gate_slot,
     has_own_gate,
 )
@@ -2380,6 +2383,10 @@ def list_target_rows() -> list[TargetRow]:
 class CostLine:
     label: str
     text: str
+    # Optional count × setup rows under the summary (Applicability / Judges).
+    rows: list[tuple[str, str]] = field(default_factory=list)
+    # Column titles for ``rows``, e.g. ("Criteria", "Judges").
+    row_headers: tuple[str, str] | None = None
 
 
 @dataclass
@@ -2433,24 +2440,25 @@ def persona_cost_text(persona_llm: dict) -> str:
     )
 
 
-def applicability_cost_text(conversations: int, evals: list[EvalDefinition], judge_source: str) -> str:
-    """Who checks whether each gated eval applies, and how many calls that makes.
+def applicability_cost_line(
+    conversations: int, evals: list[EvalDefinition], judge_source: str
+) -> CostLine:
+    """Who checks whether each gated eval applies.
 
     In a configured run a gate whose applicability.md has its own judge_config runs on it;
-    every other gate asks the deployment's applicability model.
+    every other gate asks the deployment's applicability model. Mixed setups get a short
+    summary plus count × setup rows; a single setup stays one sentence.
     """
     provider = settings.APPLICABILITY_LLM_PROVIDER
     model = f"{settings.APPLICABILITY_LLM} ({account_name(provider)})"
     default = gate_slot(provider, settings.APPLICABILITY_LLM)
     own_gates: Counter[str] = Counter()
     default_count = 0
-    calls = 0
     for eval_definition in evals:
         if not eval_definition.applicability_body.strip():
             continue
-        slots = eval_gate_slots(eval_definition, judge_source, default)
-        calls += conversations * len(slots)
         if has_own_gate(eval_definition, judge_source):
+            slots = eval_gate_slots(eval_definition, judge_source, default)
             own_gates[describe_slots(slots, eval_definition.applicability_judge_config)] += 1
         else:
             default_count += 1
@@ -2466,37 +2474,90 @@ def applicability_cost_text(conversations: int, evals: list[EvalDefinition], jud
         subject = f"{gated_count} of the {eval_count} criteria first"
     applies = "it applies" if one else "they apply"
     closing = "A conversation isn't judged on a criterion that doesn't apply to it."
-    if not own_gates:
+
+    rows: list[tuple[str, str]] = []
+    for description, count in own_gates.items():
+        rows.append((str(count), description))
+    if default_count:
+        rows.append((str(default_count), f"Default · {model}"))
+
+    if not rows:
         verb = "asks" if one else "ask"
-        return f"{subject} {verb} {model} whether {applies} to each conversation, up to {calls} calls. {closing}"
+        text = f"{subject} {verb} {model} whether {applies} to each conversation. {closing}"
+        return CostLine("Applicability Judge", text)
 
     verb = "checks" if one else "check"
-    parts = []
-    for description, count in own_gates.items():
-        if count == 1:
-            parts.append(f"1 gate uses its own judges: {description}")
-        else:
-            parts.append(f"{count} gates use their own judges: {description}")
-    if default_count == 1:
-        parts.append(f"1 gate asks the default applicability model, {model}")
-    elif default_count:
-        parts.append(f"{default_count} gates ask the default applicability model, {model}")
-    return (
-        f"{subject} {verb} whether {applies} to each conversation, up to {calls} calls. "
-        f"{'; '.join(parts)}. {closing}"
+    summary = f"{subject} {verb} whether {applies} to each conversation. {closing}"
+    if len(rows) == 1:
+        count_label, description = rows[0]
+        text = (
+            f"{subject} {verb} whether {applies} to each conversation via {description} "
+            f"({count_label}). {closing}"
+        )
+        return CostLine("Applicability Judge", text)
+    return CostLine(
+        "Applicability Judge",
+        summary,
+        rows=rows,
+        row_headers=("Criteria count", "Judge"),
     )
 
 
-def judges_cost_text(conversations: int, evals: list[EvalDefinition], chosen: bool) -> str:
-    """Spells out the multiplication, because pairs = conversations × every published eval
-    and a small job can still make hundreds of judge calls."""
-    judge_models = []
-    for judge in settings.JUDGE_PANEL:
-        judge_models.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
+def panel_judges_text(panel: list[dict[str, Any]]) -> str:
+    judges = []
+    for judge in panel:
+        judges.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
+    return ", ".join(judges)
+
+
+def judges_cost_line(
+    conversations: int,
+    evals: list[EvalDefinition],
+    judge_source: str,
+    panel: list[dict[str, Any]],
+) -> CostLine:
+    """How each criterion is scored. Mixed setups get count × setup rows."""
+    configured_groups: Counter[str] = Counter()
+    panel_eval_count = 0
+    for eval_definition in evals:
+        slots = eval_judge_slots(eval_definition, judge_source, panel)
+        if judge_source == JUDGE_SOURCE_CONFIGURED and eval_definition.judge_config:
+            configured_groups[describe_slots(slots, eval_definition.judge_config)] += 1
+        else:
+            panel_eval_count += 1
+
+    rows: list[tuple[str, str]] = []
+    for description, eval_count in configured_groups.items():
+        rows.append((str(eval_count), description))
+    if panel_eval_count:
+        if judge_source == JUDGE_SOURCE_OVERRIDE:
+            description = f"Override · {panel_judges_text(panel)}"
+        else:
+            description = f"Default · {panel_judges_text(panel)}"
+        rows.append((str(panel_eval_count), description))
+
+    note = "Each judge scores every conversation a criterion applies to."
+    if len(rows) <= 1:
+        if not rows:
+            text = note
+        else:
+            count_label, description = rows[0]
+            text = f"{count_label} · {description}. {note}"
+        return CostLine("Pass/Fail Judge", text)
+    return CostLine(
+        "Pass/Fail Judge",
+        note,
+        rows=rows,
+        row_headers=("Criteria count", "Judge"),
+    )
+
+
+def job_auto_eval_cost_lines(
+    conversations: int, evals: list[EvalDefinition], chosen: bool
+) -> list[CostLine]:
+    """Applicability + Judges lines for a job that auto-evaluates as it finishes."""
     eval_count = len(evals)
     pairs = conversations * eval_count
-    judge_calls = pairs * len(settings.JUDGE_PANEL)
-
     if conversations == 1:
         scored = "the conversation is"
     else:
@@ -2505,15 +2566,24 @@ def judges_cost_text(conversations: int, evals: list[EvalDefinition], chosen: bo
         criteria = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
     else:
         criteria = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
-    sentences = [
-        f"Auto-evaluate is on: {scored} scored against {criteria} ({conversations} × {eval_count} = {pairs} pairs)."
-    ]
+
+    lines: list[CostLine] = []
     if any(eval_definition.applicability_body.strip() for eval_definition in evals):
-        sentences.append(applicability_cost_text(conversations, evals, JUDGE_SOURCE_CONFIGURED))
-    judges = ", ".join(judge_models)
-    verb = "judges" if len(judge_models) == 1 else "judge"
-    sentences.append(f"{judges} {verb} every conversation a criterion applies to, up to {judge_calls} calls.")
-    return " ".join(sentences)
+        lines.append(applicability_cost_line(conversations, evals, JUDGE_SOURCE_CONFIGURED))
+    judge_line = judges_cost_line(conversations, evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL)
+    auto = (
+        f"Auto-evaluate is on: {scored} scored against {criteria} "
+        f"({conversations} × {eval_count} = {pairs} pairs). {judge_line.text}"
+    )
+    lines.append(
+        CostLine(
+            "Pass/Fail Judge",
+            auto,
+            rows=judge_line.rows,
+            row_headers=judge_line.row_headers,
+        )
+    )
+    return lines
 
 
 def job_estimate_text(
@@ -2575,14 +2645,20 @@ def build_job_cost_review(
             judged_evals = judged_evals.filter(content_id__in=eval_ids)
         judged_evals = list(judged_evals)
         if judged_evals:
-            judges_text = judges_cost_text(judged_conversations, judged_evals, chosen=bool(eval_ids))
-            lines.append(CostLine("Judges", judges_text))
+            lines.extend(
+                job_auto_eval_cost_lines(judged_conversations, judged_evals, chosen=bool(eval_ids))
+            )
             batch = settings.JUDGE_MODE == JudgeMode.BATCH
             judge_estimate = estimate_eval_run(
                 judged_conversations, judged_evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
             )
         else:
-            lines.append(CostLine("Judges", "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged."))
+            lines.append(
+                CostLine(
+                    "Pass/Fail Judge",
+                    "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged.",
+                )
+            )
     if max_messages is None:
         max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:
