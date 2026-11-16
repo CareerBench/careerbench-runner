@@ -361,11 +361,13 @@ def tool_retry_delay(attempt: int) -> float:
 
 
 def tool_step_time_limit(n_calls: int) -> float:
-    """Budget for every call of a tool step, including retries and backoff between them."""
+    """Budget for every call of a tool step, including retries, pacing, and backoff between them."""
     attempts = tool_retry_attempts()
     per_call = float(settings.DAG_TOOL_TIMEOUT_S) * attempts
     backoff = sum(tool_retry_delay(i) for i in range(attempts - 1))
-    return (per_call + backoff) * n_calls
+    pace_s = max(0.0, float(getattr(settings, "DAG_TOOL_CALL_PACE_S", 0.0) or 0.0))
+    pacing = pace_s * max(0, n_calls - 1)
+    return (per_call + backoff) * n_calls + pacing
 
 
 async def call_tool_with_retries(step: Step, server: dict[str, Any], arguments: dict[str, Any]) -> Any:
@@ -404,8 +406,12 @@ async def make_tool_calls(step: Step, server: dict[str, Any], planned: list[tupl
     """Every planned call in order, stopping at the first error result.
 
     Fills ``calls`` and ``results`` as it goes, so a failure part-way keeps the calls already made.
+    A short pause between successful calls reduces MCP -32603 rate-limit failures on large for_each.
     """
-    for _item, arguments in planned:
+    pace_s = max(0.0, float(getattr(settings, "DAG_TOOL_CALL_PACE_S", 0.0) or 0.0))
+    for index, (_item, arguments) in enumerate(planned):
+        if index > 0 and pace_s > 0:
+            await asyncio.sleep(pace_s)
         result = await call_tool_with_retries(step, server, arguments)
         text = "\n".join(tool_result_texts(result))
         is_error = bool(result.is_error)

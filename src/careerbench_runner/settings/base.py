@@ -234,6 +234,7 @@ DAG_TOOL_TIMEOUT_S = CAREERBENCH.dag.tool_timeout_s
 DAG_TOOL_MAX_ATTEMPTS = CAREERBENCH.dag.tool_max_attempts
 DAG_TOOL_RETRY_BACKOFF_S = CAREERBENCH.dag.tool_retry_backoff_s
 DAG_TOOL_RETRY_BACKOFF_MAX_S = CAREERBENCH.dag.tool_retry_backoff_max_s
+DAG_TOOL_CALL_PACE_S = CAREERBENCH.dag.tool_call_pace_s
 DAG_MAX_STEPS = CAREERBENCH.dag.max_steps
 # Batch-mode eval runs live in provider batches; beat polls them (a no-op when none is open).
 CELERY_BEAT_SCHEDULE["evals-poll-batches"] = {"task": "evals.poll_batches", "schedule": float(JUDGE_BATCH_POLL_S)}

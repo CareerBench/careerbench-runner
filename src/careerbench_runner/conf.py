@@ -359,6 +359,11 @@ class DagConfig(Section):
         30.0,
         "Cap on tool-step MCP retry backoff seconds",
     )
+    tool_call_pace_s: float = setting(
+        "DAG_TOOL_CALL_PACE_S",
+        0.5,
+        "Seconds to wait between successive for_each MCP calls in a tool step (rate-limit pacing). 0 disables",
+    )
     max_steps: int = setting("DAG_MAX_STEPS", 20, "Most steps an eval.yml may declare")
 
 
