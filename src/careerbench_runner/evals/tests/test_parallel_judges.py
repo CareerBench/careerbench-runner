@@ -9,7 +9,7 @@ from django.core.exceptions import SynchronousOnlyOperation
 from django.test import SimpleTestCase
 
 from careerbench_runner.evals.schemas import JudgeVerdict
-from careerbench_runner.evals.services import EvalPairExecutor
+from careerbench_runner.evals.services import EvalPairExecutor, write_judge_outcome
 
 
 class _ColdRun:
@@ -53,3 +53,18 @@ class ParallelJudgeTests(SimpleTestCase):
         self.assertIsNone(seen["effort"])
         write.assert_called_once()
         self.assertIsInstance(write.call_args.args[1], JudgeVerdict)
+
+
+class FailedJudgeRowTests(SimpleTestCase):
+    def test_a_failed_judge_row_keeps_the_error_message(self) -> None:
+        row = SimpleNamespace(pk=7, uuid="r-7", judge_provider="openai", judge_model="gpt-6.1-sol")
+        with patch("careerbench_runner.evals.services.EvalResult") as model, self.assertLogs(level="ERROR"):
+            write_judge_outcome(row, ValueError("400: unsupported parameter temperature"))
+
+        update = model.objects.filter.return_value.update
+        update.assert_called_once()
+        self.assertTrue(update.call_args.kwargs["error"])
+        self.assertEqual(
+            update.call_args.kwargs["reasoning"],
+            "Judge call or parse failed: 400: unsupported parameter temperature",
+        )

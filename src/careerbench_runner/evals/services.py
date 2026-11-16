@@ -346,7 +346,7 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             status=EvalResultStatus.COMPLETED,
             passed=None,
             error=True,
-            reasoning="Judge call or parse failed",
+            reasoning=f"Judge call or parse failed: {outcome}",
             completed_at=now,
         )
     else:
