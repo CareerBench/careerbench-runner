@@ -18,6 +18,7 @@ from django.db.models import Count, Max
 from django.utils import timezone
 
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
+from careerbench_runner.llm.batch import BATCH_PROVIDERS
 from careerbench_runner.llm.config import (
     persona_llm_or_default,
     persona_snapshot_from_override,
@@ -2530,9 +2531,9 @@ def build_job_cost_review(
         if eval_count:
             judges_text = judges_cost_text(judged_conversations, eval_count, gated_eval_count, chosen=bool(eval_ids))
             lines.append(CostLine("Judges", judges_text))
-            batch = settings.JUDGE_MODE == JudgeMode.BATCH
+            batch_providers = BATCH_PROVIDERS if settings.JUDGE_MODE == JudgeMode.BATCH else ()
             judge_estimate = estimate_eval_run(
-                judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+                judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch_providers
             )
         else:
             lines.append(CostLine("Judges", "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged."))

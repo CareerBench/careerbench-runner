@@ -246,6 +246,14 @@ class EvalRun(AbstractJob):
         default=JudgeMode.SYNC,
         help_text="sync: one call per pair as it is dispatched; batch: provider batches polled by beat.",
     )
+    batch_providers = models.JSONField(
+        default=list,
+        blank=True,
+        help_text=(
+            "Batch runs only: the providers whose calls go through their Batch API; the others run "
+            "synchronously. Empty: every provider with a batch client."
+        ),
+    )
     judge_source = models.CharField(
         max_length=16,
         choices=[("configured", "Each eval's own judges"), ("override", "One panel for every eval")],

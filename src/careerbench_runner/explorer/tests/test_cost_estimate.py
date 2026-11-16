@@ -24,61 +24,71 @@ def ungated_eval() -> EvalDefinition:
 @override_settings(APPLICABILITY_LLM="claude-sonnet-4-6")
 class EstimateEvalRunTests(SimpleTestCase):
     def test_spreadsheet_scenario(self):
-        estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
+        estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL)
         self.assertAlmostEqual(estimate.applicability_usd, 1192.46, places=2)
         self.assertAlmostEqual(estimate.judges_usd, 1280.48, places=2)
         self.assertEqual(estimate.unpriced_models, [])
 
     def test_ungated_eval_judges_every_pair_without_an_applicability_call(self):
-        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
+        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL)
         self.assertEqual(estimate.applicability_usd, 0)
         self.assertAlmostEqual(estimate.judges_usd, 100 * 0.0205)
         self.assertFalse(estimate.has_applicability)
 
     def test_every_judge_slot_is_priced_with_its_own_model(self):
         panel = OPUS_PANEL + [{"provider": "anthropic", "model_identifier": "claude-haiku-4-5"}]
-        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
+        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel)
         haiku_call = 2100 * 1 / 1_000_000 + 400 * 5 / 1_000_000
         self.assertAlmostEqual(estimate.judges_usd, 100 * (0.0205 + haiku_call))
 
     def test_configured_majority_vote_counts_each_vote(self):
         eval_definition = ungated_eval()
         eval_definition.judge_config = {"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3}
-        estimate = estimate_eval_run(10, [eval_definition], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
+        estimate = estimate_eval_run(10, [eval_definition], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL)
         self.assertAlmostEqual(estimate.judges_usd, 3 * 10 * 0.0205)
 
     def test_batch_halves_applicability_and_judges(self):
-        sync = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
-        batch = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=True)
+        sync = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL)
+        batch = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch_providers=("anthropic", "openai"))
         self.assertAlmostEqual(batch.applicability_usd, sync.applicability_usd / 2)
         self.assertAlmostEqual(batch.judges_usd, sync.judges_usd / 2)
 
+    def test_the_discount_follows_each_judge_family(self):
+        panel = OPUS_PANEL + [{"provider": "openai", "model_identifier": "gpt-6.1-sol"}]
+        sync = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_OVERRIDE, panel)
+        openai_only = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch_providers=("openai",))
+        opus = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL)
+        openai_judges = sync.judges_usd - opus.judges_usd
+        # The Anthropic gate and judge stay at full price; only the OpenAI judge is halved.
+        self.assertAlmostEqual(openai_only.applicability_usd, sync.applicability_usd)
+        self.assertAlmostEqual(openai_only.judges_usd, opus.judges_usd + openai_judges / 2)
+
     def test_unpriced_model_is_left_out_and_named(self):
         panel = OPUS_PANEL + [{"provider": "openrouter", "model_identifier": "some-vendor/some-model"}]
-        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
+        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel)
         self.assertAlmostEqual(estimate.judges_usd, 100 * 0.0205)
         self.assertEqual(estimate.unpriced_models, ["some-vendor/some-model"])
         self.assertIn("some-vendor/some-model has no price on file, so those calls aren't counted.", eval_run_estimate_text(estimate))
 
     def test_nothing_priced_says_it_cannot_estimate(self):
         panel = [{"provider": "openrouter", "model_identifier": "some-vendor/some-model"}]
-        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
+        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel)
         self.assertEqual(eval_run_estimate_text(estimate), "Can't estimate: some-vendor/some-model has no price on file.")
 
     def test_text_shows_the_total_and_breakdown(self):
-        estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
+        estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL)
         text = eval_run_estimate_text(estimate)
         self.assertTrue(text.startswith("About $2,473 ($1,192 for applicability checks, $1,280 for judging)."))
         self.assertIn("apply to 55% of conversations", text)
         self.assertNotIn("batch discount", text)
 
     def test_batch_text_mentions_the_discount(self):
-        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=True)
-        self.assertIn("It includes the batch discount.", eval_run_estimate_text(estimate))
+        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch_providers=("anthropic", "openai"))
+        self.assertIn("It includes the batch discount on the calls that go through a Batch API.", eval_run_estimate_text(estimate))
 
     def test_thinking_judges_are_flagged(self):
         panel = [{"provider": "anthropic", "model_identifier": "claude-opus-4-6", "effort": "high"}]
-        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
+        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel)
         self.assertIn("Judges that use thinking will cost more.", eval_run_estimate_text(estimate))
 
 

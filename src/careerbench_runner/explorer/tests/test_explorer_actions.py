@@ -497,6 +497,37 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.assertEqual(run.judge_source, "override")
         self.assertEqual(run.judges, [{"provider": "anthropic", "model_identifier": "claude-sonnet-4-6", "effort": "low"}])
 
+    def test_the_batch_toggles_pick_the_judge_mode_per_family(self) -> None:
+        self.start(self.eval_data("start", batch_providers=["openai"], run_name="openai batched"))
+        run = EvalRun.objects.get(name="openai batched")
+        self.assertEqual((run.judge_mode, run.batch_providers), ("batch", ["openai"]))
+        self.start(self.eval_data("start", run_name="all sync"))
+        run = EvalRun.objects.get(name="all sync")
+        self.assertEqual((run.judge_mode, run.batch_providers), ("sync", []))
+
+    def test_the_api_rejects_unknown_batch_providers_and_a_sync_run_with_batch_providers(self) -> None:
+        from careerbench_runner.evals.schemas import EvalRunSubmissionSchema
+        from careerbench_runner.evals.services import EvalRunSubmissionService
+
+        def submit(**fields):
+            payload = EvalRunSubmissionSchema(eval_run_name="api", synthetic_job_id=self.job.uuid, **fields)
+            with patch(ADMISSION_CHECK), patch(START_EVAL_RUN):
+                return EvalRunSubmissionService().submit(payload)
+
+        with self.assertRaisesMessage(ValueError, "no batch client for openrouter"):
+            submit(batch_providers=["openrouter"])
+        with self.assertRaisesMessage(ValueError, "batch_providers needs judge_mode batch"):
+            submit(batch_providers=["openai"], judge_mode="sync")
+        self.assertEqual(submit(batch_providers=["Anthropic"]).judge_mode, "batch")
+
+    def test_the_review_says_how_each_family_is_called_and_keeps_the_toggles(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review", batch_providers=["anthropic"]))
+        self.assertContains(response, "Batch API for Anthropic: half price")
+        self.assertContains(response, "Sync for OpenAI and other vendors")
+        self.assertContains(response, 'name="batch_providers" value="anthropic"')
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "Sync: calls run right away, at full price.")
+
     def test_the_override_review_warns_that_validation_does_not_cover_it(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))
         self.assertContains(response, "Results from an override aren&#x27;t covered by them.")

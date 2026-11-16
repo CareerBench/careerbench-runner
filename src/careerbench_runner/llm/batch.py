@@ -354,7 +354,19 @@ _CLIENTS: dict[str, type[BaseBatchClient]] = {
 }
 
 
+BATCH_PROVIDERS: tuple[str, ...] = tuple(_CLIENTS)
+"""Providers with a batch client, in the order the Explorer offers them."""
+
+
 def batch_client_for(provider: str) -> BaseBatchClient | None:
     """The batch client for a provider, or None when that provider runs synchronously only."""
     cls = _CLIENTS.get((provider or "").strip().lower())
     return cls() if cls else None
+
+
+def is_batched(provider: str, batch_providers: Sequence[str]) -> bool:
+    """Whether a batch run sends ``provider``'s calls to its Batch API. Empty ``batch_providers``: every provider that can."""
+    provider = (provider or "").strip().lower()
+    if provider not in _CLIENTS:
+        return False
+    return not batch_providers or provider in batch_providers

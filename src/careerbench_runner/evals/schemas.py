@@ -112,6 +112,14 @@ class EvalRunSubmissionSchema(Schema):
             "Default: the deployment's JUDGE_MODE."
         ),
     )
+    batch_providers: list[str] | None = Field(
+        None,
+        description=(
+            "Batch runs: the providers whose calls go through their Batch API (anthropic, openai); "
+            "the others run synchronously. Setting it implies judge_mode batch. Omit: every provider "
+            "with a batch client."
+        ),
+    )
 
 
 class EvalRunAcceptedSchema(Schema):

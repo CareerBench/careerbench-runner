@@ -96,7 +96,19 @@
       </fieldset>
 
       <fieldset class="cb-section">
-        <legend>4 &middot; Name this run <span class="text-[15px] font-normal text-subtle">(optional)</span></legend>
+        <legend>4 &middot; How to call the judges</legend>
+        <span class="cb-help">Ticked: that family&rsquo;s gates and judges go through its Batch API, at half price, with results usually within an hour and at most a day. Unticked: called right away, at full price. Other vendors are always called right away.</span>
+        {% for value, label in form.fields.batch_providers.choices %}
+        <label class="flex items-center gap-2.5">
+          <input type="checkbox" name="{{ form.batch_providers.html_name }}" value="{{ value }}"{% if value in form.batch_providers.value %} checked{% endif %}>
+          <span class="text-[14px]">Use the Batch API for {{ label }}</span>
+        </label>
+        {% endfor %}
+        {% for error in form.batch_providers.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}
+      </fieldset>
+
+      <fieldset class="cb-section">
+        <legend>5 &middot; Name this run <span class="text-[15px] font-normal text-subtle">(optional)</span></legend>
         <input type="text" name="{{ form.run_name.html_name }}" value="{{ form.run_name.value|default_if_none:'' }}" aria-label="Run name" class="max-w-[520px]" data-run-name data-today="{{ today_label }}">
         <span class="cb-help">Left empty, it&rsquo;s named after the dataset and today&rsquo;s date.</span>
         {% for error in form.run_name.errors %}<span class="cb-error">{{ error }}</span>{% endfor %}

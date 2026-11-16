@@ -9,7 +9,6 @@ from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
-from django.conf import settings
 from django.db.models import Count, Q
 from django.utils import timezone
 
@@ -29,8 +28,9 @@ from careerbench_runner.explorer.queries import (
     applicability_cost_text,
     list_job_summaries,
 )
-from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode
+from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus
 from careerbench_runner.jobs.models import EvalRun
+from careerbench_runner.llm.batch import BATCH_PROVIDERS
 
 RECENT_DATASET_LIMIT = 8
 RECENT_RUN_LIMIT = 4
@@ -121,17 +121,32 @@ def judges_cost_line(
     return CostLine("Judges", text)
 
 
+def judge_mode_text(batch_providers: list[str]) -> str:
+    """How each judge family is called: "Batch API for Anthropic (half price, ...). Sync for OpenAI and other vendors (...)"."""
+    if not batch_providers:
+        return "Sync: calls run right away, at full price."
+    batched = [account_name(p) for p in BATCH_PROVIDERS if p in batch_providers]
+    synced = [account_name(p) for p in BATCH_PROVIDERS if p not in batch_providers] + ["other vendors"]
+    return (
+        f"Batch API for {' and '.join(batched)}: half price, results usually within an hour and at most a day. "
+        f"Sync for {' and '.join(synced)}: right away, at full price."
+    )
+
+
 def build_eval_run_cost_review(
     job_name: str,
     conversations: int,
     evals: list[EvalDefinition],
     judge_source: str,
     panel: list[dict[str, Any]],
+    batch_providers: list[str] | None = None,
 ) -> CostReview:
     """The calls an evaluation run will make, by model and the account they bill.
 
     ``panel`` is the override judges, or JUDGE_PANEL for configured runs (it scores evals without a judge_config).
+    ``batch_providers``: the providers whose calls go through their Batch API; empty or None, a sync run.
     """
+    batch_providers = list(batch_providers or [])
     eval_count = len(evals)
     pairs = conversations * eval_count
     gated_count = 0
@@ -149,16 +164,8 @@ def build_eval_run_cost_review(
     if gated_count:
         lines.append(CostLine("Applicability", applicability_cost_text(conversations, gated_count, eval_count)))
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
-    batch = settings.JUDGE_MODE == JudgeMode.BATCH
-    if batch:
-        mode_text = (
-            "Batch: calls go through the providers' Batch APIs at half price. "
-            "Results usually arrive within an hour, and at most a day."
-        )
-    else:
-        mode_text = "Sync: calls run right away, at full price."
-    lines.append(CostLine("Judge mode", mode_text))
-    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch)
+    lines.append(CostLine("Judge mode", judge_mode_text(batch_providers)))
+    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch_providers)
     estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles show what you're actually billed."
     lines.insert(0, CostLine("Estimated cost", estimate_text))
 

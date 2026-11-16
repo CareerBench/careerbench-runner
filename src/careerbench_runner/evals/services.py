@@ -30,6 +30,7 @@ from careerbench_runner.evals.judges import (
     slots_for,
 )
 from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
+from careerbench_runner.llm.batch import BATCH_PROVIDERS
 from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets
 from careerbench_runner.evals.signals import eval_run_terminal
 from careerbench_runner.evals.schemas import (
@@ -100,6 +101,8 @@ def eval_spec_from_submission(submission) -> dict[str, Any] | None:
         spec["applicability_provider"] = submission.applicability_provider
     if getattr(submission, "judge_mode", None):
         spec["judge_mode"] = submission.judge_mode
+    if getattr(submission, "batch_providers", None):
+        spec["batch_providers"] = list(submission.batch_providers)
     return spec or None
 
 
@@ -117,6 +120,8 @@ def apply_job_eval_defaults(payload: EvalRunSubmissionSchema, job: SyntheticJob)
         data["applicability_provider"] = spec["applicability_provider"]
     if data.get("judge_mode") is None and spec.get("judge_mode"):
         data["judge_mode"] = spec["judge_mode"]
+    if data.get("batch_providers") is None and spec.get("batch_providers"):
+        data["batch_providers"] = spec["batch_providers"]
     return EvalRunSubmissionSchema(**data)
 
 
@@ -177,9 +182,16 @@ class EvalRunSubmissionService:
 
         # One pair per transcript×eval: a Celery task each in sync mode, a batch request each in batch mode
         tasks_total = len(transcripts) * len(evals)
-        judge_mode = (payload.judge_mode or settings.JUDGE_MODE or JudgeMode.SYNC).strip().lower()
+        batch_providers = [p.strip().lower() for p in payload.batch_providers or [] if p.strip()]
+        unknown = sorted(set(batch_providers) - set(BATCH_PROVIDERS))
+        if unknown:
+            raise ValueError(f"batch_providers: no batch client for {', '.join(unknown)} (one of {', '.join(BATCH_PROVIDERS)})")
+        default_mode = JudgeMode.BATCH if batch_providers else (settings.JUDGE_MODE or JudgeMode.SYNC)
+        judge_mode = (payload.judge_mode or default_mode).strip().lower()
         if judge_mode not in JudgeMode.values:
             raise ValueError(f"judge_mode must be one of {', '.join(JudgeMode.values)}")
+        if batch_providers and judge_mode != JudgeMode.BATCH:
+            raise ValueError("batch_providers needs judge_mode batch")
 
         with transaction.atomic():
             run = EvalRun.objects.create(
@@ -188,6 +200,7 @@ class EvalRunSubmissionService:
                 applicability_model=f"{app_provider}/{app_model}",
                 judges=judges,
                 judge_mode=judge_mode,
+                batch_providers=sorted(set(batch_providers)),
                 judge_source=judge_source,
                 eval_judges=eval_judges,
                 commit_hash=self._latest_commit(evals),
