@@ -318,6 +318,25 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         )
         self.assertNotContains(response, "data-turn-events")
 
+    def test_a_split_panel_shows_one_majority_verdict_and_each_vote(self) -> None:
+        from careerbench_runner.explorer import queries as q
+
+        for provider, model, passed in (("anthropic", "claude-opus-5-5", True), ("openai", "gpt-other", False)):
+            EvalResult.objects.create(
+                eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+                judge_provider=provider, judge_model=model, applicable=True, passed=passed, error=False,
+                reasoning=f"{model} says {'yes' if passed else 'no'}", status=EvalResultStatus.COMPLETED,
+            )
+        conv = q.build_conversation(self.run, self.transcript.uuid)
+        (row,) = conv.eval_results
+        self.assertEqual(row.status, "pass")  # 2 to 1, as the run's pass rate counts it
+        self.assertEqual((conv.passed, conv.failed, conv.pass_pct), (1, 0, 100))
+        self.assertEqual([vote.status for vote in row.votes], ["pass", "pass", "fail"])
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, "Majority of 3 judges")
+        self.assertContains(response, "gpt-other says no")
+
     def test_conversation_includes_deterministic_tab(self) -> None:
         self._seed_engineering()
         self.client.force_login(self.staff)

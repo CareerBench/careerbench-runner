@@ -123,7 +123,7 @@ runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversat
 | Grid | `/runs/<uuid>/grid/` | Heatmap of persona rows × goal columns; each cell is one conversation |
 | Evals list | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
 | Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt, scope, and its failing conversations |
-| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics |
+| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Each eval shows one verdict, decided by majority of its judge votes like the run's pass rate; an eval judged by a panel or a majority vote lists every judge's vote under it |
 | Axis prompt | `/runs/<uuid>/axis/<persona\|goal>/<uuid>/` | The seed prompt behind a grid row or column |
 
 ## How the numbers are computed

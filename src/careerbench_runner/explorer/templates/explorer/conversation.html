@@ -189,7 +189,18 @@
                   aria-hidden="true"></span>
             <div class="min-w-0 flex-1">
               <div class="font-mono text-[13px] font-medium text-ink">{{ er.slug }}</div>
-              {% if er.reasoning %}
+              {% if er.votes %}
+              <div class="mt-1 text-xs text-subtle">Majority of {{ er.votes|length }} judges</div>
+              <ul class="mt-1.5 flex list-none flex-col gap-1.5 p-0" data-eval-votes>
+                {% for vote in er.votes %}
+                <li class="text-xs leading-snug">
+                  <span class="mr-1 rounded px-1.5 py-px text-[10px] font-bold uppercase
+                    {% if vote.status == 'pass' %}bg-pass-bg text-pass-fg{% elif vote.status == 'fail' %}bg-fail-bg text-fail-fg{% elif vote.status == 'na' %}bg-na-bg text-na-fg{% else %}bg-warn-bg text-warn-fg{% endif %}">{% if vote.status == 'pass' %}pass{% elif vote.status == 'fail' %}fail{% elif vote.status == 'na' %}n/a{% else %}err{% endif %}</span>
+                  <span class="font-mono text-ink">{{ vote.judge }}</span>{% if vote.reasoning %}<span class="text-ink-2">: {{ vote.reasoning }}</span>{% endif %}
+                </li>
+                {% endfor %}
+              </ul>
+              {% elif er.reasoning %}
               <div class="mt-1 text-xs leading-snug text-ink-2">{{ er.reasoning }}</div>
               {% elif er.judge %}
               <div class="mt-1 text-xs italic text-subtle">{{ er.judge }}</div>
