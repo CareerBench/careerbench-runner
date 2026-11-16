@@ -17,20 +17,34 @@ VOTE = {
 }
 
 
+# A vote the judge has not answered yet: the row keeps its defaults until the verdict lands.
+WAITING = {
+    "pending": EvalResultStatus.PENDING,
+    "in_progress": EvalResultStatus.IN_PROGRESS,
+}
+
+
 def rows(*votes: str) -> list[SimpleNamespace]:
-    return [SimpleNamespace(status=EvalResultStatus.COMPLETED, **VOTE[vote]) for vote in votes]
+    return [
+        SimpleNamespace(status=WAITING[vote], applicable=True, passed=None, error=False)
+        if vote in WAITING
+        else SimpleNamespace(status=EvalResultStatus.COMPLETED, **VOTE[vote])
+        for vote in votes
+    ]
 
 
 def run_page_verdict(*votes: str) -> str:
     buckets = BucketCounts()
     add_pair(buckets, {
         "vote_rows": len(votes),
-        "vote_pending": 0,
-        "vote_completed": len(votes),
+        "vote_pending": sum(vote in WAITING for vote in votes),
+        "vote_completed": sum(vote not in WAITING for vote in votes),
         "vote_pass": votes.count("pass"),
         "vote_fail": votes.count("fail"),
         "vote_not_applicable": votes.count("na"),
     })
+    if buckets.tasks_pending:
+        return "pending"
     for field, verdict in (("not_applicable", "na"), ("errors", "error"), ("passed", "pass"), ("failed", "fail")):
         if getattr(buckets, field):
             return verdict
@@ -50,6 +64,12 @@ class CompareVerdictTests(SimpleTestCase):
         ("pass",): "pass",
         ("fail",): "fail",
         ("error",): "error",
+        # Not done is not a fail: a pair waits while any of its votes does, as the run page counts it.
+        ("pending",): "pending",
+        ("in_progress",): "pending",
+        ("pass", "pass", "pending"): "pending",
+        ("fail", "fail", "in_progress"): "pending",
+        ("na", "pending"): "pending",
     }
 
     def test_a_split_panel_is_decided_by_majority(self) -> None:

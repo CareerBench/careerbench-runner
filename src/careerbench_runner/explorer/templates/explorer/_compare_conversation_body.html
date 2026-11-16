@@ -108,7 +108,7 @@ Expects: conv (a queries.CompareConversation).
       <div class="mt-1.5 flex items-center gap-2">
         <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
           {% if col.status == 'pass' %}bg-pass-bg text-pass-fg{% elif col.status == 'fail' %}bg-fail-bg text-fail-fg{% elif col.status == 'na' %}bg-na-bg text-na-fg{% elif col.status == 'error' %}bg-warn-bg text-warn-fg{% else %}bg-track text-subtle{% endif %}">
-          {% if col.status == 'pass' %}PASS{% elif col.status == 'fail' %}FAIL{% elif col.status == 'na' %}N/A{% elif col.status == 'error' %}ERR{% else %}NONE{% endif %}
+          {% if col.status == 'pass' %}PASS{% elif col.status == 'fail' %}FAIL{% elif col.status == 'na' %}N/A{% elif col.status == 'error' %}ERR{% elif col.status == 'pending' %}PENDING{% else %}NONE{% endif %}
         </span>
         <span class="truncate font-mono text-[10px] text-subtle">{{ col.advisor_label }}</span>
       </div>
