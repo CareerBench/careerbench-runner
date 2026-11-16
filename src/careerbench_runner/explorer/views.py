@@ -167,7 +167,7 @@ def evaluate_next_step(summary: queries.JobSummary) -> NextStep | None:
     if summary.is_active:
         return NextStep(
             title="Evaluate this dataset",
-            text="Once every conversation finishes, you can score the dataset against the evals. Reload this page to check progress.",
+            text="Once every conversation finishes, you can score the dataset against the quality criteria. Reload this page to check progress.",
         )
     finished = summary.transcripts_completed
     if finished == 0:
@@ -175,7 +175,7 @@ def evaluate_next_step(summary: queries.JobSummary) -> NextStep | None:
     noun = "conversation is" if finished == 1 else "conversations are"
     return NextStep(
         title="Evaluate this dataset",
-        text=f"{finished:,} finished {noun} ready to be scored against the evals.",
+        text=f"{finished:,} finished {noun} ready to be scored against the quality criteria.",
         url=f"{reverse('explorer:evaluation_new')}?dataset={summary.uuid}",
         label="Set up an evaluation",
     )
@@ -550,7 +550,7 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
     return {
         "total": f"{conversations:,}",
         "every_pair": f"{every_pair:,}",
-        "caption": f"conversations, up to {conversations * turns:,} advisor turns",
+        "caption": f"conversations, up to {conversations * turns:,} AI coach turns",
         "rows": [
             {"key": "dataset", "label": "Dataset", "value": slug or "—"},
             {"key": "target", "label": "Target", "value": target_name},
@@ -664,13 +664,13 @@ def evaluate_summary(form: EvaluateForm, eval_pool: ContentPool, tiles: list[Dat
     if conversations and eval_count:
         note = "Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower."
     else:
-        note = "Choose a finished dataset and at least one eval."
+        note = "Choose a finished dataset and at least one criterion."
     return {
         "total": f"{conversations * eval_count:,}",
-        "caption": f"conversation × eval pairs ({conversations:,} conversations × {eval_count} evals)",
+        "caption": f"conversation × criterion pairs ({conversations:,} conversations × {eval_count} criteria)",
         "rows": [
             {"key": "dataset", "label": "Dataset", "value": dataset_name},
-            {"key": "evals", "label": "Evals", "value": evals_text},
+            {"key": "evals", "label": "Criteria", "value": evals_text},
             {"key": "judges", "label": "Judges", "value": "Override" if override else "As configured"},
             {"key": "calls", "label": "Upper bound on judge calls", "value": f"{conversations * slots_per_pair:,}"},
         ],

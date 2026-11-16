@@ -130,7 +130,7 @@ def _job_advisor_label(job: SyntheticJob) -> str:
         label = registry.get(target.interface).describe_target_options(options)
         if label:
             return label
-    return target.name if target is not None else "advisor"
+    return target.name if target is not None else "AI coach"
 
 
 def _job_target_interface(job: SyntheticJob) -> str:
@@ -145,7 +145,7 @@ def _job_system_label(job: SyntheticJob) -> str:
     host = base.split("://", 1)[-1] if "://" in base else base
     if target is not None:
         return f"{target.name} · {host}" if host else target.name
-    return host or "advisor"
+    return host or "AI coach"
 
 
 def _advisor_label(run: EvalRun) -> str:
@@ -623,12 +623,12 @@ def build_run_detail(run: EvalRun) -> RunDetail:
         PipelineStage(
             stage="Applicability gate",
             model=run.applicability_model or "—",
-            note="Decides whether each non-universal eval applies before it reaches the judge.",
+            note="Decides whether each non-universal criterion applies before it reaches the judge.",
         ),
         PipelineStage(
             stage="Judge panel",
             model=judges,
-            note="Grades each applicable eval as pass or fail with a cited rationale.",
+            note="Grades each applicable criterion as pass or fail with a cited rationale.",
         ),
     ]
     return RunDetail(
@@ -1395,7 +1395,7 @@ def _build_turns(tx: Transcript) -> list[Turn]:
         elif msg.type == "advisor":
             turns.append(
                 Turn(
-                    role_label="Advisor",
+                    role_label="AI coach",
                     text=text or (segments[0].text if segments else ""),
                     is_advisor=True,
                     segments=segments,
@@ -2395,17 +2395,17 @@ def advisor_cost_text(target: Target) -> str:
         effort = details.get("effort", "")
         thinking = "no thinking" if effort == "none" else f"thinking at {effort} effort"
         return (
-            f"Every advisor reply is a paid call to your Anthropic account: {model}, {thinking}, "
+            f"Every AI coach reply is a paid call to your Anthropic account: {model}, {thinking}, "
             f"up to {details.get('max_tokens')} reply tokens each."
         )
     if target.interface == "openrouter":
         ceiling = details.get("max_tokens")
         ceiling_text = f", up to {ceiling} reply tokens each" if ceiling else ""
-        return f"Every advisor reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
+        return f"Every AI coach reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
     if target.interface == "echo":
-        return "No advisor cost: the echo advisor repeats the learner and calls no model."
+        return "No AI coach cost: the echo target repeats the learner and calls no model."
     return (
-        f"The advisor at {target.url} may bill whoever runs it for every reply; "
+        f"The AI coach at {target.url} may bill whoever runs it for every reply; "
         "check with them before running a large job."
     )
 
@@ -2425,18 +2425,18 @@ def applicability_cost_text(conversations: int, gated_count: int, eval_count: in
     provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
     model = f"{settings.APPLICABILITY_LLM} ({provider})"
     if gated_count == 1 and eval_count == 1:
-        subject = "The eval first asks"
+        subject = "The criterion first asks"
     elif gated_count == eval_count:
-        subject = f"All {eval_count} evals first ask"
+        subject = f"All {eval_count} criteria first ask"
     elif gated_count == 1:
-        subject = f"1 of the {eval_count} evals first asks"
+        subject = f"1 of the {eval_count} criteria first asks"
     else:
-        subject = f"{gated_count} of the {eval_count} evals first ask"
+        subject = f"{gated_count} of the {eval_count} criteria first ask"
     applies = "it applies" if gated_count == 1 else "they apply"
     calls = conversations * gated_count
     return (
         f"{subject} {model} whether {applies} to each conversation, up to {calls} calls. "
-        "A conversation isn't judged on an eval that doesn't apply to it."
+        "A conversation isn't judged on a criterion that doesn't apply to it."
     )
 
 
@@ -2454,9 +2454,9 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
     else:
         scored = f"each of the {conversations} conversations is"
     if chosen:
-        evals = f"the {eval_count} selected eval{'s' if eval_count != 1 else ''}"
+        evals = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
     else:
-        evals = f"all {eval_count} published eval{'s' if eval_count != 1 else ''}"
+        evals = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
     sentences = [
         f"Auto-evaluate is on: {scored} scored against {evals} ({conversations} × {eval_count} = {pairs} pairs)."
     ]
@@ -2464,7 +2464,7 @@ def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int,
         sentences.append(applicability_cost_text(conversations, gated_eval_count, eval_count))
     judges = ", ".join(judge_models)
     verb = "judges" if len(judge_models) == 1 else "judge"
-    sentences.append(f"{judges} {verb} every conversation an eval applies to, up to {judge_calls} calls.")
+    sentences.append(f"{judges} {verb} every conversation a criterion applies to, up to {judge_calls} calls.")
     return " ".join(sentences)
 
 
@@ -2497,7 +2497,7 @@ def job_estimate_text(
     if (persona_llm.get("effort") or "none") != "none":
         sentences.append("A learner that uses thinking will cost more.")
     if target.interface != "echo":
-        sentences.append("Advisor replies aren't counted, because their cost depends on the target.")
+        sentences.append("AI coach replies aren't counted, because their cost depends on the target.")
     return " ".join(sentences)
 
 
@@ -2517,7 +2517,7 @@ def build_job_cost_review(
     ``eval_ids`` means every published eval, as in the API.
     """
     lines = [
-        CostLine("Advisor", advisor_cost_text(target)),
+        CostLine("AI coach", advisor_cost_text(target)),
         CostLine("Persona", persona_cost_text(persona_llm)),
     ]
     judge_estimate = None
@@ -2535,7 +2535,7 @@ def build_job_cost_review(
                 judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
             )
         else:
-            lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
+            lines.append(CostLine("Judges", "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged."))
     if max_messages is None:
         max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:
@@ -2554,7 +2554,7 @@ def build_job_cost_review(
     lines.append(
         CostLine(
             "Where to check",
-            "The Explorer records only the advisor's cost for a job. Your providers' consoles show the full spend.",
+            "The Explorer records only the AI coach's cost for a job. Your providers' consoles show the full spend.",
         )
     )
     return CostReview(conversations=conversations, target_name=target.name, lines=lines)

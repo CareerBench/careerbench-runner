@@ -6,7 +6,7 @@ Expects: cmp (a queries.Comparison).
 {% endcomment %}
 
 {# --- Family switch (LLM as a Judge / Deterministic) --- #}
-<div class="inline-flex items-center gap-1 rounded-[10px] bg-track p-[3px]" aria-label="Eval family">
+<div class="inline-flex items-center gap-1 rounded-[10px] bg-track p-[3px]" aria-label="Criteria family">
   <a class="rounded-[8px] px-3.5 py-1.5 text-[12.5px] font-semibold {% if cmp.tab != 'deterministic' %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}"
      hx-get="{% url 'explorer:compare' %}?runs={{ cmp.runs_param }}&amp;baseline={{ cmp.baseline_uuid }}&amp;tab=llm&amp;{{ cmp.filter_qs }}"
      hx-target="#compare-body" hx-swap="innerHTML" href="#">LLM as a Judge</a>
@@ -100,7 +100,7 @@ Expects: cmp (a queries.Comparison).
   {% endif %}
 
   <div class="flex-1"></div>
-  <span class="text-xs text-subtle">Select any eval row to see where these runs disagree.</span>
+  <span class="text-xs text-subtle">Select any criterion row to see where these runs disagree.</span>
 </div>
 
 {# --- Table --- #}
@@ -108,7 +108,7 @@ Expects: cmp (a queries.Comparison).
   {# Header row #}
   <div class="grid items-start gap-6 border-b border-line px-4 py-3"
        style="grid-template-columns: minmax(170px,1fr) repeat({{ cmp.run_count }}, minmax(0,1fr));">
-    <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Eval</div>
+    <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Criterion</div>
     {% for col in cmp.columns %}
     <div class="min-w-0 text-right">
       <div class="break-words font-semibold leading-tight text-[12.5px] text-ink">{{ col.name }}</div>
@@ -179,9 +179,9 @@ Expects: cmp (a queries.Comparison).
     {% empty %}
     <div class="px-4 py-10 text-center text-sm text-subtle">
       {% if cmp.goals %}
-      No evals match this goal filter.
+      No criteria match this goal filter.
       {% else %}
-      These runs share no evals to compare.
+      These runs share no criteria to compare.
       {% endif %}
     </div>
     {% endfor %}

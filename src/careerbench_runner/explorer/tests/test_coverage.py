@@ -85,7 +85,7 @@ class CoveragePageTests(StaffClientMixin, TestCase):
         self.assertEqual(page.related_pairs, 5)
         self.assertNotIn("demo_resume", [row.card.slug for row in page.rows])
         self.assertNotIn("draft_goal", [row.card.slug for row in page.rows])
-        self.assertEqual([filt.title for filt in page.filters], ["Goals", "Evals"])
+        self.assertEqual([filt.title for filt in page.filters], ["Goals", "Criteria"])
         self.assertEqual(
             [option.value for option in page.filters[0].options],
             ["build_resume", "fix_resume", "prep_interview"],
@@ -130,7 +130,7 @@ class CoveragePageTests(StaffClientMixin, TestCase):
         html = response.content.decode()
         self.assertIn("2 of 3 goals", html)
         self.assertIn("Build Resume", html)
-        self.assertIn("Click a number to show those goals and those evals", html)
+        self.assertIn("Click a number to show those goals and those criteria", html)
         self.assertIn("Shares a topic", html)
         self.assertIn("cell general", html)
         self.assertIn("✓", html)
@@ -146,7 +146,7 @@ class CoveragePageTests(StaffClientMixin, TestCase):
         self.assertIn("coverage.csv", csv_response["Content-Disposition"])
         self.assertEqual(
             csv_response.content.decode().splitlines(),
-            ["goal \\ eval,resume_check,always", "build_resume,x,x"],
+            ["goal \\ criterion,resume_check,always", "build_resume,x,x"],
         )
 
     def test_anonymous_visitors_are_sent_to_sign_in(self) -> None:
@@ -156,7 +156,7 @@ class CoveragePageTests(StaffClientMixin, TestCase):
 
     def test_eval_page_lists_the_goals_it_applies_to(self) -> None:
         html = self.client.get("/bench/evals/resume_check/").content.decode()
-        self.assertIn("Goals this eval applies to", html)
+        self.assertIn("Goals this criterion applies to", html)
         self.assertIn("Build Resume", html)
         self.assertIn("Fix Resume", html)
         self.assertNotIn("Prep Interview", html)

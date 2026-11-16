@@ -105,7 +105,7 @@ def judges_cost_line(
     parts = []
     for description, eval_count in configured_groups.items():
         if eval_count == 1:
-            parts.append(f"1 eval uses its own judges: {description}")
+            parts.append(f"1 criterion uses its own judges: {description}")
         else:
             parts.append(f"{eval_count} evals use their own judges: {description}")
     if panel_eval_count:
@@ -114,10 +114,10 @@ def judges_cost_line(
         else:
             source = "the default judges"
         if panel_eval_count == 1:
-            parts.append(f"1 eval uses {source}: {panel_text(panel)}")
+            parts.append(f"1 criterion uses {source}: {panel_text(panel)}")
         else:
             parts.append(f"{panel_eval_count} evals use {source}: {panel_text(panel)}")
-    text = "; ".join(parts) + f". Each judge scores every conversation an eval applies to, up to {judge_calls} calls."
+    text = "; ".join(parts) + f". Each judge scores every conversation a criterion applies to, up to {judge_calls} calls."
     return CostLine("Judges", text)
 
 
@@ -165,7 +165,7 @@ def build_eval_run_cost_review(
     warnings = []
     if judge_source == JUDGE_SOURCE_OVERRIDE:
         warnings.append(
-            "Validation stats only describe each eval's configured judge. Results from an override aren't covered by them."
+            "Validation stats only describe each criterion's configured judge. Results from an override aren't covered by them."
         )
     intro = f"{job_name}: {conversations} conversation{'s' if conversations != 1 else ''} scored against {eval_count} eval{'s' if eval_count != 1 else ''}."
     return CostReview(
@@ -196,7 +196,7 @@ class RecentEvalRun(_StatusBadgeMixin):
     @property
     def recent_meta(self) -> str:
         """"24 evals · 7,120 of 12,000 judgements done" while running, else "24 evals · 12,000 judgements · Oct 31"."""
-        evals = f"{self.eval_count} eval{'s' if self.eval_count != 1 else ''}"
+        evals = f"{self.eval_count} {'criteria' if self.eval_count != 1 else 'criterion'}"
         if self.is_active:
             return f"{evals} · {self.results_done:,} of {self.results_total:,} judgements done"
         created = timezone.localtime(self.date)
