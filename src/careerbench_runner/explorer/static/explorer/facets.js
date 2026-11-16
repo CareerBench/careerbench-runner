@@ -24,6 +24,19 @@
   var totalCount = form.querySelector('[data-total-count]');
   var emptyState = form.querySelector('[data-empty-state]');
   var defaultSort = form.getAttribute('data-default-sort') || '';
+  var filterPanel = form.querySelector('[data-filter-panel]');
+  var activeCount = form.querySelector('[data-filter-active]');
+
+  // The filters sit beside the results from 1024px up and are always open there. On narrower
+  // windows they fold into one "Filters" row above the results, so the results come first.
+  // Without JavaScript the panel stays open, as before.
+  if (filterPanel && window.matchMedia) {
+    var wide = window.matchMedia('(min-width: 1024px)');
+    var syncPanel = function () { filterPanel.open = wide.matches; };
+    syncPanel();
+    if (wide.addEventListener) wide.addEventListener('change', syncPanel);
+    else if (wide.addListener) wide.addListener(syncPanel);
+  }
 
   var labelsByCard = new Map();
   cards.forEach(function (card) {
@@ -72,10 +85,10 @@
 
   function renderChips() {
     chipBox.textContent = '';
-    var any = false;
+    var any = 0;
     facetInputs.forEach(function (input) {
       if (!input.checked) return;
-      any = true;
+      any += 1;
       var chip = document.createElement('button');
       chip.type = 'button';
       chip.className = 'cb-chip-remove';
@@ -89,6 +102,7 @@
       chipBox.appendChild(chip);
     });
     if (clearAll) clearAll.hidden = !any;
+    if (activeCount) activeCount.textContent = any ? '(' + any + ' active)' : '';
   }
 
   function sortCards() {

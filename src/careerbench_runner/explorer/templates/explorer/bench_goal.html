@@ -17,8 +17,8 @@
     <span class="cb-mono text-[13px] text-subtle">{{ card.slug }}</span>
   </section>
 
-  <div class="flex flex-wrap items-start gap-7">
-    <article aria-labelledby="prompt-h" class="cb-card min-w-0 flex-[999_1_640px] px-11 pb-11 pt-9">
+  <div class="cb-split cb-split-end">
+    <article aria-labelledby="prompt-h" class="cb-card min-w-0 px-11 pb-11 pt-9">
       <div class="flex max-w-[72ch] flex-col gap-1.5">
         <span class="text-[14px] font-semibold text-accent">Goal prompt</span>
         <h2 id="prompt-h" class="m-0 mb-1.5 text-[26px] font-bold">Exactly what the simulated learner is working toward</h2>
@@ -27,7 +27,7 @@
       <div class="cb-prose">{{ page.prompt.html|safe }}</div>
     </article>
 
-    <aside aria-label="About this goal" class="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+    <aside aria-label="About this goal" class="flex min-w-0 flex-col gap-5">
       {% include "explorer/_bench_labels.html" with labels=page.labels %}
 
       <div class="cb-card flex flex-col gap-3 px-[22px] py-5">
