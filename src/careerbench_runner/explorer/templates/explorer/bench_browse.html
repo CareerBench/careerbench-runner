@@ -38,10 +38,10 @@
     {% endif %}
   </section>
   {% else %}
-  <form method="get" class="flex flex-wrap items-start gap-7" data-facets data-default-sort="{% if page.sorts %}{{ page.default_sort }}{% endif %}">
+  <form method="get" class="cb-split" data-facets data-default-sort="{% if page.sorts %}{{ page.default_sort }}{% endif %}">
     {% include "explorer/_facet_sidebar.html" %}
 
-    <section aria-labelledby="results-h" class="flex min-w-0 flex-[999_1_640px] flex-col gap-5">
+    <section aria-labelledby="results-h" class="flex min-w-0 flex-col gap-5">
       <div class="flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
         <label class="cb-search">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5F6B6F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>

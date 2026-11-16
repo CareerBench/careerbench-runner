@@ -13,8 +13,8 @@
     <span class="cb-mono text-[13px] text-subtle">{{ card.slug }}</span>
   </section>
 
-  <div class="flex flex-wrap items-start gap-7">
-    <article aria-labelledby="prompt-h" class="cb-card min-w-0 flex-[999_1_640px] px-11 pb-11 pt-9">
+  <div class="cb-split cb-split-end">
+    <article aria-labelledby="prompt-h" class="cb-card min-w-0 px-11 pb-11 pt-9">
       <div class="flex max-w-[72ch] flex-col gap-1.5">
         <span class="text-[14px] font-semibold text-accent">Candidate {% if page.kind == "personas" %}persona{% else %}goal{% endif %}</span>
         <h2 id="prompt-h" class="m-0 mb-1.5 text-[26px] font-bold">{% if page.kind == "personas" %}Who this learner is and how they talk{% else %}What the learner wants from the conversation{% endif %}</h2>
@@ -22,7 +22,7 @@
       <div class="cb-prose">{{ page.prompt.html|safe }}</div>
     </article>
 
-    <aside aria-label="About this candidate" class="flex min-w-0 flex-[1_1_320px] flex-col gap-5">
+    <aside aria-label="About this candidate" class="flex min-w-0 flex-col gap-5">
       <div class="cb-card flex flex-col gap-1.5 px-[22px] py-5">
         <h2 class="m-0 text-[15px] font-bold">{{ page.banner.title }}</h2>
         <p class="m-0 text-[14px] text-ink-2">{{ page.banner.text }}</p>

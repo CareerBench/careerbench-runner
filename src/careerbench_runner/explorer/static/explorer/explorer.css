@@ -74,6 +74,64 @@ textarea::placeholder { color: var(--faint); }
   }
 }
 
+/* On laptop-width windows the nav gives up some width so the page keeps its two columns. */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .cb-sidebar { width: 200px; padding: 22px 10px; }
+}
+
+/* ── Two-column pages ────────────────────────────────────────────────────── */
+
+/* A narrow rail (filters, or a detail page's contents and labels) beside the main column.
+   The columns are fixed from 1024px up, so a 13-inch laptop keeps the side-by-side layout.
+   Below that the page stacks: the browse filters fold into one "Filters" row above the results,
+   and a detail page's rail moves below the main column (.cb-rail-after). */
+.cb-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .cb-split { grid-template-columns: 240px minmax(0, 1fr); }
+}
+/* Pages whose rail sits on the right (persona, goal, candidate). */
+@media (min-width: 1024px) {
+  .cb-split.cb-split-end { grid-template-columns: minmax(0, 1fr) 280px; }
+}
+@media (max-width: 1023.98px) {
+  .cb-split > .cb-rail-after { order: 2; }
+  .cb-split .cb-toc { display: none; }
+}
+
+/* Browse filters: a disclosure that is always open from 1024px up (facets.js keeps it open there). */
+.cb-filter-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.cb-filter-summary::-webkit-details-marker { display: none; }
+.cb-filter-summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--ink-2);
+  border-bottom: 2px solid var(--ink-2);
+  transform: rotate(45deg) translateY(-2px);
+}
+.cb-filter-panel[open] > .cb-filter-summary { margin-bottom: 12px; }
+.cb-filter-panel[open] > .cb-filter-summary::after { transform: rotate(-135deg) translateY(-2px); }
+.cb-filter-active { font-size: 13px; font-weight: 600; color: var(--accent); }
+@media (min-width: 1024px) {
+  .cb-filter-summary { display: none; }
+}
+
 .cb-nav-link {
   display: flex;
   align-items: center;

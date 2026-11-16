@@ -81,8 +81,8 @@
     </div>
   </section>
 
-  <div class="flex flex-wrap items-start gap-7">
-    <aside aria-label="On this page" class="flex min-w-0 max-w-full flex-[1_1_220px] flex-col gap-5">
+  <div class="cb-split">
+    <aside aria-label="On this page" class="cb-rail-after flex min-w-0 flex-col gap-5">
       {% if page.prompt.sections or page.gate %}
       <nav aria-label="Prompt sections" class="cb-card cb-toc flex flex-col gap-0.5 px-3 py-[18px]">
         <span class="px-2.5 pb-2 text-[15px] font-bold">On this page</span>
@@ -123,7 +123,7 @@
       </div>
     </aside>
 
-    <div class="flex min-w-0 flex-[999_1_520px] flex-col gap-7">
+    <div class="flex min-w-0 flex-col gap-7">
       <article aria-labelledby="prompt-h" class="cb-card px-11 pb-11 pt-9">
         <div class="flex max-w-[74ch] flex-col gap-1.5">
           <span class="text-[14px] font-semibold text-accent">Judge prompt</span>
@@ -146,7 +146,7 @@
     </div>
 
     {% if research and research.tool_servers %}
-    <aside aria-label="MCP tools" class="flex min-w-0 max-w-full flex-[1_1_280px] flex-col gap-5">
+    <aside aria-label="MCP tools" class="flex min-w-0 flex-col gap-5">
       <div class="cb-card flex flex-col gap-3 px-[22px] py-5">
         <h2 class="m-0 text-[15px] font-bold">MCP tools</h2>
         {% for server in research.tool_servers %}
