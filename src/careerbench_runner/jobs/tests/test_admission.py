@@ -108,8 +108,45 @@ class ConcurrencyGateTests(GateFixtureMixin, TestCase):
         rows.update(status=EvalResultStatus.IN_PROGRESS, updated_at=stale)
         EvalRun.objects.update(judge_mode=JudgeMode.SYNC)
         self.assertEqual(gate.current_active_count(queues.EVAL), 0)
-        EvalRun.objects.update(judge_mode=JudgeMode.BATCH)  # open provider batch: still live
+        EvalRun.objects.update(judge_mode=JudgeMode.BATCH)  # beat's poll owns them, not the sweeper
+        rows.update(judge_provider="openrouter", judge_model="vendor/model")  # Celery tasks, never swept
         self.assertEqual(gate.current_active_count(queues.EVAL), 2)
+
+    def test_rows_waiting_on_a_provider_batch_do_not_hold_the_queue(self) -> None:
+        job = self._transcripts(self.http_target, 1)
+        self._eval_results(job, 10)
+        EvalRun.objects.update(judge_mode=JudgeMode.BATCH)
+        rows = EvalResult.objects.all()
+        gate = AdmissionGate()
+        self.assertEqual(gate.current_active_count(queues.EVAL), 0)  # stubs the submission task pages through
+        rows.update(status=EvalResultStatus.IN_PROGRESS)  # applicability checks out in a batch
+        self.assertEqual(gate.current_active_count(queues.EVAL), 0)
+        rows.update(judge_provider="anthropic", judge_model="claude")  # judge requests out in a batch
+        self.assertEqual(gate.current_active_count(queues.EVAL), 0)
+        gate.check(queues.EVAL)
+
+    def test_batch_run_judges_on_a_provider_without_a_batch_api_still_count(self) -> None:
+        job = self._transcripts(self.http_target, 1)
+        self._eval_results(job, 4)
+        EvalRun.objects.update(judge_mode=JudgeMode.BATCH)
+        rows = list(EvalResult.objects.order_by("pk"))
+        EvalResult.objects.filter(pk__in=[r.pk for r in rows[:3]]).update(
+            status=EvalResultStatus.IN_PROGRESS, judge_provider="openrouter", judge_model="vendor/model"
+        )  # evals.run_judge_row tasks
+        EvalResult.objects.filter(pk=rows[3].pk).update(
+            status=EvalResultStatus.IN_PROGRESS, judge_provider="openai", judge_model="gpt"
+        )
+        with self.assertRaises(ConcurrencyLimitReached) as ctx:
+            AdmissionGate().check(queues.EVAL)
+        self.assertEqual(ctx.exception.active_tasks, 3)
+
+    def test_sync_rows_count_next_to_a_batch_run(self) -> None:
+        job = self._transcripts(self.http_target, 1)
+        self._eval_results(job, 50)
+        EvalRun.objects.update(judge_mode=JudgeMode.BATCH)
+        EvalResult.objects.update(status=EvalResultStatus.IN_PROGRESS, judge_provider="anthropic", judge_model="claude")
+        self._eval_results(job, 3)  # a sync run (the model default)
+        self.assertEqual(AdmissionGate().current_active_count(queues.EVAL), 3)
 
     def test_unknown_queue_is_rejected(self) -> None:
         with self.assertRaises(ValueError):

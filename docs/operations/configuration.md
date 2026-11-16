@@ -46,7 +46,7 @@ locally, the container environment in a deployment).
 |---|---|---|
 | `MAX_CONCURRENT_CELERY_TASKS` | `20` | Fallback cap on pending/in-progress work per queue before 429 |
 | `MAX_CONCURRENT_GEN` | *(empty)* | Cap for transcripts on the default generation queue `gen` (default: the fallback) |
-| `MAX_CONCURRENT_EVAL` | *(empty)* | Cap for eval result rows (default: the fallback) |
+| `MAX_CONCURRENT_EVAL` | *(empty)* | Cap for eval result rows (default: the fallback); a batch-mode run's rows count only when a worker judges them |
 
 ## Compare
 
