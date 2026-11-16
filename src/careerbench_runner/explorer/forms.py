@@ -432,7 +432,7 @@ class JobForm(forms.Form):
 
 
 JUDGE_SOURCE_CHOICES = [
-    (JUDGE_SOURCE_CONFIGURED, "Use each criterion's configured judge"),
+    (JUDGE_SOURCE_CONFIGURED, "Use each criterion's configured judge (recommended)"),
     (JUDGE_SOURCE_OVERRIDE, "Override with one model"),
 ]
 
