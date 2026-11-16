@@ -39,6 +39,7 @@ from careerbench_runner.evals.reporting import (
     BucketCounts,
     overall_buckets,
     pair_buckets,
+    pair_verdict,
     run_gates_label,
     run_judges_label,
 )
@@ -55,7 +56,7 @@ from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
-from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
+from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Transcript
 
 
 
@@ -1340,13 +1341,23 @@ def _event_views(events) -> list[AdvisorEvent]:
 
 
 @dataclass
+class ConvVote:
+    """One judge's vote on a criterion, listed under the criterion's verdict when it has several."""
+
+    judge: str
+    status: str  # pass | fail | na | error
+    reasoning: str
+
+
+@dataclass
 class ConvEvalResult:
     name: str
     slug: str
-    status: str  # pass | fail | na | error
+    status: str  # pass | fail | na | error: the criterion's verdict, by majority of its votes
     reasoning: str
     judge: str
     content_id: uuid.UUID | None = None
+    votes: list[ConvVote] = field(default_factory=list)  # every vote, when there is more than one
 
 
 @dataclass
@@ -1435,29 +1446,37 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         .select_related("eval_definition")
         .order_by("eval_definition__slug", "created_at")
     )
-    eval_results: list[ConvEvalResult] = []
-    passed = failed = na = errors = 0
+    # One row per criterion, decided by majority of its votes like the run's pass rate; a
+    # criterion judged by several votes lists each of them under its verdict.
+    by_eval: dict[int, list[EvalResult]] = {}
     for res in results:
-        status = _conv_status(res)
-        if status == "pass":
-            passed += 1
-        elif status == "fail":
-            failed += 1
-        elif status == "na":
-            na += 1
-        else:
-            errors += 1
-        judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
+        by_eval.setdefault(res.eval_definition_id, []).append(res)
+    eval_results: list[ConvEvalResult] = []
+    counts = {"pass": 0, "fail": 0, "na": 0, "error": 0}
+    for rows in by_eval.values():
+        status = _reduce_results_status(rows)
+        counts[status] += 1
+        votes = [
+            ConvVote(
+                judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "applicability gate",
+                status=_conv_status(res),
+                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
+            )
+            for res in rows
+        ]
+        definition = rows[0].eval_definition
         eval_results.append(
             ConvEvalResult(
-                name=res.eval_definition.name or res.eval_definition.slug,
-                slug=res.eval_definition.slug,
+                name=definition.name or definition.slug,
+                slug=definition.slug,
                 status=status,
-                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
-                judge=judge,
-                content_id=res.eval_definition.content_id,
+                reasoning=_pick_verdict(rows, status),
+                judge=", ".join(vote.judge for vote in votes),
+                content_id=definition.content_id,
+                votes=votes if len(votes) > 1 else [],
             )
         )
+    passed, failed, na, errors = counts["pass"], counts["fail"], counts["na"], counts["error"]
 
     persona_prompt = AxisPrompt(
         kind="persona",
@@ -2124,20 +2143,9 @@ def _find_cell_transcript(
 
 
 def _reduce_results_status(results: list) -> str:
-    """One conversation's verdict on one eval from its judge votes, decided like the run's pass rate.
-
-    Same rule as ``reporting.add_pair``: every row not applicable is n/a; otherwise more passing
-    than failing votes is a pass, anything else (ties included) a fail, and no valid vote at all
-    (every judge errored) an error. An errored vote next to valid ones does not decide the pair.
-    """
+    """One conversation's verdict on one eval from its judge votes (``reporting.pair_verdict``)."""
     statuses = [_conv_status(res) for res in results]
-    if all(status == "na" for status in statuses):
-        return "na"
-    passes = statuses.count("pass")
-    fails = statuses.count("fail")
-    if passes + fails == 0:
-        return "error"
-    return "pass" if passes > fails else "fail"
+    return pair_verdict(len(statuses), statuses.count("pass"), statuses.count("fail"), statuses.count("na"))
 
 
 def _pick_verdict(results: list, status: str) -> str:
