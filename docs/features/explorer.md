@@ -81,13 +81,14 @@ The filters come from each kind's label file in the content checkout
 (`evals/eval_labels.yml` and so on) and its vocabulary (`<kind>/_schemas/content/labels.yml`).
 A missing file means no labels yet, not an error: the pages then show no filters.
 
-A transcript's `total_cost` is the advisor; `persona_total_cost` and `persona_*`
-token fields cover the learner LLM. Dataset cards and conversation pages show
-that recorded sum; evaluation run cards show the summed `EvalResult.total_cost`
-(applicability + judges). The public API still exposes token counts only (costs
-stay off the JSON). Jobs and targets have no Add button in the Django admin: a
-row added there would skip the services (a job with nothing dispatched, a target
-with no model).
+A transcript's `total_cost` is the advisor (only when the target reports it;
+many don't); `persona_total_cost` and `persona_*` token fields cover the learner
+LLM, which the runner prices itself. Dataset cards and conversation pages show
+those as a split (learner vs AI coach); evaluation run cards show the summed
+`EvalResult.total_cost` (applicability + judges). The public API still exposes
+token counts only (costs stay off the JSON). Jobs and targets have no Add button
+in the Django admin: a row added there would skip the services (a job with
+nothing dispatched, a target with no model).
 
 ## Seeding it locally
 
