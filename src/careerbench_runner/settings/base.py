@@ -204,6 +204,10 @@ ANTHROPIC_ADVISOR_MAX_RETRIES = CAREERBENCH.providers.anthropic_advisor_max_retr
 OPENROUTER_API_KEY = CAREERBENCH.providers.openrouter_api_key
 OPENROUTER_BASE_URL = CAREERBENCH.providers.openrouter_base_url
 OPENROUTER_MAX_RETRIES = CAREERBENCH.providers.openrouter_max_retries
+VERTEXAI_CREDENTIALS_JSON = CAREERBENCH.providers.vertexai_credentials_json
+VERTEXAI_PROJECT_ID = CAREERBENCH.providers.vertexai_project_id
+VERTEXAI_LOCATION = CAREERBENCH.providers.vertexai_location
+VERTEXAI_BATCH_URI = CAREERBENCH.providers.vertexai_batch_uri
 PROVIDER_SHARED_COOLDOWN = CAREERBENCH.providers.shared_cooldown
 
 PERSONA_LLM_PROVIDER = CAREERBENCH.persona.provider

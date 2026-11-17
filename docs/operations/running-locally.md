@@ -4,7 +4,7 @@
 
 - Docker and Docker Compose
 - [`just`](https://github.com/casey/just), the command runner every recipe below uses (`just --list` shows them all)
-- Provider keys: `ANTHROPIC_API_KEY` (persona LLM, applicability gate, judges, and an `anthropic` advisor), plus `OPENAI_API_KEY` only if the judge panel includes the optional additional OpenAI judge. For synthetic data only, `OPENROUTER_API_KEY` alone runs the persona (`PERSONA_LLM_PROVIDER=openrouter`) and an `openrouter` advisor ([Targets](../concepts/targets.md))
+- Provider keys: `ANTHROPIC_API_KEY` (persona LLM, applicability gate, judges, and an `anthropic` advisor), plus `OPENAI_API_KEY` only if the judge panel includes the optional additional OpenAI judge, and `VERTEXAI_PROJECT_ID` (with `GCP_APP_CREDS_JSON` or Application Default Credentials) only for an optional Vertex AI (Gemini) judge. For synthetic data only, `OPENROUTER_API_KEY` alone runs the persona (`PERSONA_LLM_PROVIDER=openrouter`) and an `openrouter` advisor ([Targets](../concepts/targets.md))
 - The bench content, a checkout of the content repository next to the code (see [First-time setup](#first-time-setup))
 - An advisor to talk to, or none: the reference `echo` interface runs the whole pipeline against an advisor that repeats the learner
 

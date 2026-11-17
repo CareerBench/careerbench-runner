@@ -134,7 +134,7 @@ class JobSubmissionSchema(Schema):
             "Judge panel for the auto-eval run, one model per provider. Each "
             "entry is {provider, model_identifier} plus optional effort "
             "(Anthropic only: low, medium, high). Must include an anthropic "
-            "judge; openai is an optional additional one. Omit = JUDGE_PANEL."
+            "judge; openai and vertexai are optional additional ones. Omit = JUDGE_PANEL."
         ),
     )
     applicability_model: str | None = Field(

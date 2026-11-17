@@ -27,6 +27,12 @@ class JudgeFromModelTests(SimpleTestCase):
             {"provider": "anthropic", "model_identifier": "claude-opus-4-6"},
         )
 
+    def test_vertexai_is_called_directly(self) -> None:
+        self.assertEqual(
+            judge_from_model("vertexai/gemini-2.5-pro", None),
+            {"provider": "vertexai", "model_identifier": "gemini-2.5-pro"},
+        )
+
     def test_other_vendors_go_through_openrouter(self) -> None:
         self.assertEqual(
             judge_from_model("google/gemini-2.5-pro", "medium"),

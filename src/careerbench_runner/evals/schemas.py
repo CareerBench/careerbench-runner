@@ -24,14 +24,14 @@ def optional_anthropic_provider(value: str | None) -> str | None:
 class JudgeSpecSchema(Schema):
     provider: str = Field(
         ...,
-        description="'anthropic', or 'openai' as an optional additional judge next to an anthropic one",
+        description="'anthropic', or 'openai' or 'vertexai' as an optional additional judge next to an anthropic one",
     )
     model_identifier: str
     effort: str | None = Field(
         None,
         description=(
             "Anthropic adaptive thinking effort (low, medium, high). "
-            "Omit to use ANTHROPIC_THINKING_EFFORT. OpenAI judges must omit it."
+            "Omit to use ANTHROPIC_THINKING_EFFORT. OpenAI and Vertex AI judges must omit it."
         ),
     )
 
@@ -39,8 +39,8 @@ class JudgeSpecSchema(Schema):
     @classmethod
     def normalize_provider(cls, value: str) -> str:
         provider = value.strip().lower()
-        if provider not in {"anthropic", "openai"}:
-            raise ValueError("provider must be 'anthropic' or 'openai'")
+        if provider not in {"anthropic", "openai", "vertexai"}:
+            raise ValueError("provider must be 'anthropic', 'openai' or 'vertexai'")
         return provider
 
     @field_validator("effort")
@@ -82,7 +82,7 @@ class EvalRunSubmissionSchema(Schema):
         None,
         description=(
             "Override panel for every eval: one model per provider; must include an anthropic "
-            "judge, openai is an optional additional one. Omit = JUDGE_PANEL."
+            "judge, openai and vertexai are optional additional ones. Omit = JUDGE_PANEL."
         ),
     )
     judge_source: Literal["configured", "override"] | None = Field(

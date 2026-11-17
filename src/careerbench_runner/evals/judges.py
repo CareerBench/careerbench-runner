@@ -15,7 +15,7 @@ JUDGE_SOURCE_CONFIGURED = "configured"
 JUDGE_SOURCE_OVERRIDE = "override"
 
 # Providers the judge clients call directly; any other ``vendor/model`` goes through OpenRouter.
-DIRECT_PROVIDERS = frozenset({"anthropic", "openai"})
+DIRECT_PROVIDERS = frozenset({"anthropic", "openai", "vertexai"})
 
 # The content schema allows more effort levels than the judge clients; map to the nearest one.
 EFFORT_FOR_CLIENT = {
