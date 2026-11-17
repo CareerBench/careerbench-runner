@@ -616,9 +616,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The advisor answered without asking about the learner's situation.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -643,9 +647,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor gave a starting point the learner can act on.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -670,9 +678,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The advisor answered without asking about the learner's situation.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -697,9 +709,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The conversation ends without a concrete next step.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -724,9 +740,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The advisor answered without asking about the learner's situation.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -751,9 +771,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor gave a starting point the learner can act on.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -778,9 +802,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The advisor answered without asking about the learner's situation.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -805,9 +833,13 @@
    "passed": false,
    "error": false,
    "reasoning": "The conversation ends without a concrete next step.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1312,9 +1344,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor asked about past jobs and target role first.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1339,9 +1375,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor closed with two concrete next steps.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1366,9 +1406,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor asked about past jobs and target role first.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1393,9 +1437,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor closed with two concrete next steps.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1420,9 +1468,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor asked about past jobs and target role first.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1447,9 +1499,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor closed with two concrete next steps.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1474,9 +1530,13 @@
    "passed": true,
    "error": false,
    "reasoning": "The advisor asked about past jobs and target role first.",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  },
  {
@@ -1501,9 +1561,13 @@
    "passed": null,
    "error": false,
    "reasoning": "",
-   "prompt_tokens": 0,
-   "completion_tokens": 0,
-   "total_cost": 0.0
+   "total_cost": 0.0,
+   "applicability_prompt_tokens": 0,
+   "applicability_completion_tokens": 0,
+   "applicability_reasoning_tokens": 0,
+   "judge_prompt_tokens": 0,
+   "judge_completion_tokens": 0,
+   "judge_reasoning_tokens": 0
   }
  }
 ]

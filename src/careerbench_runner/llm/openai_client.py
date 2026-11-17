@@ -15,6 +15,7 @@ from careerbench_runner.llm.errors import OpenAIError
 from careerbench_runner.llm.base import BaseLLMClient
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import LLMUsage, usage_from_openai
 
 logger = logging.getLogger(__name__)
 
@@ -155,19 +156,20 @@ class OpenAIClient(BaseLLMClient):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
-    ) -> T:
-        """Generate structured JSON via Instructor + OpenAI."""
+    ) -> tuple[T, LLMUsage]:
+        """Generate structured JSON via Instructor + OpenAI, with token usage."""
         last_error: Exception | None = None
         max_attempts = max(1, self.max_retries)
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
-                return await self._instructor.chat.completions.create(
+                value, completion = await self._instructor.chat.completions.create_with_completion(
                     model=model,
                     messages=[{"role": "user", "content": prompt}],
                     response_model=response_model,
                     **self._structured_kwargs(temperature, max_tokens),
                 )
+                return value, usage_from_openai(getattr(completion, "usage", None))
             except Exception as e:
                 last_error = OpenAIError(str(e))
                 if attempt >= max_attempts:

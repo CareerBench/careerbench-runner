@@ -1,6 +1,7 @@
 """OpenAI judge calls: reasoning models get their effort, a JSON schema verdict, no temperature and max_completion_tokens."""
 from __future__ import annotations
 
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import instructor
@@ -16,9 +17,23 @@ from careerbench_runner.llm.tests.test_ratelimit import make_guard
 
 
 def structured_kwargs(client: OpenAIClient) -> dict:
-    create = AsyncMock(return_value=JudgeVerdict(passed=True, reasoning="greets the learner"))
-    with patch.object(client._instructor.chat.completions, "create", create):
-        async_to_sync(client.generate_structured)("grade this", "judge-model", JudgeVerdict, temperature=0.1, max_tokens=2000)
+    completion = SimpleNamespace(
+        usage=SimpleNamespace(
+            prompt_tokens=100,
+            completion_tokens=40,
+            prompt_tokens_details=SimpleNamespace(cached_tokens=10),
+            completion_tokens_details=SimpleNamespace(reasoning_tokens=15),
+        )
+    )
+    create = AsyncMock(return_value=(JudgeVerdict(passed=True, reasoning="greets the learner"), completion))
+    with patch.object(client._instructor.chat.completions, "create_with_completion", create):
+        verdict, usage = async_to_sync(client.generate_structured)(
+            "grade this", "judge-model", JudgeVerdict, temperature=0.1, max_tokens=2000
+        )
+    assert verdict.passed
+    assert usage.reasoning_tokens == 15
+    assert usage.output_tokens == 40
+    assert usage.input_tokens == 90
     return create.call_args.kwargs
 
 

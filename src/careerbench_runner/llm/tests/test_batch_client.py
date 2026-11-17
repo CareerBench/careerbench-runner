@@ -111,7 +111,7 @@ class ResultParsingTests(SimpleTestCase):
         by_id = {o.custom_id: o for o in self.client.results("msgbatch_1")}
         ok = by_id["judge-1"]
         self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
-        self.assertEqual(ok.usage, {"input_tokens": 300, "output_tokens": 40, "cache_read_input_tokens": 50})
+        self.assertEqual(ok.usage, {"input_tokens": 300, "output_tokens": 40, "cache_read_input_tokens": 50, "reasoning_tokens": 0})
         self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
         self.assertIn("max_tokens too large", by_id["judge-2"].error)
         self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", True))
@@ -131,13 +131,17 @@ def openai_request(i: int = 1, effort: str | None = None) -> BatchRequest:
 
 
 def openai_line(custom_id: str, *, status_code: int = 200, content: str | None = None, error: dict | None = None,
-                prompt_tokens: int = 100, completion_tokens: int = 20, cached: int = 0) -> str:
+                prompt_tokens: int = 100, completion_tokens: int = 20, cached: int = 0, reasoning_tokens: int = 0) -> str:
     body: dict = {}
     if status_code == 200:
         body = {
             "choices": [{"message": {"content": content}}],
-            "usage": {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens,
-                      "prompt_tokens_details": {"cached_tokens": cached}},
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "prompt_tokens_details": {"cached_tokens": cached},
+                "completion_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            },
         }
     elif error:
         body = {"error": error}
@@ -213,7 +217,14 @@ class OpenAIResultParsingTests(SimpleTestCase):
         self.sdk.batches.retrieve.return_value = openai_batch(output="file-out", error="file-err")
         self.files({
             "file-out": [
-                openai_line("judge-1", content=json.dumps({"passed": True, "reasoning": "fine"}), prompt_tokens=300, completion_tokens=40, cached=50),
+                openai_line(
+                    "judge-1",
+                    content=json.dumps({"passed": True, "reasoning": "fine"}),
+                    prompt_tokens=300,
+                    completion_tokens=40,
+                    cached=50,
+                    reasoning_tokens=12,
+                ),
                 openai_line("judge-2", content="not json"),
             ],
             "file-err": [
@@ -228,7 +239,10 @@ class OpenAIResultParsingTests(SimpleTestCase):
         self.assertEqual(len(by_id), 6)
         ok = by_id["judge-1"]
         self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
-        self.assertEqual(ok.usage, {"input_tokens": 250, "output_tokens": 40, "cache_read_input_tokens": 50})
+        self.assertEqual(
+            ok.usage,
+            {"input_tokens": 250, "output_tokens": 40, "cache_read_input_tokens": 50, "reasoning_tokens": 12},
+        )
         self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
         self.assertIn("no structured output", by_id["judge-2"].error)
         self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", False))

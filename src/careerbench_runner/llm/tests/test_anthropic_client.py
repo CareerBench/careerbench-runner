@@ -33,12 +33,18 @@ class AnthropicKwargsTests(SimpleTestCase):
 
     def test_structured_call_uses_the_output_format_not_a_forced_tool(self) -> None:
         client = AnthropicClient(api_key="test", thinking_type="disabled")
-        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=Verdict(passed=True, reasoning="ok")))
+        parse = AsyncMock(
+            return_value=SimpleNamespace(
+                parsed_output=Verdict(passed=True, reasoning="ok"),
+                usage=SimpleNamespace(input_tokens=10, output_tokens=20, cache_read_input_tokens=2),
+            )
+        )
         with patch.object(client._client.messages, "parse", parse):
-            verdict = async_to_sync(client.generate_structured)(
+            verdict, usage = async_to_sync(client.generate_structured)(
                 "judge this", "claude-test", Verdict, temperature=0.1, max_tokens=123
             )
         self.assertTrue(verdict.passed)
+        self.assertEqual((usage.input_tokens, usage.output_tokens, usage.cache_read_input_tokens, usage.reasoning_tokens), (10, 20, 2, 0))
         kwargs = parse.call_args.kwargs
         self.assertNotIn("temperature", kwargs)
         self.assertNotIn("tool_choice", kwargs)
@@ -48,7 +54,7 @@ class AnthropicKwargsTests(SimpleTestCase):
 
     def test_structured_call_carries_the_thinking_effort(self) -> None:
         client = AnthropicClient(api_key="test", thinking_type="adaptive", thinking_effort="low")
-        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=Verdict(passed=True, reasoning="ok")))
+        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=Verdict(passed=True, reasoning="ok"), usage=None))
         with patch.object(client._client.messages, "parse", parse):
             async_to_sync(client.generate_structured)("judge this", "claude-test", Verdict)
         kwargs = parse.call_args.kwargs
@@ -58,7 +64,7 @@ class AnthropicKwargsTests(SimpleTestCase):
 
     def test_a_reply_without_structured_output_is_an_error(self) -> None:
         client = AnthropicClient(api_key="test", thinking_type="disabled", max_retries=1)
-        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=None))
+        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=None, usage=None))
         with patch.object(client._client.messages, "parse", parse):
             with self.assertRaises(AnthropicError):
                 async_to_sync(client.generate_structured)("judge this", "claude-test", Verdict)

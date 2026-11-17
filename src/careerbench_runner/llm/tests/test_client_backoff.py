@@ -23,7 +23,11 @@ class Verdict(BaseModel):
 
 
 def parsed(verdict):
-    return SimpleNamespace(parsed_output=verdict)
+    return SimpleNamespace(parsed_output=verdict, usage=None)
+
+
+def with_completion(verdict):
+    return verdict, SimpleNamespace(usage=None)
 
 
 def rate_limit_error(cls, retry_after: str = "3"):
@@ -43,7 +47,7 @@ class AnthropicBackoffTests(SimpleTestCase):
         )
         with patch.object(client._client.messages, "parse", create), \
              patch("careerbench_runner.llm.base.asyncio.sleep", new=AsyncMock()) as local_sleep:
-            verdict = async_to_sync(client.generate_structured)("judge", "claude-x", Verdict)
+            verdict, _usage = async_to_sync(client.generate_structured)("judge", "claude-x", Verdict)
 
         self.assertTrue(verdict.passed)
         self.assertEqual(create.call_count, 2)
@@ -119,8 +123,10 @@ class OpenAIBackoffTests(SimpleTestCase):
     def test_429_sets_shared_hold(self) -> None:
         guard, clock = make_guard()
         client = OpenAIClient(api_key="test", max_retries=3, rate_limits=guard)
-        create = AsyncMock(side_effect=[rate_limit_error(openai.RateLimitError, "2"), Verdict(passed=True, reasoning="ok")])
-        with patch.object(client._instructor.chat.completions, "create", create), \
+        create = AsyncMock(
+            side_effect=[rate_limit_error(openai.RateLimitError, "2"), with_completion(Verdict(passed=True, reasoning="ok"))]
+        )
+        with patch.object(client._instructor.chat.completions, "create_with_completion", create), \
              patch("careerbench_runner.llm.base.asyncio.sleep", new=AsyncMock()) as local_sleep:
             async_to_sync(client.generate_structured)("judge", "gpt-x", Verdict)
         local_sleep.assert_not_awaited()
@@ -131,7 +137,7 @@ class OpenAIBackoffTests(SimpleTestCase):
         guard, _ = make_guard()
         client = OpenAIClient(api_key="test", max_retries=1, rate_limits=guard)
         create = AsyncMock(side_effect=rate_limit_error(openai.RateLimitError))
-        with patch.object(client._instructor.chat.completions, "create", create):
+        with patch.object(client._instructor.chat.completions, "create_with_completion", create):
             with self.assertRaises(OpenAIError):
                 async_to_sync(client.generate_structured)("judge", "gpt-x", Verdict)
 

@@ -181,6 +181,7 @@ class AnthropicBatchClient(BaseBatchClient):
                 "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
                 "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
                 "cache_read_input_tokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+                "reasoning_tokens": 0,
             }
             text = "".join(
                 block.text for block in message.content or [] if getattr(block, "type", "") == "text"
@@ -332,10 +333,12 @@ class OpenAIBatchClient(BaseBatchClient):
             return BatchOutcome(custom_id, "errored", error=f"{code}: {message}".strip(": "), retryable=retryable)
         usage = body.get("usage") or {}
         cached = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+        reasoning = int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)
         usage_dict = {
             "input_tokens": int(usage.get("prompt_tokens") or 0) - cached,
             "output_tokens": int(usage.get("completion_tokens") or 0),
             "cache_read_input_tokens": cached,
+            "reasoning_tokens": reasoning,
         }
         choices = body.get("choices") or [{}]
         text = (choices[0].get("message") or {}).get("content") or ""

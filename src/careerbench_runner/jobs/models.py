@@ -342,8 +342,12 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
-    prompt_tokens = models.IntegerField(default=0)
-    completion_tokens = models.IntegerField(default=0)
+    applicability_prompt_tokens = models.IntegerField(default=0)
+    applicability_completion_tokens = models.IntegerField(default=0)
+    applicability_reasoning_tokens = models.IntegerField(default=0)
+    judge_prompt_tokens = models.IntegerField(default=0)
+    judge_completion_tokens = models.IntegerField(default=0)
+    judge_reasoning_tokens = models.IntegerField(default=0)
     total_cost = models.FloatField(default=0.0)
 
     status = models.CharField(

@@ -9,6 +9,7 @@ from django.conf import settings
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
 from careerbench_runner.evals.transcript import inject_transcript
 from careerbench_runner.llm import create_llm_client
+from careerbench_runner.llm.usage import LLMUsage
 
 logger = logging.getLogger(__name__)
 
@@ -19,11 +20,12 @@ async def run_applicability(
     provider: str,
     model: str,
     effort: str | None = None,
-) -> ApplicabilityVerdict:
+) -> tuple[ApplicabilityVerdict, LLMUsage]:
     """Score applicability once for a chat×eval pair."""
     if not applicability_body.strip():
-        return ApplicabilityVerdict(
-            applicable=True, reasoning="No applicability gate; always applies."
+        return (
+            ApplicabilityVerdict(applicable=True, reasoning="No applicability gate; always applies."),
+            LLMUsage(),
         )
     client = create_llm_client(provider, thinking_effort=effort)
     prompt = inject_transcript(applicability_body, transcript)
@@ -35,7 +37,9 @@ async def run_applicability(
         await client.aclose()
 
 
-async def run_gate(applicability_body: str, transcript: str, slots: list[dict]) -> ApplicabilityVerdict:
+async def run_gate(
+    applicability_body: str, transcript: str, slots: list[dict]
+) -> tuple[ApplicabilityVerdict, LLMUsage]:
     """The gate's verdict for a chat×eval pair: one call per slot (``evals.judges`` gate slots), by majority."""
     if len(slots) == 1 or not applicability_body.strip():
         slot = slots[0]
@@ -52,30 +56,43 @@ async def run_gate(applicability_body: str, transcript: str, slots: list[dict]) 
     return decide_gate(slots, outcomes)
 
 
-def decide_gate(slots: list[dict], outcomes: list[ApplicabilityVerdict | BaseException]) -> ApplicabilityVerdict:
-    """A majority of the votes decides; a failed vote counts only when the others can't reach one."""
+def decide_gate(
+    slots: list[dict],
+    outcomes: list[tuple[ApplicabilityVerdict, LLMUsage] | BaseException],
+) -> tuple[ApplicabilityVerdict, LLMUsage]:
+    """A majority of the votes decides; a failed vote counts only when the others can't reach one.
+
+    Token usage is the sum of successful votes (failed votes contribute nothing).
+    """
     needed = len(slots) // 2 + 1
     repeated = len({s["model_identifier"] for s in slots}) < len(slots)
     applies = 0
     declines = 0
     lines = []
+    usage = LLMUsage()
     for slot, outcome in zip(slots, outcomes, strict=True):
         name = slot["model_identifier"] + (f" (vote {slot.get('vote_index', 0) + 1})" if repeated else "")
         if isinstance(outcome, BaseException):
             lines.append(f"{name}: failed: {outcome}")
-        elif outcome.applicable:
+            continue
+        verdict, call_usage = outcome
+        usage = usage + call_usage
+        if verdict.applicable:
             applies += 1
-            lines.append(f"{name}: applies. {outcome.reasoning.strip()}")
+            lines.append(f"{name}: applies. {verdict.reasoning.strip()}")
         else:
             declines += 1
-            lines.append(f"{name}: does not apply. {outcome.reasoning.strip()}")
+            lines.append(f"{name}: does not apply. {verdict.reasoning.strip()}")
     if applies < needed and declines < needed:
         raise ValueError(
             f"{applies} applies, {declines} does not, of {len(slots)} votes: no majority. " + " | ".join(lines)
         )
-    return ApplicabilityVerdict(
-        applicable=applies >= needed,
-        reasoning=f"{applies} of {len(slots)} judges say it applies.\n" + "\n".join(lines),
+    return (
+        ApplicabilityVerdict(
+            applicable=applies >= needed,
+            reasoning=f"{applies} of {len(slots)} judges say it applies.\n" + "\n".join(lines),
+        ),
+        usage,
     )
 
 
@@ -85,7 +102,7 @@ async def run_judge(
     provider: str,
     model: str,
     effort: str | None = None,
-) -> JudgeVerdict:
+) -> tuple[JudgeVerdict, LLMUsage]:
     """Score one judge provider against a transcript."""
     client = create_llm_client(provider, thinking_effort=effort)
     prompt = inject_transcript(judge_body, transcript)
