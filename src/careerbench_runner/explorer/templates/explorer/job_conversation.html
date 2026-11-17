@@ -36,6 +36,10 @@
         {% if conv.completion_reason %}
         <span class="text-[12.5px] text-subtle">{{ conv.completion_reason }}</span>
         {% endif %}
+        <div class="rounded-[9px] bg-track px-3.5 py-2 text-center" title="Recorded spend for this conversation">
+          <div class="text-xl font-semibold text-ink">{{ conv.cost_label }}</div>
+          <div class="text-[9.5px] uppercase tracking-[.04em] text-subtle">cost</div>
+        </div>
       </div>
     </div>
   </div>
@@ -65,6 +69,16 @@
         <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
       </div>
       {% endif %}
+      <div class="mt-[22px] border-t border-dashed border-line pt-[15px]">
+        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Recorded cost</div>
+        <div class="text-[13px] text-ink-2">
+          AI coach <strong class="font-semibold text-ink">{{ conv.advisor_cost_label }}</strong>
+          <span class="text-subtle">·</span>
+          Learner <strong class="font-semibold text-ink">{{ conv.persona_cost_label }}</strong>
+          <span class="text-subtle">·</span>
+          Total <strong class="font-semibold text-ink">{{ conv.cost_label }}</strong>
+        </div>
+      </div>
       <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
         This view reads the transcript straight off the synthetic job, so it works
         while the job is still generating. Criterion verdicts appear on the run's

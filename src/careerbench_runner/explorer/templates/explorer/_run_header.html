@@ -69,6 +69,13 @@ place while htmx swaps only #run-body. Expects:
         <div class="text-[22px] font-bold leading-none text-ink">{{ summary.conv_count }}</div>
         <div class="font-mono mt-0.5 text-[10px] uppercase tracking-[.05em] text-subtle">conversations</div>
       </div>
+
+      <div class="hidden w-px self-stretch bg-line sm:block" aria-hidden="true"></div>
+
+      <div class="text-right" title="Recorded applicability + judge spend">
+        <div class="text-[22px] font-bold leading-none text-ink">{{ summary.cost_label }}</div>
+        <div class="font-mono mt-0.5 text-[10px] uppercase tracking-[.05em] text-subtle">cost</div>
+      </div>
     </div>
   </div>
 

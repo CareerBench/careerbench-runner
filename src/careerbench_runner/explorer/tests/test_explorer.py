@@ -197,6 +197,14 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, 'title="Target interface"')
         self.assertContains(response, self.job.target.interface)
 
+    def test_runs_list_shows_recorded_judge_cost(self) -> None:
+        EvalResult.objects.filter(eval_run=self.run).update(total_cost=0.42)
+        self.client.force_login(self.staff)
+        response = self.client.get("/runs/")
+        self.assertContains(response, "$0.42")
+        detail = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
+        self.assertContains(detail, "$0.42")
+
     def test_runs_pages_highlight_the_runs_nav_link(self) -> None:
         self.client.force_login(self.staff)
         current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Runs</a>'
@@ -513,15 +521,24 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         response = self.client.get("/jobs/")
         self.assertNotContains(response, 'hx-select="#jobs-grid"')
 
-    def test_cost_is_not_shown(self) -> None:
-        """Cost is admin-only: recorded on the rows, never rendered in the Explorer."""
-        Transcript.objects.filter(pk=self.transcript.pk).update(total_cost=1.23)
-        for url in ("/runs/", "/jobs/", f"/jobs/{self.job.uuid}/", f"/runs/{self.run.uuid}/"):
-            # The run details modal only renders for htmx; the other pages ignore the header.
-            response = self.client.get(url, HTTP_HX_REQUEST="true")
-            self.assertEqual(response.status_code, 200, url)
-            self.assertNotContains(response, "$1.23")
-            self.assertNotIn("cost", response.content.decode().lower(), url)
+    def test_recorded_cost_shows_on_dataset_cards_and_conversations(self) -> None:
+        """Dataset cards and conversation pages show recorded advisor + persona spend."""
+        Transcript.objects.filter(pk=self.live_done.pk).update(
+            total_cost=1.23, persona_total_cost=0.45
+        )
+        jobs = self.client.get("/jobs/")
+        self.assertContains(jobs, "$1.68")
+
+        detail = self.client.get(f"/jobs/{self.live_job.uuid}/")
+        self.assertContains(detail, "$1.68")
+
+        conversation = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_done.uuid}/"
+        )
+        self.assertContains(conversation, "$1.68")
+        self.assertContains(conversation, "$1.23")
+        self.assertContains(conversation, "$0.45")
+        self.assertContains(conversation, "Recorded cost")
 
     def test_jobs_pages_are_staff_gated(self) -> None:
         anon = Client()

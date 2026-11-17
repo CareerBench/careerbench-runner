@@ -56,6 +56,7 @@
           <div><span class="text-subtle">Applicability</span> <strong class="font-semibold text-ink">{% if run.app_pct is not None %}{{ run.app_pct }}%{% else %}&mdash;{% endif %}</strong></div>
           <div><span class="text-subtle">Conversations</span> <strong class="font-semibold text-ink">{{ run.conv_count }}</strong></div>
           <div><span class="text-subtle">Duration</span> <strong class="font-semibold text-ink">{{ run.duration|default:"—" }}</strong></div>
+          <div title="Recorded applicability + judge spend"><span class="text-subtle">Cost</span> <strong class="font-semibold text-ink">{{ run.cost_label }}</strong></div>
         </div>
       </div>
 

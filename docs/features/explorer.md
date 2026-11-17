@@ -82,9 +82,12 @@ The filters come from each kind's label file in the content checkout
 A missing file means no labels yet, not an error: the pages then show no filters.
 
 A transcript's `total_cost` is the advisor; `persona_total_cost` and `persona_*`
-token fields cover the learner LLM (admin and API metrics respectively).
-Jobs and targets have no Add button in the Django admin: a row added there would skip
-the services (a job with nothing dispatched, a target with no model).
+token fields cover the learner LLM. Dataset cards and conversation pages show
+that recorded sum; evaluation run cards show the summed `EvalResult.total_cost`
+(applicability + judges). The public API still exposes token counts only (costs
+stay off the JSON). Jobs and targets have no Add button in the Django admin: a
+row added there would skip the services (a job with nothing dispatched, a target
+with no model).
 
 ## Seeding it locally
 

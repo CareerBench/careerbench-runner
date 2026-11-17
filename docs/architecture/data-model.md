@@ -54,10 +54,11 @@ advisor `prompt_tokens` / `completion_tokens`, persona `persona_*_tokens`, and
 the **advisor's** usage as reported by the target. `persona_prompt_tokens`,
 `persona_completion_tokens`, `persona_cached_tokens`, and
 `persona_reasoning_tokens` are the learner (persona) LLM. `total_cost` (advisor)
-and `persona_total_cost` are recorded on transcripts but shown only in the
-Django admin, not in the Explorer or the API. Advisor cost is what OpenRouter
-reported for an `openrouter` target, the token price for an `anthropic` one,
-nothing for `echo`.
+and `persona_total_cost` are recorded on transcripts. The Explorer shows the
+recorded sum on dataset cards and conversation pages; the public API still
+omits costs (token counts only). Advisor cost is what OpenRouter reported for
+an `openrouter` target, the token price for an `anthropic` one, nothing for
+`echo`.
 
 ## Retention
 

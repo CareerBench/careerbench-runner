@@ -16,7 +16,7 @@ from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Sum
 from django.utils import timezone
 
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
@@ -297,6 +297,7 @@ class RunSummary:
     deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
     judge_mode: str = "sync"
     target_interface: str = ""
+    judge_cost: float = 0.0
 
     @property
     def pass_pct(self) -> int | None:
@@ -305,6 +306,11 @@ class RunSummary:
     @property
     def app_pct(self) -> int | None:
         return _pct(self.buckets.applicability_rate)
+
+    @property
+    def cost_label(self) -> str:
+        """Recorded applicability + judge spend for this run."""
+        return format_usd(self.judge_cost)
 
     @property
     def progress(self) -> RunProgress:
@@ -574,13 +580,12 @@ def build_deterministic_panel(
 
 
 def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary:
+    totals = run.results.aggregate(
+        conv_count=Count("transcript_id", distinct=True),
+        eval_count=Count("eval_definition_id", distinct=True),
+        judge_cost=Sum("total_cost"),
+    )
     buckets = overall_buckets(run.results.all())
-    conv_count = (
-        run.results.aggregate(n=Count("transcript_id", distinct=True))["n"] or 0
-    )
-    eval_count = (
-        run.results.aggregate(n=Count("eval_definition_id", distinct=True))["n"] or 0
-    )
     persona_count, goal_count = _run_axis_counts(run)
 
     top_eval = least_eval = None
@@ -600,14 +605,15 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
         target_interface=_target_interface(run),
         judge_mode=run.judge_mode,
         buckets=buckets,
-        conv_count=conv_count,
+        conv_count=totals["conv_count"] or 0,
         duration=_format_duration(run),
         persona_count=persona_count,
         goal_count=goal_count,
-        eval_count=eval_count,
+        eval_count=totals["eval_count"] or 0,
         top_eval=top_eval,
         least_eval=least_eval,
         deterministic=build_deterministic_panel(run),
+        judge_cost=float(totals["judge_cost"] or 0.0),
     )
 
 
@@ -712,6 +718,8 @@ class JobSummary(_StatusBadgeMixin):
     goal_count: int
     duration: str | None
     eval_run_count: int
+    advisor_cost: float = 0.0
+    persona_cost: float = 0.0
 
     @property
     def is_active(self) -> bool:
@@ -726,6 +734,15 @@ class JobSummary(_StatusBadgeMixin):
         if not self.transcripts_total:
             return 0
         return round(self.transcripts_done / self.transcripts_total * 100)
+
+    @property
+    def recorded_cost(self) -> float:
+        return self.advisor_cost + self.persona_cost
+
+    @property
+    def cost_label(self) -> str:
+        """Recorded spend so far (advisor + persona), for cards and headers."""
+        return format_usd(self.recorded_cost)
 
     @property
     def recent_meta(self) -> str:
@@ -743,6 +760,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
     axes = job.transcripts.aggregate(
         personas=Count("persona_id", distinct=True),
         goals=Count("goal_id", distinct=True),
+        advisor_cost=Sum("total_cost"),
+        persona_cost=Sum("persona_total_cost"),
     )
     eval_run_count = getattr(job, "n_eval_runs", None)
     if eval_run_count is None:
@@ -766,6 +785,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         goal_count=axes["goals"] or 0,
         duration=_format_duration(job),
         eval_run_count=eval_run_count,
+        advisor_cost=float(axes["advisor_cost"] or 0.0),
+        persona_cost=float(axes["persona_cost"] or 0.0),
     )
 
 
@@ -789,6 +810,12 @@ class JobTranscriptRow(_StatusBadgeMixin):
     message_count: int
     completion_reason: str
     created_at: object
+    advisor_cost: float = 0.0
+    persona_cost: float = 0.0
+
+    @property
+    def cost_label(self) -> str:
+        return format_usd(self.advisor_cost + self.persona_cost)
 
 
 @dataclass
@@ -850,6 +877,8 @@ def build_job_detail(job: SyntheticJob, status: str = "", page: int = 1) -> JobD
             message_count=tx.message_count,
             completion_reason=tx.completion_reason or "",
             created_at=tx.created_at,
+            advisor_cost=float(tx.total_cost or 0.0),
+            persona_cost=float(tx.persona_total_cost or 0.0),
         )
         for tx in qs[start : start + JOB_TRANSCRIPTS_PAGE_SIZE]
     ]
@@ -885,6 +914,20 @@ class JobConversation(_StatusBadgeMixin):
     goal: AxisPrompt | None
     advisor_label: str
     turns: list[Turn]
+    advisor_cost: float = 0.0
+    persona_cost: float = 0.0
+
+    @property
+    def cost_label(self) -> str:
+        return format_usd(self.advisor_cost + self.persona_cost)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return format_usd(self.advisor_cost)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
 
 
 def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> JobConversation:
@@ -916,6 +959,8 @@ def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> Job
         goal=goal_prompt,
         advisor_label=_job_advisor_label(job),
         turns=_build_turns(tx),
+        advisor_cost=float(tx.total_cost or 0.0),
+        persona_cost=float(tx.persona_total_cost or 0.0),
     )
 
 
@@ -2722,7 +2767,9 @@ def build_job_cost_review(
     lines.append(
         CostLine(
             "Where to check",
-            "The Explorer records only the AI coach's cost for a job. Your providers' consoles show the full spend.",
+            "After the job runs, dataset cards and each conversation show the recorded AI coach "
+            "and learner (persona) spend. Your providers' consoles remain the source of truth "
+            "for the full account bill.",
         )
     )
     return CostReview(conversations=conversations, target_name=target.name, lines=lines)
