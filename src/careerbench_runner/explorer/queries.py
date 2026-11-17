@@ -741,8 +741,16 @@ class JobSummary(_StatusBadgeMixin):
 
     @property
     def cost_label(self) -> str:
-        """Recorded spend so far (advisor + persona), for cards and headers."""
+        """Combined total when a single figure is useful; prefer the split labels on cards."""
         return format_usd(self.recorded_cost)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return format_usd(self.advisor_cost)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
 
     @property
     def recent_meta(self) -> str:
@@ -816,6 +824,14 @@ class JobTranscriptRow(_StatusBadgeMixin):
     @property
     def cost_label(self) -> str:
         return format_usd(self.advisor_cost + self.persona_cost)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return format_usd(self.advisor_cost)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
 
 
 @dataclass

@@ -49,11 +49,16 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 border-t border-divider pt-3 text-[12.5px] text-ink-2 sm:grid-cols-4">
+      <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 border-t border-divider pt-3 text-[12.5px] text-ink-2 sm:grid-cols-3">
         <div><span class="text-subtle">Personas</span> <strong class="font-semibold text-ink">{{ job.persona_count }}</strong></div>
         <div><span class="text-subtle">Goals</span> <strong class="font-semibold text-ink">{{ job.goal_count }}</strong></div>
         <div><span class="text-subtle">Evaluation runs</span> <strong class="font-semibold text-ink">{{ job.eval_run_count }}</strong></div>
-        <div title="Recorded AI coach + learner spend so far"><span class="text-subtle">Cost</span> <strong class="font-semibold text-ink">{{ job.cost_label }}</strong></div>
+      </div>
+      <div class="border-t border-divider pt-3 text-[12.5px] text-ink-2"
+           title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
+        <span class="text-subtle">Learner</span> <strong class="font-semibold text-ink">{{ job.persona_cost_label }}</strong>
+        <span class="text-subtle"> · </span>
+        <span class="text-subtle">AI coach</span> <strong class="font-semibold text-ink">{{ job.advisor_cost_label }}</strong>
       </div>
     </a>
     {% endfor %}
