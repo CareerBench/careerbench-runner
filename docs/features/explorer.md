@@ -81,8 +81,8 @@ The filters come from each kind's label file in the content checkout
 (`evals/eval_labels.yml` and so on) and its vocabulary (`<kind>/_schemas/content/labels.yml`).
 A missing file means no labels yet, not an error: the pages then show no filters.
 
-A job's `total_cost` covers the advisor only; the persona's calls are not counted
-anywhere in the runner, so check your provider's console for the full spend.
+A transcript's `total_cost` is the advisor; `persona_total_cost` and `persona_*`
+token fields cover the learner LLM (admin and API metrics respectively).
 Jobs and targets have no Add button in the Django admin: a row added there would skip
 the services (a job with nothing dispatched, a target with no model).
 

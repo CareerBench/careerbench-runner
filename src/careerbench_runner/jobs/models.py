@@ -138,6 +138,12 @@ class Transcript(AbstractSubJob, AbstractMetricsModel):
         ),
     )
     message_count = models.IntegerField(default=0)
+    # Learner (persona LLM) usage; advisor metrics stay on AbstractMetricsModel fields.
+    persona_prompt_tokens = models.IntegerField(default=0)
+    persona_completion_tokens = models.IntegerField(default=0)
+    persona_cached_tokens = models.IntegerField(default=0)
+    persona_reasoning_tokens = models.IntegerField(default=0)
+    persona_total_cost = models.FloatField(default=0.0)
 
     objects = TranscriptManager()
 

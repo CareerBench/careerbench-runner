@@ -97,13 +97,13 @@ class AnthropicClient(BaseLLMClient):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
+    ) -> tuple[str, LLMUsage]:
         """
         Generate a completion via the Anthropic Messages API.
 
         When thinking is enabled (adaptive or manual), temperature is omitted
         (incompatible with thinking) and max_tokens is raised to accommodate
-        thinking + response tokens.
+        thinking + response tokens. Thinking tokens are included in usage output.
 
         Args:
             prompt: Full prompt text.
@@ -113,7 +113,7 @@ class AnthropicClient(BaseLLMClient):
                         or as budget_tokens floor with manual thinking).
 
         Returns:
-            Stripped response text content (thinking blocks are excluded).
+            Stripped response text (thinking blocks excluded) and token usage.
 
         Raises:
             AnthropicError: On failure after retries, including a reply that is
@@ -138,12 +138,13 @@ class AnthropicClient(BaseLLMClient):
                     and getattr(block, "text", None)
                 ]
                 content = " ".join(text_parts).strip()
+                usage = usage_from_anthropic(getattr(response, "usage", None))
                 if response.stop_reason == "max_tokens":
                     problem = "reply cut off at max_tokens"
                 elif not content:
                     problem = "empty response"
                 else:
-                    return content
+                    return content, usage
                 if attempt < max_attempts:
                     delay = persona_backoff_seconds(attempt)
                     log_persona_retry(

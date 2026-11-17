@@ -90,8 +90,11 @@ class FakePersonaLLM:
         self.calls = 0
 
     async def generate_completion(self, prompt, model, temperature):
+        from careerbench_runner.llm.usage import LLMUsage
+
         self.calls += 1
-        return "hi, i need a job" if self.calls == 1 else f"thanks {self.end_token}"
+        text = "hi, i need a job" if self.calls == 1 else f"thanks {self.end_token}"
+        return text, LLMUsage()
 
     async def aclose(self) -> None:
         return None

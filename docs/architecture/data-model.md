@@ -49,13 +49,15 @@ A transcript also records a `completion_reason` (`persona_satisfied`, `max_messa
 ## Metrics semantics
 
 Aggregated job metrics sum **completed** transcripts only: `message_count`,
-`prompt_tokens`, `completion_tokens`, and `avg_ttft_ms` as the mean of
-per-transcript means. They reflect the **advisor's** usage as reported by the
-target, never the persona LLM's. `total_cost` is recorded on transcripts and eval
-results but shown only in the Django admin, not in the Explorer or the API. On a
-transcript it is the advisor's cost only: what OpenRouter reported for an
-`openrouter` target, the token price for an `anthropic` one, nothing for `echo`.
-The persona's calls are not counted anywhere; your provider's console has them.
+advisor `prompt_tokens` / `completion_tokens`, persona `persona_*_tokens`, and
+`avg_ttft_ms` as the mean of per-transcript means. Unprefixed token fields are
+the **advisor's** usage as reported by the target. `persona_prompt_tokens`,
+`persona_completion_tokens`, `persona_cached_tokens`, and
+`persona_reasoning_tokens` are the learner (persona) LLM. `total_cost` (advisor)
+and `persona_total_cost` are recorded on transcripts but shown only in the
+Django admin, not in the Explorer or the API. Advisor cost is what OpenRouter
+reported for an `openrouter` target, the token price for an `anthropic` one,
+nothing for `echo`.
 
 ## Retention
 

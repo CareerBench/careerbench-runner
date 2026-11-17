@@ -15,6 +15,7 @@ from careerbench_runner.content.models import Persona
 from careerbench_runner.conversation.runner import ConversationRunner
 from careerbench_runner.jobs.enums import MessageRole, TranscriptStatus
 from careerbench_runner.jobs.models import Message, SyntheticJob, Transcript
+from careerbench_runner.llm.usage import LLMUsage
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
 
@@ -52,7 +53,7 @@ class NeverSatisfiedPersonaLLM:
 
     async def generate_completion(self, prompt, model, temperature):
         self.prompts.append(prompt)
-        return "one more question"
+        return "one more question", LLMUsage(input_tokens=50, output_tokens=10)
 
     async def aclose(self) -> None:
         return None
@@ -100,6 +101,8 @@ class ContinuationTests(TestCase):
         self.assertIn("Hello!", runner.llm_client.prompts[0])
         # 2.0 from the first run + 0.5 from the continued turn.
         self.assertAlmostEqual(transcript.total_cost, 2.5)
+        self.assertEqual(transcript.persona_prompt_tokens, 50)
+        self.assertEqual(transcript.persona_completion_tokens, 10)
 
     def test_fresh_transcript_cost_is_just_the_session_cost(self) -> None:
         transcript = Transcript.objects.create(
@@ -113,3 +116,6 @@ class ContinuationTests(TestCase):
         transcript.refresh_from_db()
         self.assertEqual(transcript.status, TranscriptStatus.COMPLETED)
         self.assertAlmostEqual(transcript.total_cost, 1.0)  # two turns to hit the cap of 4
+        # Two persona calls to fill the remaining slots under a cap of 4.
+        self.assertEqual(transcript.persona_prompt_tokens, 100)
+        self.assertEqual(transcript.persona_completion_tokens, 20)

@@ -36,8 +36,8 @@ class BaseLLMClient(ABC):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
-        """Generate a free-text completion."""
+    ) -> tuple[str, LLMUsage]:
+        """Generate a free-text completion, plus token usage."""
 
     @abstractmethod
     async def generate_structured(

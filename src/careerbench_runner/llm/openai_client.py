@@ -83,7 +83,7 @@ class OpenAIClient(BaseLLMClient):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
+    ) -> tuple[str, LLMUsage]:
         """
         Generate a completion from the persona LLM via OpenAI.
 
@@ -94,7 +94,7 @@ class OpenAIClient(BaseLLMClient):
             max_tokens: Max response tokens.
 
         Returns:
-            Stripped response content.
+            Stripped response content and token usage.
 
         Raises:
             OpenAIError: On failure after retries, including a reply that is
@@ -116,12 +116,13 @@ class OpenAIClient(BaseLLMClient):
                 if not choices:
                     raise OpenAIError("No choices in response")
                 content = (choices[0].message.content or "").strip()
+                usage = usage_from_openai(getattr(response, "usage", None))
                 if choices[0].finish_reason == "length":
                     problem = "reply cut off at max_tokens"
                 elif not content:
                     problem = "empty response"
                 else:
-                    return content
+                    return content, usage
                 if attempt < max_attempts:
                     current_temp = min(1.0, current_temp + 0.1)
                     delay = persona_backoff_seconds(attempt)

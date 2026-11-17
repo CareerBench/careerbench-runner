@@ -111,9 +111,15 @@ class AnthropicBackoffTests(SimpleTestCase):
         guard, clock = make_guard()
         guard.record_hit("anthropic", "claude-x", 7.0)  # some other worker saw the 429
         client = AnthropicClient(api_key="test", thinking_type="disabled", rate_limits=guard)
-        message = AsyncMock(return_value=type("R", (), {"content": [type("B", (), {"type": "text", "text": "hi"})()], "stop_reason": "end_turn"})())
+        message = AsyncMock(
+            return_value=SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="hi")],
+                stop_reason="end_turn",
+                usage=SimpleNamespace(input_tokens=1, output_tokens=1, cache_read_input_tokens=0),
+            )
+        )
         with patch.object(client._client.messages, "create", message):
-            text = async_to_sync(client.generate_completion)("say hi", "claude-x")
+            text, _usage = async_to_sync(client.generate_completion)("say hi", "claude-x")
         self.assertEqual(text, "hi")
         self.assertEqual(clock.slept, [7.0])
 

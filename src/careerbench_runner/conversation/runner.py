@@ -16,6 +16,7 @@ from careerbench_runner.conversation.persona import PersonaAgent
 from careerbench_runner.conversation.prompts import PersonaPromptBuilder
 from careerbench_runner.jobs.models import Message, SyntheticJob, Transcript, TranscriptEvent, TranscriptMetadata
 from careerbench_runner.llm.base import BaseLLMClient
+from careerbench_runner.llm.usage import LLMUsage
 from careerbench_runner.targets.protocol import TargetSession, AdvisorError, AdvisorSoftError, AdvisorEvent, AdvisorTurn
 from careerbench_runner.targets.registry import registry
 
@@ -74,7 +75,10 @@ class ConversationRunner:
                 if await self._should_stop_max_messages():
                     self.transcript.completion_reason = "max_messages"
                     break
-                persona_text, satisfied = await self.persona.next_message(await self._load_history())
+                persona_text, satisfied, persona_usage = await self.persona.next_message(
+                    await self._load_history()
+                )
+                self._record_persona_usage(persona_usage)
                 if not persona_text and not satisfied:
                     self.transcript.completion_reason = "empty_response"
                     break
@@ -133,6 +137,19 @@ class ConversationRunner:
         # Error/retry duplicates do not consume the conversation budget.
         count = await Message.objects.filter(transcript=self.transcript, is_error=False).acount()
         return count >= self.transcript.parent_job.max_messages
+
+    def _record_persona_usage(self, usage: LLMUsage) -> None:
+        """Add one learner-turn's tokens and priced cost onto the transcript."""
+        self.transcript.persona_prompt_tokens += usage.input_tokens
+        self.transcript.persona_completion_tokens += usage.output_tokens
+        self.transcript.persona_cached_tokens += usage.cache_read_input_tokens
+        self.transcript.persona_reasoning_tokens += usage.reasoning_tokens
+        self.transcript.persona_total_cost += self.cost_calculator.cost_for(
+            prompt_tokens=usage.input_tokens,
+            completion_tokens=usage.output_tokens,
+            cached_tokens=usage.cache_read_input_tokens,
+            model_identifier=self.persona.persona_llm["model_identifier"],
+        )
 
     async def _send_to_advisor(self, learner_message: str) -> AdvisorTurn:
         """Deliver the learner's message; store and re-send on soft errors the session flags as retriable."""
