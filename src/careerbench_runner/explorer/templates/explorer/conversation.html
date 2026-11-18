@@ -30,11 +30,11 @@
   </div>
   <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
     <span class="inline-flex items-center gap-1.5">
-      {% include "explorer/_inline_meta.html" with label="Target · tested" value=conv.advisor_label only %}
+      {% include "explorer/_inline_meta.html" with label="Target tested" value=conv.advisor_label only %}
       {% if conv.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ conv.target_interface }}</span>{% endif %}
     </span>
     {% include "explorer/_inline_meta.html" with label="Persona model" value=conv.persona_model dot="bg-[#8A6FB8]" only %}
-    <span title="{{ conv.judges_detail }}">{% include "explorer/_inline_meta.html" with label="Judges" value=conv.judges_headline dot="bg-[#A9772F]" only %}</span>
+    {% include "explorer/_inline_meta.html" with label="Judges" value=conv.judges_headline dot="bg-[#A9772F]" only %}
     {% include "explorer/_inline_meta.html" with label="Dataset" value=conv.dataset_name url=dataset_url dot="bg-dot" only %}
   </div>
 

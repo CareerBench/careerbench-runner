@@ -59,7 +59,7 @@
     <h2 id="how-generated" class="text-[15px] font-bold text-ink">How it was generated</h2>
     <div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
       <div class="min-w-0">
-        {% include "explorer/_meta_item.html" with label="Target · tested" value=s.target_name detail=s.target_detail only %}
+        {% include "explorer/_meta_item.html" with label="Target tested" value=s.target_name detail=s.target_detail only %}
         {% if s.target_url %}<div class="break-words font-mono text-[11px] text-subtle">{{ s.target_url }}</div>{% endif %}
         {% if s.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ s.target_interface }}</span>{% endif %}
       </div>

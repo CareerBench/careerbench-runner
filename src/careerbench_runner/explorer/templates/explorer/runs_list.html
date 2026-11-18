@@ -67,11 +67,11 @@
 
         <div class="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
           <div class="min-w-0">
-            {% include "explorer/_meta_item.html" with label="Target · tested" value=run.target_name detail=run.target_detail only %}
+            {% include "explorer/_meta_item.html" with label="Target tested" value=run.target_name detail=run.target_detail only %}
             {% if run.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ run.target_interface }}</span>{% endif %}
           </div>
           {% include "explorer/_meta_item.html" with label="Persona model" value=run.persona_model detail=run.persona_model_detail dot="bg-[#8A6FB8]" only %}
-          {% include "explorer/_meta_item.html" with label="Judges" value=run.judges_headline detail=run.judges_detail dot="bg-[#A9772F]" only %}
+          {% include "explorer/_meta_item.html" with label="Judges" value=run.judges_headline dot="bg-[#A9772F]" only %}
           {% include "explorer/_meta_item.html" with label="Evals" value=run.evals_label detail=run.evals_detail dot="bg-dot" only %}
         </div>
 

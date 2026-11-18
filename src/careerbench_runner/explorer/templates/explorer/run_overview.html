@@ -41,10 +41,10 @@
   <section class="cb-card p-[20px_24px]" aria-labelledby="what-was-run">
     <h2 id="what-was-run" class="text-[15px] font-bold text-ink">What was run</h2>
     <div class="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
-      {% include "explorer/_meta_item.html" with label="Target · tested" value=summary.target_name detail=summary.target_detail only %}
+      {% include "explorer/_meta_item.html" with label="Target tested" value=summary.target_name detail=summary.target_detail only %}
       {% include "explorer/_meta_item.html" with label="Persona roleplay" value=summary.persona_model detail="Plays the learner · from the dataset" dot="bg-[#8A6FB8]" only %}
-      {% include "explorer/_meta_item.html" with label="Applicability gate" value=summary.gates_headline detail=summary.gates_detail dot="bg-[#D9A55B]" only %}
-      {% include "explorer/_meta_item.html" with label="Judge panel" value=summary.judges_headline detail=summary.judges_detail dot="bg-[#A9772F]" only %}
+      {% include "explorer/_meta_item.html" with label="Applicability gate" value=summary.gates_headline dot="bg-[#D9A55B]" only %}
+      {% include "explorer/_meta_item.html" with label="Judge panel" value=summary.judges_headline dot="bg-[#A9772F]" only %}
       {% include "explorer/_meta_item.html" with label="Evals" value=summary.evals_label detail=summary.evals_detail dot="bg-dot" only %}
       {% if overview.content_version %}
       {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_version mono=1 dot="bg-dot" only %}
@@ -75,25 +75,22 @@
           <span class="inline-flex items-center gap-1.5 font-semibold text-ink"><span class="h-2 w-2 rounded-sm bg-[#D9A55B]" aria-hidden="true"></span>Applicability gate</span>
           <span class="font-semibold text-ink">{{ g.gate_label }}</span>
         </div>
-        <p class="mt-1 text-[12px] leading-snug text-ink-2">
+        <p class="mt-1 text-[12px] text-subtle">
           {% if summary.gated_eval_count %}
-          {{ g.gate_checks }} check{{ g.gate_checks|pluralize }}: {{ summary.gated_eval_count }} gated eval{{ summary.gated_eval_count|pluralize }} &times; {{ summary.conv_count }} conversation{{ summary.conv_count|pluralize }}.
-          Decides whether each non-universal eval applies before it reaches the judges.
+          {{ g.gate_checks }} check{{ g.gate_checks|pluralize }} across {{ summary.gated_eval_count }} gated eval{{ summary.gated_eval_count|pluralize }}
           {% else %}
-          No gated evals in this run: every eval applied to every conversation.
+          No gated evals in this run
           {% endif %}
         </p>
-        <div class="mt-1 font-mono text-[11px] text-subtle">{{ summary.gates_headline }} &middot; {{ summary.gates_detail }}</div>
       </div>
       <div>
         <div class="flex items-center justify-between gap-3 text-[13.5px]">
           <span class="inline-flex items-center gap-1.5 font-semibold text-ink"><span class="h-2 w-2 rounded-sm bg-[#A9772F]" aria-hidden="true"></span>Judge panel</span>
           <span class="font-semibold text-ink">{{ g.judges_label }}</span>
         </div>
-        <p class="mt-1 text-[12px] leading-snug text-ink-2">
-          {{ g.judge_calls }} judge call{{ g.judge_calls|pluralize }} for {{ summary.buckets.judged }} applicable verdict{{ summary.buckets.judged|pluralize }}.
+        <p class="mt-1 text-[12px] text-subtle">
+          {{ g.judge_calls }} call{{ g.judge_calls|pluralize }} for {{ summary.buckets.judged }} verdict{{ summary.buckets.judged|pluralize }}
         </p>
-        <div class="mt-1 font-mono text-[11px] text-subtle">{{ summary.judges_headline }} &middot; {{ summary.judges_detail }}</div>
       </div>
     </div>
     {% if g.unpriced_models %}
@@ -121,7 +118,7 @@
     <div class="cb-card px-5 py-4">
       <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Duration</div>
       <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ summary.duration|default:"—" }}</div>
-      <div class="mt-1.5 text-[12px] text-subtle">{% if summary.judge_mode == "batch" %}Batch API{% else %}Live judge calls{% endif %}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">{% if summary.judge_mode == "batch" %}Batch API{% else %}Live calls{% endif %}</div>
     </div>
   </div>
 

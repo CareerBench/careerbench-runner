@@ -216,16 +216,10 @@ def persona_model_detail(job: SyntheticJob) -> str:
     return f"{account} · thinking at {effort} effort"
 
 
-def judges_summary(run: EvalRun) -> tuple[str, str]:
-    """(headline, detail) for who judged the run, e.g. ("Configured per eval", "Live calls · up to 3 judges per eval")."""
-    mode = "Batch API" if run.judge_mode == JudgeMode.BATCH else "Live calls"
-    configured_slots = list((run.eval_judges or {}).values())
-    if run.judge_source == JUDGE_SOURCE_CONFIGURED and configured_slots:
-        most = 0
-        for slots in configured_slots:
-            most = max(most, len(slots))
-        noun = "judge" if most == 1 else "judges"
-        return "Configured per eval", f"{mode} · up to {most} {noun} per eval"
+def judges_summary(run: EvalRun) -> str:
+    """Who judged the run, e.g. "Configured per eval" or "Override · claude-sonnet-4-6"."""
+    if run.judge_source == JUDGE_SOURCE_CONFIGURED and run.eval_judges:
+        return "Configured per eval"
 
     panel = run.judges or []
     models = []
@@ -235,19 +229,15 @@ def judges_summary(run: EvalRun) -> tuple[str, str]:
             models.append(model)
     prefix = "Override" if run.judge_source == JUDGE_SOURCE_OVERRIDE else "Default panel"
     if len(models) == 1:
-        headline = f"{prefix} · {models[0]}"
-    else:
-        headline = f"{prefix} · {len(panel)} judges"
-    noun = "judge model" if len(models) == 1 else "judge models"
-    return headline, f"{mode} · {len(models)} {noun}"
+        return f"{prefix} · {models[0]}"
+    return f"{prefix} · {len(panel)} judges"
 
 
-def gates_summary(run: EvalRun) -> tuple[str, str]:
-    """(headline, detail) for the applicability gate, e.g. ("Each eval's own gate judges", "Others: anthropic/…")."""
-    default_model = run.applicability_model or "—"
+def gates_summary(run: EvalRun) -> str:
+    """The applicability gate's model, or "Configured per eval" when each eval brings its own."""
     if run.gate_slots:
-        return "Each eval's own gate judges", f"Others: {default_model}"
-    return default_model, "Decides whether each gated eval applies"
+        return "Configured per eval"
+    return run.applicability_model or "—"
 
 
 def content_version_at(moment) -> str:
@@ -415,9 +405,7 @@ class RunSummary:
     persona_model: str = ""
     persona_model_detail: str = ""
     judges_headline: str = ""
-    judges_detail: str = ""
     gates_headline: str = ""
-    gates_detail: str = ""
     gated_eval_count: int = 0
     estimated_total_usd: float | None = None
 
@@ -772,8 +760,6 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
     for eval_definition in evals:
         if eval_definition.applicability_body.strip():
             gated_eval_count += 1
-    judges_headline, judges_detail = judges_summary(run)
-    gates_headline, gates_detail = gates_summary(run)
     conv_count = totals["conv_count"] or 0
     estimated_total = None
     if run.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS):
@@ -806,10 +792,8 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
         target_detail=target_detail_label(target),
         persona_model=persona_model_label(job),
         persona_model_detail=persona_model_detail(job),
-        judges_headline=judges_headline,
-        judges_detail=judges_detail,
-        gates_headline=gates_headline,
-        gates_detail=gates_detail,
+        judges_headline=judges_summary(run),
+        gates_headline=gates_summary(run),
         gated_eval_count=gated_eval_count,
         estimated_total_usd=estimated_total,
     )
@@ -1198,7 +1182,7 @@ class JobEvalRunLink(_StatusBadgeMixin):
 
 
 def build_job_eval_run_link(run: EvalRun) -> JobEvalRunLink:
-    judges_headline, _detail = judges_summary(run)
+    judges_headline = judges_summary(run)
     eval_count = run.results.values("eval_definition_id").distinct().count()
     return JobEvalRunLink(
         uuid=run.uuid,
@@ -1911,7 +1895,6 @@ class Conversation:
     target_interface: str = ""
     persona_model: str = ""
     judges_headline: str = ""
-    judges_detail: str = ""
     dataset_uuid: uuid.UUID | None = None
     dataset_name: str = ""
 
@@ -2068,7 +2051,6 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
     pass_pct = _pct(_rate(passed, failed))
     job = run.synthetic_job
     target = getattr(job, "target", None)
-    judges_headline, judges_detail = judges_summary(run)
     return Conversation(
         run=run,
         transcript_uuid=tx.uuid,
@@ -2093,8 +2075,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         target_name=target.name if target is not None else "AI coach",
         target_interface=_target_interface(run),
         persona_model=persona_model_label(job),
-        judges_headline=judges_headline,
-        judges_detail=judges_detail,
+        judges_headline=judges_summary(run),
         dataset_uuid=job.uuid,
         dataset_name=job.name or str(job.uuid)[:8],
     )

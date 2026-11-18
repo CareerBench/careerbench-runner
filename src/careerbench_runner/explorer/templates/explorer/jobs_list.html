@@ -31,7 +31,7 @@
 
         <div class="mt-4 grid gap-4 sm:grid-cols-3">
           <div class="min-w-0">
-            {% include "explorer/_meta_item.html" with label="Target · tested" value=job.target_name detail=job.target_detail only %}
+            {% include "explorer/_meta_item.html" with label="Target tested" value=job.target_name detail=job.target_detail only %}
             {% if job.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ job.target_interface }}</span>{% endif %}
           </div>
           {% include "explorer/_meta_item.html" with label="Persona model" value=job.persona_model detail=job.persona_model_detail dot="bg-[#8A6FB8]" only %}
