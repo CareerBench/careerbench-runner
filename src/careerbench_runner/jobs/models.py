@@ -357,6 +357,9 @@ class EvalResult(AbstractSubJob):
     judge_cached_tokens = models.IntegerField(default=0)
     judge_completion_tokens = models.IntegerField(default=0)
     judge_reasoning_tokens = models.IntegerField(default=0)
+    # A panel gate's votes run on different models, so its dollars can't be re-derived from the
+    # summed tokens above; each vote is priced on its own model when it's recorded.
+    applicability_cost = models.FloatField(default=0.0)
     total_cost = models.FloatField(default=0.0)
 
     status = models.CharField(

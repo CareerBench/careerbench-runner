@@ -13,7 +13,7 @@ from django.test import Client, TestCase, override_settings
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
 from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
-from careerbench_runner.evals.tests.test_gates import SINGLE_GATE, GateRunFixture
+from careerbench_runner.evals.tests.test_gates import PANEL_GATE, GateRunFixture
 from careerbench_runner.explorer import queries
 from careerbench_runner.explorer.pricing_display import run_grading_cost
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES, ExplorerFixtureMixin
@@ -75,7 +75,12 @@ def add_graded_run(
 
 
 class GradingCostDerivationTests(ExplorerFixtureMixin, TestCase):
-    def test_a_run_splits_gate_and_judges_by_the_model_each_ran_on(self) -> None:
+    def test_recorded_gate_dollars_are_used_as_is(self) -> None:
+        record_priced_tokens(self.run)
+        EvalResult.objects.filter(eval_run=self.run).update(applicability_cost=7.00)
+        self.assertAlmostEqual(run_grading_cost(self.run).gate_usd, 7.00)
+
+    def test_older_rows_without_recorded_gate_dollars_price_their_tokens(self) -> None:
         record_priced_tokens(self.run)
         EvalResult.objects.filter(eval_run=self.run).update(applicability_cached_tokens=ONE_MILLION)
         cost = run_grading_cost(self.run)
@@ -110,7 +115,7 @@ class JudgedPairCostTests(GateRunFixture, TestCase):
             content_hash="h",
             judge_body="Judge {{transcript}}",
             applicability_body="Applies? {{transcript}}",
-            applicability_judge_config=SINGLE_GATE,
+            applicability_judge_config=PANEL_GATE,
             judge_config=JUDGE_PANEL,
         )
         run = self.submit(eval_definition)
@@ -127,12 +132,13 @@ class JudgedPairCostTests(GateRunFixture, TestCase):
             EvalPairExecutor().execute(stub)
         return run
 
-    def test_a_judge_panel_counts_its_gate_once_and_prices_each_judge_on_its_own_model(self) -> None:
+    def test_a_judge_panel_counts_its_gate_once_and_prices_every_call_on_its_own_model(self) -> None:
         run = self.judge_one_pair()
         cost = run_grading_cost(run)
         self.assertEqual((cost.gate_checks, cost.judge_calls), (1, 3))
-        # The eval's own gate (Opus 5.5, $4.00), not the run's applicability model (Haiku, $1.00).
-        self.assertAlmostEqual(cost.gate_usd, 4.00)
+        # The eval's own three-model gate: Opus 5.5 $4.00 + GPT-6.1 Sol $2.00 + GPT-6 Astra $10.00.
+        # Not the run's applicability model (Haiku), and not all three votes at Opus's price.
+        self.assertAlmostEqual(cost.gate_usd, 4.00 + 2.00 + 10.00)
         self.assertAlmostEqual(cost.judges_usd, 3.00 + 1.00 + 4.00)
 
     def test_derived_dollars_match_what_was_charged_when_the_rows_were_written(self) -> None:

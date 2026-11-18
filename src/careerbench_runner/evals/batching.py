@@ -225,11 +225,10 @@ class JudgeBatchService:
             if isinstance(outcome, BaseException):
                 self._applicability_failed(stub, f"Applicability error: {outcome}")
                 continue
-            verdict, gate_usage = outcome
-            from careerbench_runner.evals.token_updates import cost_for_usage, stage_usage_updates
+            verdict, gate_usage, gate_cost = outcome
+            from careerbench_runner.evals.token_updates import stage_usage_updates
 
-            model = gates[0]["model_identifier"] if gates else ""
-            usage = stage_usage_updates(gate_usage, "applicability", cost=cost_for_usage(gate_usage, model))
+            usage = stage_usage_updates(gate_usage, "applicability", cost=gate_cost)
             self._record_applicability(stub, verdict, usage)
 
     # ── stage 2 ──────────────────────────────────────────────────────────────

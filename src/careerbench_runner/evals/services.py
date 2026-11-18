@@ -392,7 +392,7 @@ class EvalPairExecutor:
 
         transcript_text = format_transcript(stub.transcript)
         try:
-            app, gate_usage = async_to_sync(run_gate)(
+            app, gate_usage, gate_cost = async_to_sync(run_gate)(
                 stub.eval_definition.applicability_body, transcript_text, gates
             )
         except Exception as exc:
@@ -415,8 +415,7 @@ class EvalPairExecutor:
             stub.refresh_from_db()
             return stub
 
-        gate_model = gates[0]["model_identifier"] if gates else ""
-        gate_updates = self._applicability_usage_updates(gate_usage, gate_model)
+        gate_updates = self._applicability_usage_updates(gate_usage, gate_cost)
         if not app.applicable:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
@@ -442,8 +441,8 @@ class EvalPairExecutor:
         return stub
 
     @staticmethod
-    def _applicability_usage_updates(usage: Any, model: str) -> dict:
-        from careerbench_runner.evals.token_updates import cost_for_usage, stage_usage_updates
+    def _applicability_usage_updates(usage: Any, cost: float) -> dict:
+        from careerbench_runner.evals.token_updates import stage_usage_updates
         from careerbench_runner.llm.usage import LLMUsage
 
         if not isinstance(usage, LLMUsage) or (
@@ -453,7 +452,7 @@ class EvalPairExecutor:
             and usage.reasoning_tokens == 0
         ):
             return {}
-        return stage_usage_updates(usage, "applicability", cost=cost_for_usage(usage, model))
+        return stage_usage_updates(usage, "applicability", cost=cost)
 
     @staticmethod
     def _run_judges_parallel(

@@ -91,7 +91,7 @@ class DecideGateTests(SimpleTestCase):
         self.assertIn("gpt-6.1-sol: does not apply. because", reasoning)
 
     def test_a_failed_vote_is_ignored_when_the_others_agree(self) -> None:
-        verdict, _usage = decide_gate(SLOTS, [says(True), RuntimeError("HTTP 500"), says(True)])
+        verdict, _usage, _cost = decide_gate(SLOTS, [says(True), RuntimeError("HTTP 500"), says(True)])
         self.assertTrue(verdict.applicable)
         self.assertIn("gpt-6.1-sol: failed: HTTP 500", verdict.reasoning)
 
@@ -99,6 +99,14 @@ class DecideGateTests(SimpleTestCase):
         with self.assertRaises(ValueError) as ctx:
             decide_gate(SLOTS, [says(True), RuntimeError("HTTP 500"), says(False)])
         self.assertIn("no majority", str(ctx.exception))
+
+    def test_each_vote_is_priced_on_its_own_model(self) -> None:
+        million_in = LLMUsage(input_tokens=1_000_000)
+        votes = [(ApplicabilityVerdict(applicable=True, reasoning="yes"), million_in)] * 3
+        _verdict, usage, cost = decide_gate(SLOTS, [votes[0], RuntimeError("HTTP 500"), votes[2]])
+        self.assertEqual(usage.input_tokens, 2_000_000)
+        # Opus 5.5 at $4.00 and GPT-6 Astra at $10.00 per million; the failed GPT-6.1 Sol vote costs nothing.
+        self.assertAlmostEqual(cost, 4.00 + 10.00)
 
     def test_votes_of_one_model_are_numbered(self) -> None:
         votes = [{"provider": "anthropic", "model_identifier": "claude-opus-5-5", "vote_index": i} for i in range(3)]
@@ -115,7 +123,7 @@ class RunGateTests(SimpleTestCase):
 
     def test_a_single_gate_is_one_call_and_its_verdict(self) -> None:
         with patch("careerbench_runner.evals.executor.run_applicability", AsyncMock(return_value=says(False))) as call:
-            verdict, _usage = async_to_sync(run_gate)("Applies? {{transcript}}", "chat", SLOTS[:1])
+            verdict, _usage, _cost = async_to_sync(run_gate)("Applies? {{transcript}}", "chat", SLOTS[:1])
         self.assertEqual((call.await_count, verdict.reasoning), (1, "because"))
 
 

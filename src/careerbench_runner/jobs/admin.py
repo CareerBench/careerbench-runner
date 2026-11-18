@@ -684,6 +684,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
         "judge_cached_tokens",
         "judge_completion_tokens",
         "judge_reasoning_tokens",
+        "applicability_cost",
         "total_cost",
         "transcript_link",
     )
@@ -715,6 +716,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "applicability_cached_tokens",
                     "applicability_completion_tokens",
                     "applicability_reasoning_tokens",
+                    "applicability_cost",
                 )
             },
         ),

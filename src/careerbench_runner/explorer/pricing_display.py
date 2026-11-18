@@ -1,9 +1,12 @@
-"""Grading dollars for the Explorer, derived from the stage token counts on EvalResult.
+"""Grading dollars for the Explorer, from what each EvalResult recorded.
 
-No USD column is stored per stage: the applicability gate's and the judges' dollars are their
-recorded tokens priced with ``CostCalculator`` (times ``BATCH_PRICE_FACTOR`` for a batch run).
-Rows written before the cached-token columns existed counted cache reads as prompt tokens, so
-older runs price a little high; newer rows price exactly like ``total_cost`` was charged.
+The gate's dollars are the stored ``applicability_cost``, which prices every vote of a panel gate
+on its own model. The judges' dollars are their tokens priced with ``CostCalculator`` (times
+``BATCH_PRICE_FACTOR`` for a batch run): each judge row is one call on one model, so that's exact.
+
+Rows written before ``applicability_cost`` existed have their gate tokens priced on the gate's
+first model instead, which undercounts a panel gate of mixed models. Rows written before the
+cached-token columns existed counted cache reads as prompt tokens, so those price a little high.
 """
 from __future__ import annotations
 
@@ -20,7 +23,14 @@ from careerbench_runner.jobs.models import EvalResult, EvalRun
 from careerbench_runner.llm.batch import BATCH_PRICE_FACTOR
 from careerbench_runner.llm.cost import CostCalculator, pricing_for
 
+# Gate tokens with no stored dollars: rows from before applicability_cost, or an unpriced gate model.
+GATE_COST_MISSING = Q(applicability_cost=0)
+
 STAGE_SUMS = {
+    "gate_cost": Sum("applicability_cost"),
+    "unrecorded_gate_prompt": Sum("applicability_prompt_tokens", filter=GATE_COST_MISSING),
+    "unrecorded_gate_cached": Sum("applicability_cached_tokens", filter=GATE_COST_MISSING),
+    "unrecorded_gate_completion": Sum("applicability_completion_tokens", filter=GATE_COST_MISSING),
     "gate_prompt": Sum("applicability_prompt_tokens"),
     "gate_cached": Sum("applicability_cached_tokens"),
     "gate_completion": Sum("applicability_completion_tokens"),
@@ -154,9 +164,15 @@ def add_stage_row(cost: GradingCost, row: dict[str, Any], run: EvalRun, batch: b
     cost.gate_checks += row["gate_checks"] or 0
     cost.judge_calls += row["judge_calls"] or 0
 
-    if gate_prompt or gate_cached or gate_completion:
+    cost.gate_usd += row["gate_cost"] or 0.0
+    unrecorded_prompt = row["unrecorded_gate_prompt"] or 0
+    unrecorded_cached = row["unrecorded_gate_cached"] or 0
+    unrecorded_completion = row["unrecorded_gate_completion"] or 0
+    if unrecorded_prompt or unrecorded_cached or unrecorded_completion:
         gate_model = gate_model_for(run, row["eval_definition__content_id"])
-        gate_usd = derive_eval_stage_cost(gate_prompt, gate_cached, gate_completion, gate_model, batch=batch)
+        gate_usd = derive_eval_stage_cost(
+            unrecorded_prompt, unrecorded_cached, unrecorded_completion, gate_model, batch=batch
+        )
         if gate_usd is None:
             cost.note_unpriced(gate_model)
         else:
