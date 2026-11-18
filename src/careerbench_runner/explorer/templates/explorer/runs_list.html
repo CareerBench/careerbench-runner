@@ -6,7 +6,7 @@
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-6 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Evaluation runs" lede="Each run grades one dataset's conversations with a set of evals. The target is the coach being tested; the persona model played the learner; the judges graded the result." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Evaluation runs" lede="Each run grades one dataset's conversations with a set of evals. The target is the advisor being tested; the persona model played the learner; the judges graded the result." %}
     {% if perms.jobs.add_evalrun %}<a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>{% endif %}
   </div>
 

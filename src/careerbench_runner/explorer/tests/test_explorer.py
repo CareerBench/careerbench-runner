@@ -532,14 +532,14 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         self.assertNotContains(response, 'hx-select="#jobs-grid"')
 
     def test_recorded_cost_shows_on_dataset_cards_and_conversations(self) -> None:
-        """Dataset cards split learner vs AI coach; conversation pages keep the breakdown."""
+        """Dataset cards split learner vs advisor; conversation pages keep the breakdown."""
         Transcript.objects.filter(pk=self.live_done.pk).update(
             total_cost=1.23, persona_total_cost=0.45
         )
         jobs = self.client.get("/jobs/")
         self.assertContains(jobs, "Learner")
         self.assertContains(jobs, "$0.45")
-        self.assertContains(jobs, "AI coach")
+        self.assertContains(jobs, "Advisor")
         self.assertContains(jobs, "$1.23")
 
         detail = self.client.get(f"/jobs/{self.live_job.uuid}/")
@@ -552,7 +552,7 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(conversation, "$1.23")
         self.assertContains(conversation, "$0.45")
         self.assertContains(conversation, "learner")
-        self.assertContains(conversation, "AI coach")
+        self.assertContains(conversation, "Advisor")
 
     def test_jobs_pages_are_staff_gated(self) -> None:
         anon = Client()

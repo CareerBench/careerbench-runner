@@ -155,7 +155,7 @@ def _job_advisor_label(job: SyntheticJob) -> str:
         label = registry.get(target.interface).describe_target_options(options)
         if label:
             return label
-    return target.name if target is not None else "AI coach"
+    return target.name if target is not None else "Advisor"
 
 
 def _job_target_interface(job: SyntheticJob) -> str:
@@ -170,7 +170,7 @@ def _job_system_label(job: SyntheticJob) -> str:
     host = base.split("://", 1)[-1] if "://" in base else base
     if target is not None:
         return f"{target.name} · {host}" if host else target.name
-    return host or "AI coach"
+    return host or "Advisor"
 
 
 def _advisor_label(run: EvalRun) -> str:
@@ -805,7 +805,7 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
         dataset_name=job.name or str(job.uuid)[:8],
         dataset_date=job.created_at,
         target_uuid=target.uuid if target is not None else None,
-        target_name=target.name if target is not None else "AI coach",
+        target_name=target.name if target is not None else "Advisor",
         target_detail=target_detail_label(target),
         persona_model=persona_model_label(job),
         persona_model_detail=persona_model_detail(job),
@@ -1060,7 +1060,7 @@ class JobSummary(_StatusBadgeMixin):
 
 
 def coach_cost_label(coach_usd: float | None) -> str:
-    """One conversation's AI coach cost; None means the target never reported it."""
+    """One conversation's advisor cost; None means the target never reported it."""
     if coach_usd is None:
         return "unknown"
     return format_usd(coach_usd)
@@ -1099,7 +1099,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         system=_job_system_label(job),
         date=job.created_at,
         advisor_label=_job_advisor_label(job),
-        target_name=target.name if target is not None else "AI coach",
+        target_name=target.name if target is not None else "Advisor",
         target_interface=_job_target_interface(job),
         transcripts_total=sum(by_status.values()),
         transcripts_pending=by_status.get(TranscriptStatus.PENDING, 0),
@@ -1989,7 +1989,7 @@ def _build_turns(tx: Transcript) -> list[Turn]:
         elif msg.type == "advisor":
             turns.append(
                 Turn(
-                    role_label="AI coach",
+                    role_label="Advisor",
                     text=text or (segments[0].text if segments else ""),
                     is_advisor=True,
                     segments=segments,
@@ -2095,7 +2095,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         learner_cost=float(tx.persona_total_cost or 0.0),
         coach_cost=tx.total_cost,
         grading=run_grading_cost(run, run.results.filter(transcript=tx)),
-        target_name=target.name if target is not None else "AI coach",
+        target_name=target.name if target is not None else "Advisor",
         target_interface=_target_interface(run),
         persona_model=persona_model_label(job),
         judges_headline=judges_summary(run),
@@ -3038,17 +3038,17 @@ def advisor_cost_text(target: Target) -> str:
         effort = details.get("effort", "")
         thinking = "no thinking" if effort == "none" else f"thinking at {effort} effort"
         return (
-            f"Every AI coach reply is a paid call to your Anthropic account: {model}, {thinking}, "
+            f"Every advisor reply is a paid call to your Anthropic account: {model}, {thinking}, "
             f"up to {details.get('max_tokens')} reply tokens each."
         )
     if target.interface == "openrouter":
         ceiling = details.get("max_tokens")
         ceiling_text = f", up to {ceiling} reply tokens each" if ceiling else ""
-        return f"Every AI coach reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
+        return f"Every advisor reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
     if target.interface == "echo":
-        return "No AI coach cost: the echo target repeats the learner and calls no model."
+        return "No advisor cost: the echo target repeats the learner and calls no model."
     return (
-        f"The AI coach at {target.url} may bill whoever runs it for every reply; "
+        f"The advisor at {target.url} may bill whoever runs it for every reply; "
         "check with them before running a large job."
     )
 
@@ -3238,7 +3238,7 @@ def job_estimate_text(
     if (persona_llm.get("effort") or "none") != "none":
         sentences.append("A learner that uses thinking will cost more.")
     if target.interface != "echo":
-        sentences.append("AI coach replies aren't counted, because their cost depends on the target.")
+        sentences.append("Advisor replies aren't counted, because their cost depends on the target.")
     return " ".join(sentences)
 
 
@@ -3258,7 +3258,7 @@ def build_job_cost_review(
     ``eval_ids`` means every published eval, as in the API.
     """
     lines = [
-        CostLine("AI coach", advisor_cost_text(target)),
+        CostLine("Advisor", advisor_cost_text(target)),
         CostLine("Persona", persona_cost_text(persona_llm)),
     ]
     judge_estimate = None
@@ -3300,7 +3300,7 @@ def build_job_cost_review(
     lines.append(
         CostLine(
             "Where to check",
-            "After the job runs, dataset cards and each conversation show the recorded AI coach "
+            "After the job runs, dataset cards and each conversation show the recorded advisor "
             "and learner (persona) spend. Your providers' consoles remain the source of truth "
             "for the full account bill.",
         )

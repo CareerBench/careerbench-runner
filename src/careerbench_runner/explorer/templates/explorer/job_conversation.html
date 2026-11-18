@@ -56,12 +56,12 @@
   </div>
 
   <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-subtle"
-       title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
+       title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
     <span class="cb-badge {{ conv.status_bg }} {{ conv.status_fg }}">{{ conv.status_label|capfirst }}</span>
     {% if conv.completion_reason %}<span>&middot; ended because {{ conv.completion_reason }}</span>{% endif %}
     <span>&middot; {{ conv.message_count }} message{{ conv.message_count|pluralize }}</span>
     <span>&middot; learner <strong class="font-semibold text-ink">{{ conv.persona_cost_label }}</strong></span>
-    <span>&middot; AI coach <strong class="font-semibold text-ink">{{ conv.advisor_cost_label }}</strong></span>
+    <span>&middot; Advisor <strong class="font-semibold text-ink">{{ conv.advisor_cost_label }}</strong></span>
   </div>
 
   <section class="mt-6" aria-label="Synthetic conversation">
@@ -88,7 +88,7 @@
     </div>
     <div class="seed-panel pt-4" data-panel-id="goal" hidden>
       {% if conv.goal %}
-      <div class="mb-2 text-[12px] text-subtle">Goal prompt &middot; what this learner came to the AI coach for</div>
+      <div class="mb-2 text-[12px] text-subtle">Goal prompt &middot; what this learner came to the advisor for</div>
       <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
       {% endif %}
     </div>

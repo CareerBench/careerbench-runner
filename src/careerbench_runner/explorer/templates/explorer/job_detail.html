@@ -25,10 +25,10 @@
 
   <div class="mt-4 flex flex-wrap items-stretch gap-3">
     <div class="cb-card px-4 py-3"
-         title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
-      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Generation cost &middot; learner + AI coach</div>
+         title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Generation cost &middot; learner + advisor</div>
       <div class="mt-0.5 text-[22px] font-bold leading-tight text-ink">{{ s.cost_label }}{% if s.is_active %} <span class="text-[12px] font-normal text-subtle">so far</span>{% endif %}</div>
-      <div class="text-[11.5px] text-subtle">Learner {{ s.persona_cost_label }} &middot; AI coach {{ s.advisor_cost_label }}</div>
+      <div class="text-[11.5px] text-subtle">Learner {{ s.persona_cost_label }} &middot; Advisor {{ s.advisor_cost_label }}</div>
     </div>
     <div class="flex flex-wrap items-center gap-2">
       <a href="{% url 'explorer:job_export' s.uuid %}"
@@ -141,7 +141,7 @@
           <th class="px-3 py-3">Status</th>
           <th class="px-3 py-3 text-right">Messages</th>
           <th class="px-3 py-3 text-right" title="Priced by the runner">Learner</th>
-          <th class="px-3 py-3 text-right" title="Only what the target reported; many return none">AI coach</th>
+          <th class="px-3 py-3 text-right" title="Only what the target reported; many return none">Advisor</th>
           <th class="px-3 py-3">Ended because</th>
           <th class="px-3 py-3" {% if detail.pass_run %}title="From {{ detail.pass_run.name }}"{% endif %}>Pass rate</th>
           <th class="px-[22px] py-3"></th>

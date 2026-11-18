@@ -53,7 +53,7 @@ class ConversationRunner:
             or PersonaPromptBuilder(addendum=self.interface.persona_prompt_addendum()),
         )
         self.cost_calculator = cost_calculator or CostCalculator()
-        # Set when the session reports its own cost; else the AI coach's cost is unknown.
+        # Set when the session reports its own cost; else the advisor's cost is unknown.
         self._backend_cost_usd: float | None = None
 
     @property
@@ -267,7 +267,7 @@ class ConversationRunner:
         reported_cost = self._backend_cost_usd or 0.0
         total_cost = earlier_cost + reported_cost
         if total_cost <= 0 and self.interface.key != "echo":
-            # Only the echo advisor calls no model. Any real AI coach costs something,
+            # Only the echo advisor calls no model. Any real advisor costs something,
             # so $0 means the target never told us, and showing it would read as free.
             total_cost = None
         self.transcript.total_cost = total_cost

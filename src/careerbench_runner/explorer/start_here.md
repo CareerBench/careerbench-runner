@@ -17,7 +17,7 @@ companies, researchers and AI labs.
 
 The CareerBench Explorer is the web interface of CareerBench Runner, the software that
 runs the benchmark. You can use it to browse everything in the bench. With API keys, you
-can also run the benchmark against an AI coach and look through the results.
+can also run the benchmark against an advisor and look through the results.
 
 If you opened the static copy of the Explorer from a file, only the **Bench content**
 pages work. The other pages say what they do and how to open them in the Runner.
@@ -36,7 +36,7 @@ pages work. The other pages say what they do and how to open them in the Runner.
   conversation at all.
 
 A benchmark run pairs personas with goals, has each pair hold a conversation with the
-AI coach, and grades every conversation against the quality criteria.
+advisor, and grades every conversation against the quality criteria.
 
 ## What you can do here
 
@@ -45,7 +45,7 @@ The main parts of the menu on the left:
 | Menu | What you can do |
 |---|---|
 | **Bench content** | Browse the quality criteria, personas and goals. Filter them by label, search them, and open any item to read it in full. |
-| **Run a benchmark** | Run the benchmark in three steps. Add the AI coach you want to test as a **target**. Generate **synthetic data**: conversations between personas and the AI coach. Then run **evaluations** to grade those conversations. |
+| **Run a benchmark** | Run the benchmark in three steps. Add the advisor you want to test as a **target**. Generate **synthetic data**: conversations between personas and the advisor. Then run **evaluations** to grade those conversations. |
 | **Explore results** | Look through each run's results, read the conversations and the judges' reasoning, and compare runs. |
 | **Settings** | Load the bench content, and add the API keys that running the benchmark needs. |
 
@@ -61,7 +61,7 @@ The main parts of the menu on the left:
    career-coaching prompt. On **Synthetic data**, generate one conversation: one persona
    and one goal. Then grade it on **Evaluations**. Every run makes paid model calls, and
    the Explorer shows the costs before anything starts.
-4. **Test an AI coach of your own.** Create a target with the model and system prompt you
+4. **Test an advisor of your own.** Create a target with the model and system prompt you
    want to test, or connect your own product (see "Writing a target interface" in the
    Runner's documentation). Run the same personas, goals and criteria against two targets
    to compare them.

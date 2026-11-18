@@ -49,7 +49,7 @@
         <div class="mt-0.5 text-[12px] leading-snug text-subtle">
           {{ overview.dataset_conversation_count }} conversation{{ overview.dataset_conversation_count|pluralize }}
           &middot; generated for {{ overview.dataset_total_label }}
-          (learner {{ overview.dataset_learner_label }} &middot; AI coach {{ overview.dataset_coach_label }})
+          (learner {{ overview.dataset_learner_label }} &middot; advisor {{ overview.dataset_coach_label }})
         </div>
       </div>
       {% include "explorer/_meta_item.html" with label="Target tested" value=summary.target_name detail=summary.target_detail only %}

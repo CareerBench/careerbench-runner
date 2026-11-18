@@ -6,7 +6,7 @@
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Synthetic datasets" lede="Each dataset is a set of conversations between simulated learners (played by the persona model) and one target, the AI coach being tested." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Synthetic datasets" lede="Each dataset is a set of conversations between simulated learners (played by the persona model) and one target, the advisor being tested." %}
     {% if perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:job_new' %}" class="cb-btn-primary">+ Generate a dataset</a>{% endif %}
   </div>
 
@@ -91,12 +91,12 @@
         </div>
 
         <div class="text-[12.5px] text-ink-2"
-             title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
+             title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
           <div>
             Cost <strong class="font-semibold text-ink">{{ job.cost_label }}</strong>
-            {% if job.is_active %}<span class="text-subtle">so far</span>{% if job.estimated_total_label %} &middot; <span title="Recorded so far plus the learner's estimate for unfinished conversations; AI coach replies aren't estimated">est. {{ job.estimated_total_label }} total</span>{% endif %}{% endif %}
+            {% if job.is_active %}<span class="text-subtle">so far</span>{% if job.estimated_total_label %} &middot; <span title="Recorded so far plus the learner's estimate for unfinished conversations; advisor replies aren't estimated">est. {{ job.estimated_total_label }} total</span>{% endif %}{% endif %}
           </div>
-          <div class="text-[11.5px] text-subtle">Learner {{ job.persona_cost_label }} &middot; AI coach {{ job.advisor_cost_label }}</div>
+          <div class="text-[11.5px] text-subtle">Learner {{ job.persona_cost_label }} &middot; Advisor {{ job.advisor_cost_label }}</div>
         </div>
 
         <div class="text-[12.5px] text-ink-2">
