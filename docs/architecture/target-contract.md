@@ -89,6 +89,7 @@ Everything else is a hook with a default. Override what your advisor needs:
 |---|---|---|
 | `is_default` + `default_target()` | `False` | Jobs without a `target_id` should use this interface; return the field values of the target to create |
 | `create_target(payload)` | a static endpoint: `url` required, `ready` at once, `options` rejected | You start your own runtimes: read `payload.options` (your shape), create the `Target` as `provisioning`, queue the work, keep your own row one-to-one with it |
+| `options_form` | `None` | Your `create_target` reads `options`: give the Explorer's Create a target page a Django form for them, with an `options()` method returning the dict, and its fields replace the URL and raw JSON options there |
 | `describe(target)` | `None` | You have more to show than the row; the dict is `details` on the target in the API |
 | `request_teardown(target, force=)` | flips the status to `torn_down` | You started something that must be stopped |
 | `admin_inlines()` | `()` | Your row deserves a panel on the Target admin page |

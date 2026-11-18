@@ -37,7 +37,8 @@ from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
 from careerbench_runner.targets.schemas import TargetCreateSchema
 
-# The shipped LLM interfaces get real fields; any other interface takes a url and raw JSON options.
+# The shipped LLM interfaces get real fields; an interface with an ``options_form`` gets that form's
+# fields; any other interface takes a url and raw JSON options.
 LLM_INTERFACES = ("anthropic", "openrouter")
 
 # Mirrors AnthropicAdvisor.effort; not imported so the Explorer loads without the anthropic app installed.
@@ -78,7 +79,9 @@ def interface_tiles() -> list[InterfaceTile]:
     tiles = []
     for interface in registry.all():
         option_fields = LLM_OPTION_FIELDS.get(interface.key)
-        if option_fields is None:
+        if interface.options_form is not None:
+            summary = f"{len(interface.options_form.base_fields)} options"
+        elif option_fields is None:
             summary = "url and options"
         else:
             summary = f"{len(option_fields)} options"
@@ -142,6 +145,19 @@ class TargetForm(forms.Form):
         # A test message checks the advisor's configuration; the name only matters when saving.
         if for_test_message:
             self.fields["name"].required = False
+        # Interfaces with their own options form, each bound to the same POST under its key as prefix.
+        self.interface_forms = {
+            interface.key: interface.options_form(self.data if self.is_bound else None, prefix=interface.key)
+            for interface in registry.all()
+            if interface.options_form is not None
+        }
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        options_form = self.interface_forms.get(cleaned.get("interface", ""))
+        if options_form is not None and not options_form.is_valid():
+            self.add_error(None, "Check the options of this interface.")
+        return cleaned
 
     def clean_options_json(self) -> dict[str, Any]:
         raw = self.cleaned_data.get("options_json", "").strip()
@@ -159,6 +175,8 @@ class TargetForm(forms.Form):
         """The interface's creation options, as ``POST /api/targets`` takes them."""
         data = self.cleaned_data
         interface = data["interface"]
+        if interface in self.interface_forms:
+            return self.interface_forms[interface].options()
         if interface not in LLM_INTERFACES:
             return data["options_json"]
         options: dict[str, Any] = {"model": data["model"]}
