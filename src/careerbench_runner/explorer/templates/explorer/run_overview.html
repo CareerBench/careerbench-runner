@@ -18,8 +18,7 @@
           {% if summary.judge_mode == "batch" %}<span class="cb-badge cb-badge-draft" title="Judged through the providers' Batch API">batch</span>{% endif %}
         </div>
         <div class="mt-1.5 text-[12.5px] text-subtle">
-          Graded dataset <a class="cb-link" href="{% url 'explorer:job_detail' summary.dataset_uuid %}">{{ summary.dataset_name }}</a>
-          &middot; {{ summary.dataset_date|date:"M j" }} &middot; started {{ summary.date|date:"M j, H:i" }}{% if summary.duration %} &middot; took {{ summary.duration }}{% endif %}
+          Started {{ summary.date|date:"M j, H:i" }}{% if summary.duration %} &middot; took {{ summary.duration }}{% endif %}
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2">
@@ -35,68 +34,38 @@
     {% endwith %}
   </div>
 
+  {% url 'explorer:job_detail' summary.dataset_uuid as dataset_url %}
   <section class="cb-card p-[20px_24px]" aria-labelledby="what-was-run">
-    <h2 id="what-was-run" class="text-[15px] font-bold text-ink">What was run</h2>
+    <div class="flex flex-wrap items-baseline justify-between gap-3">
+      <h2 id="what-was-run" class="text-[15px] font-bold text-ink">What was run</h2>
+      <a class="cb-link text-[12.5px] font-semibold" href="{{ dataset_url }}">Open dataset &rarr;</a>
+    </div>
     <div class="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[.08em] text-subtle">
+          <span class="h-1.5 w-1.5 flex-none rounded-full bg-[#5B7FB8]" aria-hidden="true"></span>Dataset
+        </div>
+        <div class="mt-1 break-words text-[13.5px] font-semibold leading-snug text-ink">{{ summary.dataset_name }}</div>
+        <div class="mt-0.5 text-[12px] leading-snug text-subtle">
+          {{ overview.dataset_conversation_count }} conversation{{ overview.dataset_conversation_count|pluralize }}
+          &middot; generated for {{ overview.dataset_total_label }}
+          (learner {{ overview.dataset_learner_label }} &middot; AI coach {{ overview.dataset_coach_label }})
+        </div>
+      </div>
       {% include "explorer/_meta_item.html" with label="Target tested" value=summary.target_name detail=summary.target_detail only %}
       {% include "explorer/_meta_item.html" with label="Persona roleplay" value=summary.persona_model detail="Plays the learner · from the dataset" dot="bg-[#8A6FB8]" only %}
       {% include "explorer/_meta_item.html" with label="Applicability gate" value=summary.gates_headline dot="bg-[#D9A55B]" only %}
       {% include "explorer/_meta_item.html" with label="Judge panel" value=summary.judges_headline dot="bg-[#A9772F]" only %}
       {% include "explorer/_meta_item.html" with label="Evals" value=summary.evals_label detail=summary.evals_detail dot="bg-dot" only %}
-      {% if overview.content_version %}
-      {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_version mono=1 dot="bg-dot" only %}
+      {% if overview.content_branch %}
+      {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_branch detail="@ "|add:overview.content_commit dot="bg-dot" only %}
+      {% elif overview.content_commit %}
+      {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_commit mono=1 dot="bg-dot" only %}
       {% endif %}
     </div>
   </section>
 
-  {% with g=summary.grading %}
-  <section class="cb-card p-[20px_24px]" aria-labelledby="run-cost"
-           title="Derived from the recorded gate and judge tokens at today's prices{% if summary.judge_mode == 'batch' %}, with the Batch API discount{% endif %}">
-    <div class="flex flex-wrap items-baseline justify-between gap-3">
-      <h2 id="run-cost" class="text-[15px] font-bold text-ink">
-        Cost of this run <span class="ml-1.5 text-[20px]">{{ g.total_label }}</span>
-        {% if summary.is_active %}<span class="text-[12px] font-normal text-subtle">so far{% if summary.estimated_total_label %} &middot; est. {{ summary.estimated_total_label }} total{% endif %}</span>{% endif %}
-      </h2>
-      <div class="text-[12px] text-subtle">
-        Generating the dataset cost {{ overview.dataset_total_label }} separately
-        (learner {{ overview.dataset_learner_label }} &middot; AI coach {{ overview.dataset_coach_label }})
-      </div>
-    </div>
-    <div class="mt-3 flex h-2.5 overflow-hidden rounded-full bg-track" aria-hidden="true">
-      <div class="h-full bg-[#D9A55B]" style="width:{{ g.gate_share_pct }}%;"></div>
-      <div class="h-full bg-[#A9772F]" style="width:{{ g.judges_share_pct }}%;"></div>
-    </div>
-    <div class="mt-3 grid gap-5 sm:grid-cols-2">
-      <div>
-        <div class="flex items-center justify-between gap-3 text-[13.5px]">
-          <span class="inline-flex items-center gap-1.5 font-semibold text-ink"><span class="h-2 w-2 rounded-sm bg-[#D9A55B]" aria-hidden="true"></span>Applicability gate</span>
-          <span class="font-semibold text-ink">{{ g.gate_label }}</span>
-        </div>
-        <p class="mt-1 text-[12px] text-subtle">
-          {% if summary.gated_eval_count %}
-          {{ g.gate_checks }} check{{ g.gate_checks|pluralize }} across {{ summary.gated_eval_count }} gated eval{{ summary.gated_eval_count|pluralize }}
-          {% else %}
-          No gated evals in this run
-          {% endif %}
-        </p>
-      </div>
-      <div>
-        <div class="flex items-center justify-between gap-3 text-[13.5px]">
-          <span class="inline-flex items-center gap-1.5 font-semibold text-ink"><span class="h-2 w-2 rounded-sm bg-[#A9772F]" aria-hidden="true"></span>Judge panel</span>
-          <span class="font-semibold text-ink">{{ g.judges_label }}</span>
-        </div>
-        <p class="mt-1 text-[12px] text-subtle">
-          {{ g.judge_calls }} call{{ g.judge_calls|pluralize }} for {{ summary.buckets.judged }} verdict{{ summary.buckets.judged|pluralize }}
-        </p>
-      </div>
-    </div>
-    {% if g.unpriced_models %}
-    <p class="mt-3 text-[11.5px] text-warn-fg">No price on file for {{ g.unpriced_models|join:", " }}, so those calls aren't counted.</p>
-    {% endif %}
-  </section>
-  {% endwith %}
-
-  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
     <div class="rounded-card px-5 py-4" style="background:{{ summary.pass_bg }};color:{{ summary.pass_fg }};">
       <div class="font-mono text-[10px] uppercase tracking-[.08em] opacity-90">Pass rate{% if summary.is_active %} so far{% endif %}</div>
       <div class="mt-1 text-[34px] font-bold leading-none">{% if summary.pass_pct is not None %}{{ summary.pass_pct }}%{% else %}&mdash;{% endif %}</div>
@@ -117,6 +86,20 @@
       <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ summary.duration|default:"—" }}</div>
       <div class="mt-1.5 text-[12px] text-subtle">{% if summary.judge_mode == "batch" %}Batch API{% else %}Live calls{% endif %}</div>
     </div>
+    {% with g=summary.grading %}
+    <div class="cb-card px-5 py-4"
+         title="Gate and judge spend, derived from the recorded tokens at today's prices{% if summary.judge_mode == 'batch' %}, with the Batch API discount{% endif %}">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Cost{% if summary.is_active %} so far{% endif %}</div>
+      <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ g.total_label }}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">Gate {{ g.gate_label }} &middot; judges {{ g.judges_label }}</div>
+      {% if summary.is_active and summary.estimated_total_label %}
+      <div class="mt-0.5 text-[12px] text-subtle">est. {{ summary.estimated_total_label }} total</div>
+      {% endif %}
+      {% if g.unpriced_models %}
+      <div class="mt-0.5 text-[11.5px] text-warn-fg">No price on file for {{ g.unpriced_models|join:", " }}</div>
+      {% endif %}
+    </div>
+    {% endwith %}
   </div>
 
   <div id="run-tabs">

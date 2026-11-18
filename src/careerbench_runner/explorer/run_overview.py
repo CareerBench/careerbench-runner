@@ -10,10 +10,10 @@ import io
 import uuid
 from dataclasses import dataclass
 
-from django.db.models import Sum
+from django.db.models import Count, Sum
 
 from careerbench_runner.content import labels as content_labels
-from careerbench_runner.content.models import EvalDefinition
+from careerbench_runner.content.models import ContentSnapshot, EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
 from careerbench_runner.evals.reporting import BucketCounts, pair_buckets
 from careerbench_runner.explorer.bench_queries import eval_confidence, first_label, normalized_labels
@@ -24,7 +24,7 @@ from careerbench_runner.explorer.queries import (
     _pct,
     _rate_colors,
     build_run_summary,
-    content_version_at,
+    content_snapshot_at,
 )
 from careerbench_runner.jobs.enums import JudgeMode
 from careerbench_runner.jobs.models import EvalRun, Transcript
@@ -93,9 +93,26 @@ class ConversationOverviewRow(OverviewRow):
 @dataclass
 class RunOverview:
     summary: RunSummary
-    content_version: str
+    content_snapshot: ContentSnapshot | None
+    dataset_conversation_count: int
     dataset_learner_usd: float
     dataset_coach_usd: float
+
+    @property
+    def content_branch(self) -> str:
+        """The content branch the run used; "" when unknown or a detached checkout."""
+        if self.content_snapshot is None:
+            return ""
+        branch = self.content_snapshot.branch
+        if branch == "HEAD":
+            return ""
+        return branch
+
+    @property
+    def content_commit(self) -> str:
+        if self.content_snapshot is None:
+            return ""
+        return self.content_snapshot.commit[:7]
 
     @property
     def dataset_total_label(self) -> str:
@@ -108,10 +125,6 @@ class RunOverview:
     @property
     def dataset_coach_label(self) -> str:
         return format_usd(self.dataset_coach_usd)
-
-    @property
-    def gated_eval_count(self) -> int:
-        return self.summary.gated_eval_count
 
 
 def judges_per_eval(run: EvalRun, content_id: uuid.UUID | None) -> int:
@@ -208,12 +221,14 @@ def build_run_overview(run: EvalRun) -> RunOverview:
     """The run page above its tabs: what was run, what it cost, and the headline metrics."""
     summary = build_run_summary(run, with_extremes=False)
     generation = run.synthetic_job.transcripts.aggregate(
+        conversations=Count("id"),
         learner=Sum("persona_total_cost"),
         coach=Sum("total_cost"),
     )
     return RunOverview(
         summary=summary,
-        content_version=content_version_at(run.created_at),
+        content_snapshot=content_snapshot_at(run.created_at),
+        dataset_conversation_count=generation["conversations"],
         dataset_learner_usd=float(generation["learner"] or 0.0),
         dataset_coach_usd=float(generation["coach"] or 0.0),
     )

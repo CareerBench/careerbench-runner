@@ -80,19 +80,6 @@ class GradingCost:
     def judges_label(self) -> str:
         return format_usd(self.judges_usd)
 
-    @property
-    def gate_share_pct(self) -> int:
-        """The gate's share of the total, for the split bar (0 when nothing was spent)."""
-        if self.total_usd <= 0:
-            return 0
-        return round(self.gate_usd / self.total_usd * 100)
-
-    @property
-    def judges_share_pct(self) -> int:
-        if self.total_usd <= 0:
-            return 0
-        return 100 - self.gate_share_pct
-
     def note_unpriced(self, model: str) -> None:
         if model and model not in self.unpriced_models:
             self.unpriced_models.append(model)

@@ -240,11 +240,14 @@ def gates_summary(run: EvalRun) -> str:
     return run.applicability_model or "—"
 
 
+def content_snapshot_at(moment) -> ContentSnapshot | None:
+    """The content snapshot that was loaded at ``moment``, or None when none was."""
+    return ContentSnapshot.objects.filter(loaded_at__lte=moment).order_by("-loaded_at", "-id").first()
+
+
 def content_version_at(moment) -> str:
     """The content snapshot that was loaded at ``moment`` (``branch @ sha``), or "" when none was."""
-    snapshot = (
-        ContentSnapshot.objects.filter(loaded_at__lte=moment).order_by("-loaded_at", "-id").first()
-    )
+    snapshot = content_snapshot_at(moment)
     if snapshot is None:
         return ""
     return snapshot.version_label
