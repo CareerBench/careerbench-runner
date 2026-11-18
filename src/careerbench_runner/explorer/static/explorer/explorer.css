@@ -501,7 +501,7 @@ input[type="radio"] { accent-color: var(--accent); }
   color: var(--ink);
 }
 
-/* A multi-select filter (runs list): a pill that opens a panel of .cb-facet checkbox rows. */
+/* A multi-select filter (runs and datasets lists): a pill that opens a panel of .cb-facet checkbox rows. */
 .cb-dropdown { position: relative; }
 .cb-dropdown > summary {
   display: inline-flex;

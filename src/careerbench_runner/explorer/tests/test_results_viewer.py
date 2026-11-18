@@ -17,7 +17,7 @@ from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
 from careerbench_runner.evals.tests.test_gates import PANEL_GATE, GateRunFixture
 from careerbench_runner.explorer import queries
 from careerbench_runner.explorer.pricing_display import run_grading_cost
-from careerbench_runner.explorer.runs_filters import build_runs_page
+from careerbench_runner.explorer.list_filters import build_datasets_page, build_runs_page
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES, ExplorerFixtureMixin
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, Message, SyntheticJob, Transcript
@@ -233,6 +233,41 @@ class RunsListFilterTests(ExplorerFixtureMixin, TestCase):
 
         self.assertEqual(page.shown_count, 3)
         self.assertEqual(page.chips, [])
+
+
+class DatasetsListFilterTests(ExplorerFixtureMixin, TestCase):
+    """synth-job runs on the default target; other-data on other-coach with a different persona model."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        other_target = Target.objects.create(
+            name="other-coach", interface="echo", url="http://other.invalid", status=TargetStatus.READY
+        )
+        SyntheticJob.objects.create(
+            name="other-data",
+            status=JobStatus.IN_PROGRESS,
+            target=other_target,
+            persona_llm={"provider": "anthropic", "model_identifier": "claude-haiku-4-5"},
+        )
+
+    def shown_names(self, query_string: str, status: str = "") -> list[str]:
+        datasets = queries.list_job_summaries(status=status)
+        page = build_datasets_page(QueryDict(query_string), datasets)
+        return [dataset.name for dataset in datasets if dataset.uuid not in page.hidden_uuids]
+
+    def test_persona_model_and_search_narrow_the_list(self) -> None:
+        self.assertEqual(self.shown_names("persona_model=claude-haiku-4-5"), ["other-data"])
+        self.assertEqual(self.shown_names("q=other-coach&interface=echo"), ["other-data"])
+        self.assertEqual(self.shown_names("q=other-coach&persona_model=claude-haiku-4-5", status="completed"), [])
+
+    def test_option_counts_include_datasets_outside_the_status_tab(self) -> None:
+        completed = queries.list_job_summaries(status="completed")
+
+        page = build_datasets_page(QueryDict(""), completed)
+
+        persona_counts = {option.value: option.count for option in page.persona_model_options}
+        self.assertEqual(persona_counts["claude-haiku-4-5"], 1)
+        self.assertEqual(page.dataset_total, 2)
 
 
 @override_settings(STORAGES=_TEST_STORAGES)

@@ -948,6 +948,11 @@ class JobSummary(_StatusBadgeMixin):
         return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
 
     @property
+    def search_text(self) -> str:
+        """What the datasets list's search box matches: the dataset, target and persona model names."""
+        return f"{self.name} {self.target_name} {self.persona_model}".lower()
+
+    @property
     def transcripts_done(self) -> int:
         return self.transcripts_completed + self.transcripts_failed
 

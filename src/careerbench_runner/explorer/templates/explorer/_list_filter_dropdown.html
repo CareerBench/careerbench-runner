@@ -1,4 +1,4 @@
-{# A multi-select filter on the runs list. Pass `groups` (each with a label and options) or flat `options`; `finder` adds a search box. #}
+{# A multi-select filter on a list page. Pass `groups` (each with a label and options) or flat `options`; `finder` adds a search box. #}
 <details class="cb-dropdown" data-dropdown{% if selected != "Any" %} data-active{% endif %}>
   <summary>
     <span class="cb-dropdown-dot" aria-hidden="true"></span>
@@ -17,13 +17,13 @@
       <div data-option-group>
         <div class="px-2 pb-1 pt-3 font-mono text-[10.5px] uppercase tracking-[.08em] text-subtle">{{ group.label }}</div>
         {% for option in group.options %}
-        {% include "explorer/_runs_filter_option.html" %}
+        {% include "explorer/_list_filter_option.html" %}
         {% endfor %}
       </div>
       {% endfor %}
       {% else %}
       {% for option in options %}
-      {% include "explorer/_runs_filter_option.html" %}
+      {% include "explorer/_list_filter_option.html" %}
       {% endfor %}
       {% endif %}
     </div>

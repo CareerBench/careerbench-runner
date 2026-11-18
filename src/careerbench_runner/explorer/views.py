@@ -45,7 +45,7 @@ from careerbench_runner.explorer.forms import (
 )
 from careerbench_runner.explorer.model_suggestions import model_suggestions
 from careerbench_runner.explorer.pools import ContentPool
-from careerbench_runner.explorer.runs_filters import build_runs_page
+from careerbench_runner.explorer.list_filters import build_datasets_page, build_runs_page
 from careerbench_runner.explorer.run_overview import (
     OVERVIEW_TABS,
     build_conversation_rows,
@@ -185,6 +185,7 @@ def jobs_list(request: HttpRequest) -> HttpResponse:
     any_active = any(job.is_active for job in jobs)
     context = {
         "jobs": jobs,
+        "page": build_datasets_page(request.GET, jobs),
         "any_active": any_active,
         "status_filter": status,
         "status_tabs": status_filter_tabs(reverse("explorer:jobs_list"), DATASET_STATUS_CHOICES, status),

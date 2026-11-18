@@ -1,28 +1,35 @@
-/* Evaluation runs list: search, filter and sort the server-rendered run cards in place.
+/* List pages (Evaluation runs, Synthetic datasets): search, filter and sort the server-rendered
+ * cards in place.
  *
- * The rules mirror explorer/runs_filters.py, which applies them to the first render: picks
- * within one dropdown are OR'd, the dropdowns and the search are AND'd. Option counts are
- * totals over every run and never change. The state is mirrored to the query string.
+ * The rules mirror explorer/list_filters.py, which applies them to the first render: picks
+ * within one dropdown are OR'd, the dropdowns and the search are AND'd. Each card carries one
+ * data-<name> attribute per dropdown (the checkboxes' name). Option counts are totals and never
+ * change. The state is mirrored to the query string; other parameters there (the datasets
+ * list's server-side status tab) are kept, and links inside [data-keep-filters] carry the filters.
+ *
+ * The cards are looked up on every redraw because the datasets list re-renders them while
+ * datasets are generating.
  */
 (function () {
   'use strict';
 
-  var form = document.querySelector('form[data-runs-filters]');
+  var form = document.querySelector('form[data-list-filters]');
   if (!form) return;
 
   var DEFAULT_SORT = 'newest';
-  var FILTER_NAMES = ['target', 'interface', 'status'];
-  var grid = document.querySelector('[data-runs-grid]');
-  var cards = Array.prototype.slice.call(grid.querySelectorAll('[data-run-card]'));
   var search = form.querySelector('input[name="q"]');
   var sortSelect = form.querySelector('select[name="sort"]');
   var dropdowns = Array.prototype.slice.call(form.querySelectorAll('[data-dropdown]'));
   var checkboxes = Array.prototype.slice.call(form.querySelectorAll('[data-dropdown] input[type="checkbox"]'));
   var activeFilters = form.querySelector('[data-active-filters]');
   var chipBox = form.querySelector('[data-active-chips]');
-  var shownCount = document.querySelector('[data-shown-count]');
-  var emptyState = document.querySelector('[data-empty-state]');
   var removeIcon = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>';
+
+  var filterNames = [];
+  checkboxes.forEach(function (box) {
+    if (filterNames.indexOf(box.name) === -1) filterNames.push(box.name);
+  });
+  var managedParams = filterNames.concat(['q', 'sort']);
 
   function checkedBoxes(container) {
     return Array.prototype.slice.call(container.querySelectorAll('input[type="checkbox"]:checked'));
@@ -30,20 +37,20 @@
 
   function currentSelection() {
     var selection = {};
-    FILTER_NAMES.forEach(function (name) { selection[name] = []; });
+    filterNames.forEach(function (name) { selection[name] = []; });
     checkedBoxes(form).forEach(function (box) { selection[box.name].push(box.value); });
     return selection;
   }
 
   function cardMatches(card, query, selection) {
     if (query && card.getAttribute('data-search').indexOf(query) === -1) return false;
-    return FILTER_NAMES.every(function (name) {
+    return filterNames.every(function (name) {
       var wanted = selection[name];
       return !wanted.length || wanted.indexOf(card.getAttribute('data-' + name)) !== -1;
     });
   }
 
-  // Newest first; by pass rate, runs not graded yet go last and ties stay newest first.
+  // Newest first; by pass rate, cards not graded yet go last and ties stay newest first.
   function compareCards(a, b, sort) {
     if (sort !== DEFAULT_SORT) {
       var passA = a.getAttribute('data-pass');
@@ -56,7 +63,8 @@
     return Number(b.getAttribute('data-created')) - Number(a.getAttribute('data-created'));
   }
 
-  function sortCards() {
+  function sortCards(grid, cards) {
+    if (!sortSelect) return;
     var sort = sortSelect.value;
     var ordered = cards.slice().sort(function (a, b) { return compareCards(a, b, sort); });
     ordered.forEach(function (card) { grid.appendChild(card); });
@@ -103,17 +111,29 @@
     activeFilters.hidden = chipBox.children.length === 0;
   }
 
-  function syncUrl() {
-    var params = new URLSearchParams();
+  // Replaces the filter parameters in `params` with the current ones, leaving any others alone.
+  function withFilters(params) {
+    managedParams.forEach(function (name) { params.delete(name); });
     var query = search.value.trim();
     if (query) params.set('q', query);
     checkedBoxes(form).forEach(function (box) { params.append(box.name, box.value); });
-    if (sortSelect.value !== DEFAULT_SORT) params.set('sort', sortSelect.value);
-    var text = params.toString();
+    if (sortSelect && sortSelect.value !== DEFAULT_SORT) params.set('sort', sortSelect.value);
+    return params;
+  }
+
+  function syncUrl() {
+    var text = withFilters(new URLSearchParams(window.location.search)).toString();
     history.replaceState(null, '', text ? '?' + text : window.location.pathname);
+    document.querySelectorAll('[data-keep-filters] a[href]').forEach(function (link) {
+      var url = new URL(link.href, window.location.href);
+      var linkText = withFilters(url.searchParams).toString();
+      link.setAttribute('href', url.pathname + (linkText ? '?' + linkText : ''));
+    });
   }
 
   function update() {
+    var grid = document.querySelector('[data-list-grid]');
+    var cards = grid ? Array.prototype.slice.call(grid.querySelectorAll('[data-list-card]')) : [];
     var query = search.value.trim().toLowerCase();
     var selection = currentSelection();
     var shown = 0;
@@ -122,11 +142,13 @@
       card.hidden = !visible;
       if (visible) shown += 1;
     });
-    shownCount.textContent = shown;
-    emptyState.hidden = shown !== 0;
+    var shownCount = document.querySelector('[data-shown-count]');
+    if (shownCount) shownCount.textContent = shown;
+    var emptyState = document.querySelector('[data-empty-state]');
+    if (emptyState) emptyState.hidden = shown !== 0 || cards.length === 0;
     updateDropdownLabels();
     renderChips();
-    sortCards();
+    if (grid) sortCards(grid, cards);
     syncUrl();
   }
 
@@ -185,19 +207,23 @@
   });
 
   document.addEventListener('click', function (event) {
-    var inside = event.target.closest('[data-dropdown]');
-    closeDropdowns(inside);
+    closeDropdowns(event.target.closest('[data-dropdown]'));
+    var clear = event.target.closest('[data-clear-all]');
+    if (clear) {
+      event.preventDefault();
+      clearAll();
+    }
   });
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape') closeDropdowns(null);
   });
-
-  document.querySelectorAll('[data-clear-all]').forEach(function (link) {
-    link.addEventListener('click', function (event) {
-      event.preventDefault();
-      clearAll();
-    });
+  // A live-refreshing list asks for the page as it is now filtered, not as it was first opened.
+  document.body.addEventListener('htmx:configRequest', function (event) {
+    if (event.detail.elt.hasAttribute('data-list-poll')) {
+      event.detail.path = window.location.pathname + window.location.search;
+    }
   });
+  document.body.addEventListener('htmx:afterSwap', update);
 
   // The first redraw replaces the server-rendered chips with ones that can be removed.
   update();
