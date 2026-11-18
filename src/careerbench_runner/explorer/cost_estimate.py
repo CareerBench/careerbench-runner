@@ -128,6 +128,15 @@ def format_usd(amount: float) -> str:
     return f"${amount:,.0f}"
 
 
+def format_reported_usd(reported_usd: float, unknown_count: int) -> str:
+    """A cost some conversations may not have reported: "unknown" when none did, "$1.20 + unknown" when only some did."""
+    if not unknown_count:
+        return format_usd(reported_usd)
+    if reported_usd <= 0:
+        return "unknown"
+    return f"{format_usd(reported_usd)} + unknown"
+
+
 def judging_amount_text(estimate: EvalRunEstimate) -> str:
     """"$2,473 ($1,192 for applicability checks, $1,281 for judging)", or just the total when nothing is checked."""
     total = format_usd(estimate.total_usd)

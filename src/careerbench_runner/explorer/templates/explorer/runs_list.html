@@ -1,103 +1,163 @@
 {% extends "explorer/base.html" %}
+{% load static %}
 
 {% block title %}Evaluation runs &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
-<main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
+<main class="mx-auto flex max-w-[1360px] flex-col gap-6 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="All runs" lede="Each run grades one dataset's conversations with a set of quality criteria. Open one to explore the persona × goal grid and the breakdown by criterion." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Evaluation runs" lede="Each run grades one dataset's conversations with a set of evals. The target is the advisor being tested; the persona model played the learner; the judges graded the result." %}
     {% if perms.jobs.add_evalrun %}<a href="{% url 'explorer:evaluation_new' %}" class="cb-btn-primary">+ Evaluate a dataset</a>{% endif %}
   </div>
 
   {% if active_jobs %}
-  <a href="{% url 'explorer:jobs_list' %}"
+  <a href="{% url 'explorer:jobs_list' %}?status=generating"
      class="inline-flex w-fit items-center gap-2 rounded-full bg-accent-tint px-4 py-2 text-[13px] font-semibold text-accent no-underline hover:opacity-90">
     <span class="h-2 w-2 animate-pulse rounded-full bg-accent" aria-hidden="true"></span>
     {{ active_jobs }} job{{ active_jobs|pluralize }} generating &mdash; browse in progress &rarr;
   </a>
   {% endif %}
 
-  {% if runs %}
+  {% if page.runs %}
+  <form method="get" class="flex flex-col gap-3" data-list-filters>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <label class="cb-search">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5F6B6F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span class="cb-sr-only">Search runs</span>
+        <input type="search" name="q" value="{{ page.query }}" placeholder="Search runs by name, dataset or target" autocomplete="off">
+      </label>
+      {% include "explorer/_list_filter_dropdown.html" with name="target" kind="Target" selected=page.target_label groups=page.target_groups finder="Find a target" only %}
+      {% include "explorer/_list_filter_dropdown.html" with name="interface" kind="Interface" selected=page.interface_label options=page.interface_options only %}
+      {% include "explorer/_list_filter_dropdown.html" with name="status" kind="Status" selected=page.status_label options=page.status_options only %}
+      <label class="ml-auto flex items-center gap-2.5 text-[14px] text-subtle">
+        Sort
+        <select name="sort" class="h-[46px] rounded-full border-0 bg-white px-4 text-[14px] text-ink shadow-pill">
+          {% for value, label in page.sort_options %}
+          <option value="{{ value }}"{% if value == page.sort %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <noscript><button type="submit" class="cb-btn-secondary cb-btn-sm">Apply</button></noscript>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2" data-active-filters{% if not page.chips %} hidden{% endif %}>
+      <div class="flex flex-wrap gap-2" data-active-chips>
+        {% for chip in page.chips %}
+        <span class="cb-chip-remove"><span class="font-normal">{{ chip.kind }}</span> {{ chip.label }}</span>
+        {% endfor %}
+      </div>
+      <a href="{% url 'explorer:runs_list' %}" class="cb-link ml-1 text-[13px] font-semibold" data-clear-all>Clear all filters</a>
+    </div>
+  </form>
+
   <div class="flex flex-col gap-4">
-  <div class="flex items-center justify-between gap-3">
-    <div class="cb-mono text-[13px] text-subtle">{{ runs|length }} run{{ runs|length|pluralize }}</div>
-    <button type="button" data-compare-toggle
-            class="inline-flex min-h-[34px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink hover:bg-tint">
-      <span data-compare-label>Compare runs</span>
-    </button>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="cb-mono text-[13px] text-subtle"><span data-shown-count>{{ page.shown_count }}</span> of {{ page.total_count }} run{{ page.total_count|pluralize }}</div>
+    <div class="flex items-center gap-3">
+      <span class="text-[12.5px] text-subtle">Select two or more runs to compare</span>
+      <button type="button" data-compare-toggle
+              class="inline-flex min-h-[34px] items-center gap-2 rounded-full border border-line bg-white px-4 text-[13px] font-semibold text-ink hover:bg-tint">
+        <span data-compare-label>Compare runs</span>
+      </button>
+    </div>
   </div>
 
-  <div class="grid grid-cols-1 gap-5 md:grid-cols-2" data-runs-grid>
-    {% for run in runs %}
-    <div class="cb-card relative flex cursor-pointer flex-col gap-[15px] p-[22px_24px] text-left transition duration-200 hover:shadow-lift"
-         data-run-card data-run-uuid="{{ run.uuid }}" data-run-open="{% url 'explorer:evals' run.uuid %}">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="text-[19px] font-bold leading-tight text-ink">{{ run.name }}</div>
-          <div class="mt-1.5 break-words font-mono text-[11.5px] text-subtle">{{ run.system }}</div>
-          <div class="mt-0.5 text-[11.5px] text-subtle">{{ run.date|date:"M j, Y, H:i" }}</div>
-        </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <span class="cb-badge bg-chip text-ink-2">{{ run.advisor_label }}</span>
-          {% if run.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ run.target_interface }}</span>{% endif %}
-          {% if run.judge_mode == "batch" %}<span class="cb-badge cb-badge-draft" title="Judged through the providers' Batch API">batch</span>{% endif %}
+  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2" data-empty-state{% if page.shown_count %} hidden{% endif %}>
+    No runs match these filters. <a class="cb-link" href="{% url 'explorer:runs_list' %}" data-clear-all>Clear all filters</a>.
+  </div>
+
+  <div class="flex flex-col gap-4" data-list-grid>
+    {% for run in page.runs %}
+    {% url 'explorer:run_overview' run.uuid as run_url %}
+    <div class="cb-card relative flex cursor-pointer flex-col gap-5 p-[20px_24px] text-left transition duration-200 hover:shadow-lift lg:flex-row"
+         data-run-card data-list-card data-run-uuid="{{ run.uuid }}" data-run-open="{{ run_url }}"
+         data-search="{{ run.search_text }}" data-target="{{ run.target_uuid|default_if_none:'' }}"
+         data-interface="{{ run.target_interface }}" data-status="{{ run.status_key }}"
+         data-pass="{% if run.pass_pct is not None %}{{ run.pass_pct }}{% endif %}" data-created="{{ run.date|date:'U' }}"
+         {% if run.uuid in page.hidden_uuids %}hidden{% endif %}>
+      <div class="flex min-w-0 flex-1 flex-col gap-4">
+        <div class="flex items-start gap-3">
           <span data-run-check
                 class="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 border-line bg-white text-[11px] font-bold text-white"></span>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-[18px]">
-        <div class="min-w-[98px] shrink-0 rounded-tile px-[16px] py-[13px] text-center"
-             style="background:{{ run.pass_bg }};color:{{ run.pass_fg }};">
-          <div class="text-[32px] font-bold leading-none tracking-[-0.02em]">{% if run.pass_pct is not None %}{{ run.pass_pct }}%{% else %}&mdash;{% endif %}</div>
-          <div class="mt-1.5 font-mono text-[10px] uppercase tracking-[.07em] opacity-90">Pass rate</div>
-        </div>
-        <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 text-[12.5px] text-ink-2">
-          <div><span class="text-subtle">Applicability</span> <strong class="font-semibold text-ink">{% if run.app_pct is not None %}{{ run.app_pct }}%{% else %}&mdash;{% endif %}</strong></div>
-          <div><span class="text-subtle">Conversations</span> <strong class="font-semibold text-ink">{{ run.conv_count }}</strong></div>
-          <div><span class="text-subtle">Duration</span> <strong class="font-semibold text-ink">{{ run.duration|default:"—" }}</strong></div>
-          <div title="Recorded applicability + judge spend"><span class="text-subtle">Cost</span> <strong class="font-semibold text-ink">{{ run.cost_label }}</strong></div>
-        </div>
-      </div>
-
-      <div class="grid gap-4 border-t border-divider pt-3 sm:grid-cols-2">
-        <div>
-          <div class="mb-2 font-mono text-[10.5px] uppercase tracking-[.06em] text-subtle">LLM as a Judge</div>
-          {% if run.top_eval or run.least_eval %}
-          <div class="flex flex-col gap-2 text-[11.5px] text-ink-2">
-            {% if run.top_eval %}
-            <div class="rounded-[10px] bg-pass-bg px-2.5 py-2">
-              <span class="font-semibold text-pass-fg">Top criterion &middot; {{ run.top_eval.pass_pct }}%</span>
-              <span class="ml-1">{{ run.top_eval.name }}</span>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-[19px] font-bold leading-tight text-ink">{{ run.name }}</span>
+              <span class="cb-badge {{ run.status_bg }} {{ run.status_fg }}">{{ run.status_label|capfirst }}</span>
+              {% if run.judge_mode == "batch" %}<span class="cb-badge cb-badge-draft" title="Judged through the providers' Batch API">batch</span>{% endif %}
             </div>
-            {% endif %}
-            {% if run.least_eval %}
-            <div class="rounded-[10px] bg-fail-bg px-2.5 py-2">
-              <span class="font-semibold text-fail-fg">Least passing &middot; {{ run.least_eval.pass_pct }}%</span>
-              <span class="ml-1">{{ run.least_eval.name }}</span>
+            <div class="mt-1 text-[12px] text-subtle" onclick="event.stopPropagation();">
+              Graded dataset <a class="cb-link" href="{% url 'explorer:job_detail' run.dataset_uuid %}">{{ run.dataset_name }}</a>
+              &middot; {{ run.dataset_date|date:"M j" }} &middot; started {{ run.date|date:"M j, H:i" }}
             </div>
-            {% endif %}
           </div>
-          {% else %}
-          <div class="text-xs italic text-subtle">No LLM-judged criterion extremes yet.</div>
-          {% endif %}
         </div>
-        <div>
-          <div class="mb-2 font-mono text-[10.5px] uppercase tracking-[.06em] text-subtle">Deterministic</div>
-          {% include "explorer/_det_chips.html" with chips=run.deterministic.chips %}
-          {% if not run.deterministic.has_engineering_rows %}
-          <div class="mt-1 text-xs text-subtle">Engineering checks not generated.</div>
+
+        <div class="grid gap-x-6 gap-y-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div class="min-w-0">
+            {% include "explorer/_meta_item.html" with label="Target tested" value=run.target_name detail=run.target_detail only %}
+            {% if run.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ run.target_interface }}</span>{% endif %}
+          </div>
+          {% include "explorer/_meta_item.html" with label="Persona model" value=run.persona_model detail=run.persona_model_detail dot="bg-[#8A6FB8]" only %}
+          {% include "explorer/_meta_item.html" with label="Judges" value=run.judges_headline dot="bg-[#A9772F]" only %}
+          {% include "explorer/_meta_item.html" with label="Evals" value=run.evals_label detail=run.evals_detail dot="bg-dot" only %}
+        </div>
+
+        <div class="flex flex-wrap gap-2 text-[11.5px]">
+          {% if run.top_eval %}
+          <span class="rounded-full bg-pass-bg px-2.5 py-1 text-pass-fg">
+            <span class="font-semibold">Highest &middot; {{ run.top_eval.pass_pct }}%</span> {{ run.top_eval.name }}
+          </span>
           {% endif %}
+          {% if run.least_eval %}
+          <span class="rounded-full bg-fail-bg px-2.5 py-1 text-fail-fg">
+            <span class="font-semibold">Lowest &middot; {{ run.least_eval.pass_pct }}%</span> {{ run.least_eval.name }}
+          </span>
+          {% endif %}
+          {% if not run.top_eval and not run.least_eval %}
+          <span class="italic text-subtle">No graded evals yet.</span>
+          {% endif %}
+          {% include "explorer/_det_chips.html" with chips=run.deterministic.chips %}
         </div>
       </div>
 
-      <div class="flex gap-2.5" onclick="event.stopPropagation();">
-        <button type="button"
-                class="cb-btn-secondary cb-btn-sm"
-                hx-get="{% url 'explorer:run_detail' run.uuid %}"
-                hx-target="#modal-root" hx-swap="innerHTML">View details</button>
-        <a class="cb-btn-primary cb-btn-sm"
-           href="{% url 'explorer:evals' run.uuid %}">Open &rarr;</a>
+      <div class="flex shrink-0 flex-col gap-3 border-t border-divider pt-4 lg:w-[300px] lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+        <div class="flex items-start gap-4">
+          <div class="min-w-[104px] shrink-0 rounded-tile px-[14px] py-[13px] text-center"
+               style="background:{{ run.pass_bg }};color:{{ run.pass_fg }};">
+            <div class="text-[30px] font-bold leading-none tracking-[-0.02em]">{% if run.pass_pct is not None %}{{ run.pass_pct }}%{% else %}&mdash;{% endif %}</div>
+            <div class="mt-1.5 font-mono text-[9.5px] uppercase tracking-[.07em] opacity-90">Pass rate{% if run.is_active %} so far{% endif %}</div>
+          </div>
+          <dl class="grid flex-1 grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
+            <dt class="text-subtle">Applied</dt>
+            <dd class="text-right font-semibold text-ink">{% if run.app_pct is not None %}{{ run.app_pct }}%{% else %}&mdash;{% endif %}</dd>
+            <dt class="text-subtle">Verdicts</dt>
+            <dd class="text-right font-semibold text-ink">{{ run.buckets.judged }}</dd>
+            <dt class="text-subtle">Duration</dt>
+            <dd class="text-right font-semibold text-ink">{{ run.duration|default:"—" }}</dd>
+            <dt class="text-subtle">Cost</dt>
+            <dd class="text-right" title="Applicability gate + judges, derived from the recorded tokens at today's prices">
+              <span class="font-semibold text-ink">{{ run.cost_label }}</span>{% if run.is_active %} <span class="text-subtle">so far</span>{% endif %}
+              <div class="text-[11px] text-subtle">gate {{ run.grading.gate_label }} &middot; judges {{ run.grading.judges_label }}</div>
+              {% if run.is_active and run.estimated_total_label %}<div class="text-[11px] text-subtle">est. {{ run.estimated_total_label }} total</div>{% endif %}
+            </dd>
+          </dl>
+        </div>
+        {% if run.is_active %}
+        <div>
+          <div class="h-1.5 overflow-hidden rounded-full bg-track" aria-hidden="true">
+            <div class="h-full rounded-full bg-accent" style="width:{{ run.progress.pct }}%;"></div>
+          </div>
+          <div class="mt-1 text-[11px] text-subtle">{{ run.progress.pct }}% of checks graded &middot; pass rate so far</div>
+        </div>
+        {% endif %}
+        <div class="mt-auto flex gap-2.5" onclick="event.stopPropagation();">
+          <a class="cb-btn-primary cb-btn-sm" href="{{ run_url }}">Open run &rarr;</a>
+          <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:job_detail' run.dataset_uuid %}">Dataset</a>
+          <button type="button"
+                  class="cb-btn-secondary cb-btn-sm"
+                  hx-get="{% url 'explorer:run_detail' run.uuid %}"
+                  hx-target="#modal-root" hx-swap="innerHTML">Details</button>
+        </div>
       </div>
     </div>
     {% endfor %}
@@ -108,12 +168,12 @@
     No evaluation runs yet. {% if perms.jobs.add_evalrun %}<a class="cb-link" href="{% url 'explorer:evaluation_new' %}">Evaluate a dataset</a>,
     or {% endif %}submit through <span class="cb-mono">POST /api/evaluate-job</span>.
     Datasets, including in-progress ones, live under
-    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>.
+    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">Datasets</a>.
   </div>
   {% endif %}
 </main>
 
-{% if runs %}
+{% if page.runs %}
 {# Selection footer: shown only while comparing. #}
 <div data-compare-bar
      class="fixed inset-x-0 bottom-0 z-[70] hidden justify-center px-4 pb-5">
@@ -211,4 +271,8 @@
   })();
 </script>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'explorer/list_filters.js' %}" defer></script>
 {% endblock %}

@@ -1,0 +1,17 @@
+{% comment %}
+A transcript that shows its first ten turns and folds the rest behind a button. Expects `turns`.
+{% endcomment %}
+{% with head=turns|slice:":10" rest=turns|slice:"10:" %}
+{% include "explorer/_transcript_turns.html" with turns=head %}
+{% if rest %}
+<div class="flex justify-center py-2" data-transcript-more>
+  <button type="button" class="cb-btn-secondary cb-btn-sm"
+          onclick="var wrap = this.parentElement; wrap.hidden = true; wrap.nextElementSibling.hidden = false;">
+    Show the other {{ rest|length }} message{{ rest|length|pluralize }}
+  </button>
+</div>
+<div class="flex flex-col gap-3" data-transcript-rest hidden>
+  {% include "explorer/_transcript_turns.html" with turns=rest %}
+</div>
+{% endif %}
+{% endwith %}

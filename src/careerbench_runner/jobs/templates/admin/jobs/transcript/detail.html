@@ -155,7 +155,7 @@
     <strong>{{ chat.persona.slug|default:chat.persona_id }}</strong>
     · {{ chat.status }}
     · {{ chat.message_count }} messages
-    · cost {{ chat.total_cost }}
+    · cost {{ chat.total_cost|default_if_none:"unknown" }}
     <div style="margin-top:4px;">
       Transcript <code>{{ chat.uuid }}</code><br>
       Job <code>{{ chat.parent_job.uuid }}</code> — {{ chat.parent_job.name }}<br>

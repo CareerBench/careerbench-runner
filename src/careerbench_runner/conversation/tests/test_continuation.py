@@ -23,7 +23,7 @@ from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
 class CostReportingSession(TargetSession):
     """A session that reports its own cost, like the Agent SDK does."""
 
-    def __init__(self, cost_per_turn: float) -> None:
+    def __init__(self, cost_per_turn: float | None) -> None:
         self.cost_per_turn = cost_per_turn
         self.prompts: list[str] = []
 
@@ -119,3 +119,25 @@ class ContinuationTests(TestCase):
         # Two persona calls to fill the remaining slots under a cap of 4.
         self.assertEqual(transcript.persona_prompt_tokens, 100)
         self.assertEqual(transcript.persona_completion_tokens, 20)
+
+    def run_fresh_transcript(self, job: SyntheticJob, cost_per_turn: float | None) -> Transcript:
+        transcript = Transcript.objects.create(parent_job=job, persona=self.persona, status=TranscriptStatus.PENDING)
+        session = CostReportingSession(cost_per_turn=cost_per_turn)
+        runner = ConversationRunner(transcript, session=session, llm_client=NeverSatisfiedPersonaLLM())
+        async_to_sync(runner.run)()
+        transcript.refresh_from_db()
+        return transcript
+
+    def test_real_coach_reporting_zero_or_nothing_is_unknown_not_free(self) -> None:
+        target = Target.objects.create(name="coach", interface="openrouter", url="http://coach.test")
+        job = SyntheticJob.objects.create(name="real", target=target)
+
+        for cost_per_turn in (None, 0.0):
+            transcript = self.run_fresh_transcript(job, cost_per_turn)
+            self.assertEqual(transcript.status, TranscriptStatus.COMPLETED)
+            self.assertIsNone(transcript.total_cost)
+
+    def test_echo_coach_that_reports_nothing_is_free(self) -> None:
+        transcript = self.run_fresh_transcript(self.job, cost_per_turn=None)
+
+        self.assertEqual(transcript.total_cost, 0.0)

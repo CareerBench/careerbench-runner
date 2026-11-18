@@ -266,7 +266,7 @@ class NewJobTests(StaffClientMixin, TestCase):
         response = self.client.post("/jobs/new/", self.job_data(target, "review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 conversations")
-        self.assertContains(response, "No AI coach cost")
+        self.assertContains(response, "No advisor cost")
         self.assertContains(response, "Persona")
         self.assertNotContains(response, "Judges")
         self.assertFalse(SyntheticJob.objects.filter(name="first-job").exists())

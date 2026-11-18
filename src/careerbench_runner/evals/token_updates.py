@@ -26,16 +26,21 @@ def cost_for_usage(usage: LLMUsage, model: str, *, batch: bool = False) -> float
 
 
 def stage_usage_updates(usage: LLMUsage, stage: Stage, *, cost: float = 0.0) -> dict:
-    """F()-increment the stage's token columns (and total_cost when ``cost`` is non-zero)."""
+    """F()-increment the stage's token columns, and total_cost (plus applicability_cost for the gate)
+    when ``cost`` is non-zero."""
     deltas = stage_token_deltas(usage)
     prefix = "applicability" if stage == "applicability" else "judge"
     updates = {
         f"{prefix}_prompt_tokens": F(f"{prefix}_prompt_tokens") + deltas["prompt_tokens"],
+        f"{prefix}_cached_tokens": F(f"{prefix}_cached_tokens") + deltas["cached_tokens"],
         f"{prefix}_completion_tokens": F(f"{prefix}_completion_tokens") + deltas["completion_tokens"],
         f"{prefix}_reasoning_tokens": F(f"{prefix}_reasoning_tokens") + deltas["reasoning_tokens"],
     }
-    if cost:
-        updates["total_cost"] = F("total_cost") + cost
+    if not cost:
+        return updates
+    updates["total_cost"] = F("total_cost") + cost
+    if stage == "applicability":
+        updates["applicability_cost"] = F("applicability_cost") + cost
     return updates
 
 

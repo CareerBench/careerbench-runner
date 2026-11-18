@@ -53,7 +53,7 @@ class ConversationRunner:
             or PersonaPromptBuilder(addendum=self.interface.persona_prompt_addendum()),
         )
         self.cost_calculator = cost_calculator or CostCalculator()
-        # Set when the session reports its own cost (Agent SDK); else CostCalculator.
+        # Set when the session reports its own cost; else the advisor's cost is unknown.
         self._backend_cost_usd: float | None = None
 
     @property
@@ -261,17 +261,16 @@ class ConversationRunner:
         if ttft_values:
             self.transcript.avg_ttft_ms = sum(ttft_values) / len(ttft_values)
 
-        if self._backend_cost_usd is not None:
-            # Accumulate: a transcript re-dispatched to continue an existing
-            # conversation keeps the cost of the turns already on the row.
-            self.transcript.total_cost += self._backend_cost_usd
-        else:
-            self.transcript.total_cost = self.cost_calculator.cost_for(
-                prompt_tokens=self.transcript.prompt_tokens,
-                completion_tokens=self.transcript.completion_tokens,
-                cached_tokens=self.transcript.cached_tokens,
-                model_identifier=None,
-            )
+        # Accumulate: a transcript re-dispatched to continue an existing
+        # conversation keeps the cost of the turns already on the row.
+        earlier_cost = self.transcript.total_cost or 0.0
+        reported_cost = self._backend_cost_usd or 0.0
+        total_cost = earlier_cost + reported_cost
+        if total_cost <= 0 and self.interface.key != "echo":
+            # Only the echo advisor calls no model. Any real advisor costs something,
+            # so $0 means the target never told us, and showing it would read as free.
+            total_cost = None
+        self.transcript.total_cost = total_cost
         self.transcript.status = TranscriptStatus.COMPLETED
         self.transcript.completed_at = timezone.now()
         await self._save_transcript()
