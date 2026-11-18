@@ -10,14 +10,14 @@ import io
 import uuid
 from dataclasses import dataclass
 
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 
 from careerbench_runner.content import labels as content_labels
 from careerbench_runner.content.models import ContentSnapshot, EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
 from careerbench_runner.evals.reporting import BucketCounts, pair_buckets
 from careerbench_runner.explorer.bench_queries import eval_confidence, first_label, normalized_labels
-from careerbench_runner.explorer.cost_estimate import format_usd
+from careerbench_runner.explorer.cost_estimate import format_reported_usd, format_usd
 from careerbench_runner.explorer.pricing_display import GradingCost, format_precise_usd, grading_costs
 from careerbench_runner.explorer.queries import (
     RunSummary,
@@ -97,6 +97,7 @@ class RunOverview:
     dataset_conversation_count: int
     dataset_learner_usd: float
     dataset_coach_usd: float
+    dataset_coach_unknown: int
 
     @property
     def content_branch(self) -> str:
@@ -116,7 +117,7 @@ class RunOverview:
 
     @property
     def dataset_total_label(self) -> str:
-        return format_usd(self.dataset_learner_usd + self.dataset_coach_usd)
+        return format_reported_usd(self.dataset_learner_usd + self.dataset_coach_usd, self.dataset_coach_unknown)
 
     @property
     def dataset_learner_label(self) -> str:
@@ -124,7 +125,7 @@ class RunOverview:
 
     @property
     def dataset_coach_label(self) -> str:
-        return format_usd(self.dataset_coach_usd)
+        return format_reported_usd(self.dataset_coach_usd, self.dataset_coach_unknown)
 
 
 def judges_per_eval(run: EvalRun, content_id: uuid.UUID | None) -> int:
@@ -224,6 +225,7 @@ def build_run_overview(run: EvalRun) -> RunOverview:
         conversations=Count("id"),
         learner=Sum("persona_total_cost"),
         coach=Sum("total_cost"),
+        coach_unknown=Count("id", filter=Q(total_cost__isnull=True)),
     )
     return RunOverview(
         summary=summary,
@@ -231,6 +233,7 @@ def build_run_overview(run: EvalRun) -> RunOverview:
         dataset_conversation_count=generation["conversations"],
         dataset_learner_usd=float(generation["learner"] or 0.0),
         dataset_coach_usd=float(generation["coach"] or 0.0),
+        dataset_coach_unknown=generation["coach_unknown"],
     )
 
 
