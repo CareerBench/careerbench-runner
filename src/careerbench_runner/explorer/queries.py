@@ -426,6 +426,19 @@ class RunSummary:
         return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
 
     @property
+    def status_key(self) -> str:
+        """Which runs-list Status filter the run falls under: completed, running or failed."""
+        for key, statuses in RUN_STATUS_FILTERS.items():
+            if self.status in statuses:
+                return key
+        return ""
+
+    @property
+    def search_text(self) -> str:
+        """What the runs list's search box matches: the run, dataset and target names."""
+        return f"{self.name} {self.dataset_name} {self.target_name}".lower()
+
+    @property
     def status_label(self) -> str:
         if self.is_active:
             return "running"
@@ -805,7 +818,7 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
 
 ACTIVE_STATUSES = (JobStatus.PENDING, JobStatus.IN_PROGRESS)
 
-# The status filter tabs on the runs and datasets lists; "running" and "generating" name the same thing.
+# The runs list's Status filter; partial runs count as failed.
 RUN_STATUS_FILTERS = {
     "completed": (JobStatus.COMPLETED,),
     "running": ACTIVE_STATUSES,
@@ -813,27 +826,12 @@ RUN_STATUS_FILTERS = {
 }
 
 
-def list_run_summaries(target_uuid: uuid.UUID | None = None, status: str = "") -> list[RunSummary]:
+def list_run_summaries() -> list[RunSummary]:
+    """Every evaluation run, newest first."""
     runs = EvalRun.objects.select_related(
         "synthetic_job", "synthetic_job__target"
     ).order_by("-created_at")
-    if target_uuid is not None:
-        runs = runs.filter(synthetic_job__target__uuid=target_uuid)
-    if status in RUN_STATUS_FILTERS:
-        runs = runs.filter(status__in=RUN_STATUS_FILTERS[status])
     return [build_run_summary(run) for run in runs]
-
-
-@dataclass
-class TargetFilterOption:
-    uuid: uuid.UUID
-    name: str
-
-
-def run_target_options() -> list[TargetFilterOption]:
-    """Every target some evaluation run graded, for the runs list's Target filter."""
-    targets = Target.objects.filter(jobs__eval_runs__isnull=False).distinct().order_by("name")
-    return [TargetFilterOption(uuid=target.uuid, name=target.name) for target in targets]
 
 
 @dataclass

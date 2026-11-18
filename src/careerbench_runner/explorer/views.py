@@ -45,6 +45,7 @@ from careerbench_runner.explorer.forms import (
 )
 from careerbench_runner.explorer.model_suggestions import model_suggestions
 from careerbench_runner.explorer.pools import ContentPool
+from careerbench_runner.explorer.runs_filters import build_runs_page
 from careerbench_runner.explorer.run_overview import (
     OVERVIEW_TABS,
     build_conversation_rows,
@@ -141,21 +142,9 @@ def home(request: HttpRequest) -> HttpResponse:
 
 @staff_member_required
 def runs_list(request: HttpRequest) -> HttpResponse:
-    status = request.GET.get("status", "")
-    if status not in queries.RUN_STATUS_FILTERS:
-        status = ""
-    target_uuid = parse_uuid_param(request.GET.get("target", ""))
-    summaries = queries.list_run_summaries(target_uuid=target_uuid, status=status)
-    active_jobs = SyntheticJob.objects.active().count()
-
-    base_url = reverse("explorer:runs_list")
-    target_query = f"target={target_uuid}" if target_uuid else ""
     context = {
-        "runs": summaries,
-        "active_jobs": active_jobs,
-        "is_filtered": bool(status or target_uuid),
-        "status_tabs": status_filter_tabs(base_url, RUN_STATUS_CHOICES, status, extra_query=target_query),
-        "target_tabs": target_filter_tabs(base_url, queries.run_target_options(), target_uuid, status),
+        "page": build_runs_page(request.GET),
+        "active_jobs": SyntheticJob.objects.active().count(),
     }
     return render(request, "explorer/runs_list.html", context)
 
@@ -184,27 +173,7 @@ def status_filter_tabs(base_url: str, choices: list[tuple[str, str]], current: s
     return tabs
 
 
-def target_filter_tabs(
-    base_url: str,
-    options: list[queries.TargetFilterOption],
-    current: uuid.UUID | None,
-    status: str,
-) -> list[FilterTab]:
-    """"All" plus one tab per target; each link keeps the status filter."""
-    status_query = f"status={status}" if status else ""
-    all_url = f"{base_url}?{status_query}" if status_query else base_url
-    tabs = [FilterTab(label="All", value="", url=all_url, selected=current is None)]
-    for option in options:
-        params = [f"target={option.uuid}"]
-        if status_query:
-            params.append(status_query)
-        url = f"{base_url}?{'&'.join(params)}"
-        tabs.append(FilterTab(label=option.name, value=str(option.uuid), url=url, selected=option.uuid == current))
-    return tabs
-
-
 DATASET_STATUS_CHOICES = [("All", ""), ("Completed", "completed"), ("Generating", "generating"), ("Failed", "failed")]
-RUN_STATUS_CHOICES = [("All", ""), ("Completed", "completed"), ("Running", "running")]
 
 
 @staff_member_required

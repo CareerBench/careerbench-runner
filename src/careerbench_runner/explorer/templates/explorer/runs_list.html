@@ -1,4 +1,5 @@
 {% extends "explorer/base.html" %}
+{% load static %}
 
 {% block title %}Evaluation runs &middot; {{ explorer_name }}{% endblock %}
 
@@ -17,22 +18,41 @@
   </a>
   {% endif %}
 
-  <div class="flex flex-wrap items-center gap-x-6 gap-y-3 text-[12.5px] text-subtle">
-    {% if target_tabs|length > 1 %}
-    <div class="flex flex-wrap items-center gap-2">
-      <span>Target</span>
-      {% include "explorer/_filter_tabs.html" with tabs=target_tabs aria_label="Filter runs by target" %}
+  {% if page.runs %}
+  <form method="get" class="flex flex-col gap-3" data-runs-filters>
+    <div class="flex flex-wrap items-center gap-2.5">
+      <label class="cb-search">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5F6B6F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span class="cb-sr-only">Search runs</span>
+        <input type="search" name="q" value="{{ page.filters.query }}" placeholder="Search runs by name, dataset or target" autocomplete="off">
+      </label>
+      {% include "explorer/_runs_filter_dropdown.html" with name="target" kind="Target" selected=page.target_label groups=page.target_groups finder="Find a target" only %}
+      {% include "explorer/_runs_filter_dropdown.html" with name="interface" kind="Interface" selected=page.interface_label options=page.interface_options only %}
+      {% include "explorer/_runs_filter_dropdown.html" with name="status" kind="Status" selected=page.status_label options=page.status_options only %}
+      <label class="ml-auto flex items-center gap-2.5 text-[14px] text-subtle">
+        Sort
+        <select name="sort" class="h-[46px] rounded-full border-0 bg-white px-4 text-[14px] text-ink shadow-pill">
+          {% for value, label in page.sort_options %}
+          <option value="{{ value }}"{% if value == page.filters.sort %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <noscript><button type="submit" class="cb-btn-secondary cb-btn-sm">Apply</button></noscript>
     </div>
-    {% endif %}
-    <div class="flex flex-wrap items-center gap-2">
-      <span>Status</span>
-      {% include "explorer/_filter_tabs.html" with tabs=status_tabs aria_label="Filter runs by status" %}
-    </div>
-  </div>
 
-  {% if runs %}
+    <div class="flex flex-wrap items-center gap-2" data-active-filters{% if not page.chips %} hidden{% endif %}>
+      <div class="flex flex-wrap gap-2" data-active-chips>
+        {% for chip in page.chips %}
+        <span class="cb-chip-remove"><span class="font-normal">{{ chip.kind }}</span> {{ chip.label }}</span>
+        {% endfor %}
+      </div>
+      <a href="{% url 'explorer:runs_list' %}" class="cb-link ml-1 text-[13px] font-semibold" data-clear-all>Clear all filters</a>
+    </div>
+  </form>
+
   <div class="flex flex-col gap-4">
-  <div class="flex items-center justify-between gap-3">
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="cb-mono text-[13px] text-subtle"><span data-shown-count>{{ page.shown_count }}</span> of {{ page.total_count }} run{{ page.total_count|pluralize }}</div>
     <div class="flex items-center gap-3">
       <span class="text-[12.5px] text-subtle">Select two or more runs to compare</span>
       <button type="button" data-compare-toggle
@@ -40,14 +60,21 @@
         <span data-compare-label>Compare runs</span>
       </button>
     </div>
-    <div class="cb-mono text-[13px] text-subtle">{{ runs|length }} run{{ runs|length|pluralize }}</div>
+  </div>
+
+  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2" data-empty-state{% if page.shown_count %} hidden{% endif %}>
+    No runs match these filters. <a class="cb-link" href="{% url 'explorer:runs_list' %}" data-clear-all>Clear all filters</a>.
   </div>
 
   <div class="flex flex-col gap-4" data-runs-grid>
-    {% for run in runs %}
+    {% for run in page.runs %}
     {% url 'explorer:run_overview' run.uuid as run_url %}
     <div class="cb-card relative flex cursor-pointer flex-col gap-5 p-[20px_24px] text-left transition duration-200 hover:shadow-lift lg:flex-row"
-         data-run-card data-run-uuid="{{ run.uuid }}" data-run-open="{{ run_url }}">
+         data-run-card data-run-uuid="{{ run.uuid }}" data-run-open="{{ run_url }}"
+         data-search="{{ run.search_text }}" data-target="{{ run.target_uuid|default_if_none:'' }}"
+         data-interface="{{ run.target_interface }}" data-status="{{ run.status_key }}"
+         data-pass="{% if run.pass_pct is not None %}{{ run.pass_pct }}{% endif %}" data-created="{{ run.date|date:'U' }}"
+         {% if run.uuid in page.hidden_uuids %}hidden{% endif %}>
       <div class="flex min-w-0 flex-1 flex-col gap-4">
         <div class="flex items-start gap-3">
           <span data-run-check
@@ -136,10 +163,6 @@
     {% endfor %}
   </div>
   </div>
-  {% elif is_filtered %}
-  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
-    No runs match these filters. <a class="cb-link" href="{% url 'explorer:runs_list' %}">Show all runs</a>.
-  </div>
   {% else %}
   <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
     No evaluation runs yet. {% if perms.jobs.add_evalrun %}<a class="cb-link" href="{% url 'explorer:evaluation_new' %}">Evaluate a dataset</a>,
@@ -150,7 +173,7 @@
   {% endif %}
 </main>
 
-{% if runs %}
+{% if page.runs %}
 {# Selection footer: shown only while comparing. #}
 <div data-compare-bar
      class="fixed inset-x-0 bottom-0 z-[70] hidden justify-center px-4 pb-5">
@@ -248,4 +271,8 @@
   })();
 </script>
 {% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'explorer/runs_filters.js' %}" defer></script>
 {% endblock %}

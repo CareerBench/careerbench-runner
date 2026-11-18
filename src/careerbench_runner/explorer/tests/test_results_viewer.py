@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, patch
 
 from django.contrib.auth import get_user_model
 from django.db.models import Sum
+from django.http import QueryDict
 from django.test import Client, TestCase, override_settings
 
 from careerbench_runner.content.models import EvalDefinition
@@ -16,6 +17,7 @@ from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
 from careerbench_runner.evals.tests.test_gates import PANEL_GATE, GateRunFixture
 from careerbench_runner.explorer import queries
 from careerbench_runner.explorer.pricing_display import run_grading_cost
+from careerbench_runner.explorer.runs_filters import build_runs_page
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES, ExplorerFixtureMixin
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, Message, SyntheticJob, Transcript
@@ -183,6 +185,56 @@ class PassRateTests(ExplorerFixtureMixin, TestCase):
         self.assertIsNone(queries.best_pass_pct_for_job(fresh))
 
 
+class RunsListFilterTests(ExplorerFixtureMixin, TestCase):
+    """run-1 (100%) and still-judging (ungraded) grade the default target; other-run (0%) grades other-coach."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.default_target = self.job.target
+        self.other_target = Target.objects.create(
+            name="other-coach", interface="echo", url="http://other.invalid", status=TargetStatus.READY
+        )
+        other_job = SyntheticJob.objects.create(name="other-data", status=JobStatus.COMPLETED, target=self.other_target)
+        add_graded_run(other_job, self.transcript, self.eval_def, name="other-run", passed=False)
+        EvalRun.objects.create(name="still-judging", status=JobStatus.IN_PROGRESS, synthetic_job=self.job)
+
+    def shown_names(self, query_string: str) -> list[str]:
+        page = build_runs_page(QueryDict(query_string))
+        return [run.name for run in page.runs if run.uuid not in page.hidden_uuids]
+
+    def test_picks_in_one_dropdown_widen_and_other_filters_narrow(self) -> None:
+        both_targets = f"target={self.default_target.uuid}&target={self.other_target.uuid}"
+        self.assertCountEqual(self.shown_names(both_targets), ["run-1", "other-run", "still-judging"])
+
+        running_on_default = f"target={self.default_target.uuid}&status=running"
+        self.assertEqual(self.shown_names(running_on_default), ["still-judging"])
+
+        self.assertEqual(self.shown_names("q=OTHER-COACH"), ["other-run"])
+        self.assertEqual(self.shown_names("q=other-data&status=running"), [])
+
+    def test_option_counts_are_totals_and_unused_targets_go_last(self) -> None:
+        Target.objects.create(name="aaa-unused", interface="echo", url="http://unused.invalid", status=TargetStatus.READY)
+
+        page = build_runs_page(QueryDict("status=failed"))
+
+        echo_options = [option for group in page.target_groups for option in group.options]
+        counts = {option.label: option.count for option in echo_options}
+        self.assertEqual(counts, {self.default_target.name: 2, "other-coach": 1, "aaa-unused": 0})
+        self.assertEqual(echo_options[-1].label, "aaa-unused")
+        status_counts = {option.value: option.count for option in page.status_options}
+        self.assertEqual(status_counts, {"completed": 2, "running": 1, "failed": 0})
+
+    def test_pass_rate_sorts_put_ungraded_runs_last(self) -> None:
+        self.assertEqual(self.shown_names("sort=pass_desc"), ["run-1", "other-run", "still-judging"])
+        self.assertEqual(self.shown_names("sort=pass_asc"), ["other-run", "run-1", "still-judging"])
+
+    def test_a_target_that_no_longer_exists_does_not_filter(self) -> None:
+        page = build_runs_page(QueryDict(f"target={uuid.uuid4()}"))
+
+        self.assertEqual(page.shown_count, 3)
+        self.assertEqual(page.chips, [])
+
+
 @override_settings(STORAGES=_TEST_STORAGES)
 class ResultsViewerPageTests(ExplorerFixtureMixin, TestCase):
     def setUp(self) -> None:
@@ -227,21 +279,14 @@ class ResultsViewerPageTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, "Show the other 2 messages")
         self.assertContains(response, "Message 12")
 
-    def test_the_runs_list_filters_by_status_and_target(self) -> None:
+    def test_the_runs_list_opens_filtered_from_the_url(self) -> None:
         EvalRun.objects.create(name="still-judging", status=JobStatus.IN_PROGRESS, synthetic_job=self.job)
-        other_target = Target.objects.create(
-            name="other-coach", interface="echo", url="http://other.invalid", status=TargetStatus.READY
-        )
-        other_job = SyntheticJob.objects.create(name="other-data", status=JobStatus.COMPLETED, target=other_target)
-        EvalRun.objects.create(name="other-run", status=JobStatus.COMPLETED, synthetic_job=other_job)
 
-        running = self.client.get("/runs/?status=running")
-        self.assertContains(running, ">still-judging<")
-        self.assertNotContains(running, ">run-1<")
+        response = self.client.get("/runs/?status=running")
 
-        by_target = self.client.get(f"/runs/?target={other_target.uuid}")
-        self.assertContains(by_target, ">other-run<")
-        self.assertNotContains(by_target, ">run-1<")
+        page = response.context["page"]
+        self.assertEqual(page.shown_count, 1)
+        self.assertEqual(page.total_count, 2)
 
     def test_the_run_overview_shows_each_evals_reach_and_cost(self) -> None:
         record_priced_tokens(self.run)
