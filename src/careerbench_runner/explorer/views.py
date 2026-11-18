@@ -45,7 +45,13 @@ from careerbench_runner.explorer.forms import (
 )
 from careerbench_runner.explorer.model_suggestions import model_suggestions
 from careerbench_runner.explorer.pools import ContentPool
-from careerbench_runner.explorer.run_overview import OVERVIEW_TABS, build_run_overview, run_csv
+from careerbench_runner.explorer.run_overview import (
+    OVERVIEW_TABS,
+    build_conversation_rows,
+    build_eval_rows,
+    build_run_overview,
+    run_csv,
+)
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
@@ -63,6 +69,10 @@ class NextStep:
 
 
 def _is_htmx(request: HttpRequest) -> bool:
+    # Going back to a page htmx no longer has cached re-requests it with HX-Request set, but it
+    # needs the whole page, not the fragment a tab or filter swap would get.
+    if request.headers.get("HX-History-Restore-Request") == "true":
+        return False
     return request.headers.get("HX-Request") == "true"
 
 
@@ -74,6 +84,21 @@ def _get_run(run_uuid: uuid.UUID) -> EvalRun:
     return get_object_or_404(
         EvalRun.objects.select_related("synthetic_job"), uuid=run_uuid
     )
+
+
+RUN_TABS_TARGET = "run-tabs"
+
+
+def render_run_page(request: HttpRequest, run: EvalRun, run_tab: str, context: dict) -> HttpResponse:
+    """One tab of a run's page: only the tab bar and its content when htmx switches tabs, else the whole page."""
+    context["run"] = run
+    context["run_tab"] = run_tab
+    if _is_htmx(request) and _hx_target(request) == RUN_TABS_TARGET:
+        return render(request, "explorer/_run_tabs.html", context)
+    overview = build_run_overview(run)
+    context["overview"] = overview
+    context["summary"] = overview.summary
+    return render(request, "explorer/run_overview.html", context)
 
 
 def _parse_run_uuids(raw: str) -> list[uuid.UUID]:
@@ -297,9 +322,11 @@ def run_overview(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
     tab = request.GET.get("tab", "evals")
     if tab not in OVERVIEW_TABS:
         tab = "evals"
-    overview = build_run_overview(run, tab=tab)
-    context = {"overview": overview, "summary": overview.summary, "tab": tab}
-    return render(request, "explorer/run_overview.html", context)
+    if tab == "conversations":
+        context = {"conversation_rows": build_conversation_rows(run)}
+    else:
+        context = {"eval_rows": build_eval_rows(run)}
+    return render_run_page(request, run, tab, context)
 
 
 @staff_member_required
@@ -332,13 +359,9 @@ def grid(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
     run = _get_run(run_uuid)
     sort = request.GET.get("sort", "catalog")
     grid_vm = queries.build_grid(run, sort=sort)
-    if not _is_htmx(request):
-        template = "explorer/grid.html"
-    elif _hx_target(request) == "run-body":
-        template = "explorer/_grid_view.html"
-    else:
-        template = "explorer/_grid_body.html"
-    return render(request, template, {"grid": grid_vm})
+    if _is_htmx(request) and _hx_target(request) != RUN_TABS_TARGET:
+        return render(request, "explorer/_grid_body.html", {"grid": grid_vm})
+    return render_run_page(request, run, "grid", {"grid": grid_vm})
 
 
 @staff_member_required
@@ -376,11 +399,9 @@ def evals(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
         "goal_summary": page.goal_summary,
         "filter_qs": page.filter_qs,
     }
-    if not _is_htmx(request):
-        template = "explorer/evals.html"
-    elif _hx_target(request) == "run-body":
-        template = "explorer/_evals_view.html"
-    elif _hx_target(request) == "evals-panel":
+    if not _is_htmx(request) or _hx_target(request) == RUN_TABS_TARGET:
+        return render_run_page(request, run, "criteria", context)
+    if _hx_target(request) == "evals-panel":
         template = "explorer/_evals_panel.html"
     elif tab == "deterministic":
         template = "explorer/_deterministic_body.html"

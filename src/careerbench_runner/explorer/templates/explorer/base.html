@@ -76,7 +76,7 @@
       }
     });
 
-    // Grid matrix zoom (buttons live inside the swappable #run-body, so the
+    // Grid matrix zoom (buttons live inside the swappable #run-tabs, so the
     // function must be defined once at page level).
     function matrixZoom(delta) {
       var el = document.getElementById('grid-scroll');
@@ -85,32 +85,6 @@
       var next = Math.max(16, Math.min(96, cur + delta));
       el.style.setProperty('--cell-size', next + 'px');
     }
-
-    // The run nav-header stays put while htmx swaps #run-body / #evals-body, so
-    // active-state styling for the tabs is re-synced here from the request path.
-    document.body.addEventListener('htmx:afterOnLoad', function (evt) {
-      var path = (evt.detail && evt.detail.pathInfo && evt.detail.pathInfo.requestPath) || '';
-      var isGrid = path.indexOf('/grid/') !== -1;
-      var isEvals = path.indexOf('/evals/') !== -1;
-      if (!isGrid && !isEvals) return;
-
-      document.querySelectorAll('[data-view-tab]').forEach(function (el) {
-        var on = el.getAttribute('data-view-tab') === (isEvals ? 'evals' : 'grid');
-        el.setAttribute('aria-current', on ? 'page' : 'false');
-      });
-
-      if (!isEvals) return;
-      var isDet = path.indexOf('tab=deterministic') !== -1;
-      document.querySelectorAll('[data-tab]').forEach(function (el) {
-        var on = el.getAttribute('data-tab') === (isDet ? 'deterministic' : 'llm');
-        el.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      var toolbar = document.getElementById('evals-toolbar');
-      var sort = document.getElementById('evals-sort');
-      // Keep the goal filter visible on both tabs; only hide Sort on det.
-      if (sort) sort.classList.toggle('hidden', isDet);
-      else if (toolbar) toolbar.classList.toggle('hidden', isDet);
-    });
   </script>
   {% block scripts %}{% endblock %}
 </body>

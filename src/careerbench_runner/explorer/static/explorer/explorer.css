@@ -708,7 +708,7 @@ input[type="radio"] { accent-color: var(--accent); }
 .cb-counts a.is-active { background: var(--accent-soft); font-weight: 600; }
 .cb-counts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Run header tabs: active state follows aria-current / aria-pressed, which the page script re-syncs after htmx swaps. */
+/* Run page tabs: the server marks the active one with aria-current, re-rendering the bar on every tab swap. */
 [data-view-tab] { border-bottom: 2px solid transparent; color: var(--subtle); }
 [data-view-tab][aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
 

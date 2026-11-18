@@ -250,6 +250,12 @@ class ResultsViewerPageTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, "1 of 1 conversation")
         self.assertContains(response, "No gate &middot; always applies")
 
+    def test_going_back_to_an_uncached_tab_gets_the_whole_page(self) -> None:
+        response = self.client.get(
+            f"/runs/{self.run.uuid}/grid/", HTTP_HX_REQUEST="true", HTTP_HX_HISTORY_RESTORE_REQUEST="true"
+        )
+        self.assertContains(response, "What was run")
+
     def test_the_run_overview_conversations_tab_links_each_conversation(self) -> None:
         response = self.client.get(f"/runs/{self.run.uuid}/overview/?tab=conversations")
         self.assertContains(response, f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")

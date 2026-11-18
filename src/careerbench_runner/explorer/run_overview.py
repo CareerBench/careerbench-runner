@@ -8,7 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 
 from django.db.models import Sum
 
@@ -96,8 +96,6 @@ class RunOverview:
     content_version: str
     dataset_learner_usd: float
     dataset_coach_usd: float
-    eval_rows: list[EvalOverviewRow] = field(default_factory=list)
-    conversation_rows: list[ConversationOverviewRow] = field(default_factory=list)
 
     @property
     def dataset_total_label(self) -> str:
@@ -206,24 +204,19 @@ def build_conversation_rows(run: EvalRun) -> list[ConversationOverviewRow]:
     return rows
 
 
-def build_run_overview(run: EvalRun, tab: str = "evals") -> RunOverview:
-    """The overview page; only the active tab's table is built."""
+def build_run_overview(run: EvalRun) -> RunOverview:
+    """The run page above its tabs: what was run, what it cost, and the headline metrics."""
     summary = build_run_summary(run, with_extremes=False)
     generation = run.synthetic_job.transcripts.aggregate(
         learner=Sum("persona_total_cost"),
         coach=Sum("total_cost"),
     )
-    overview = RunOverview(
+    return RunOverview(
         summary=summary,
         content_version=content_version_at(run.created_at),
         dataset_learner_usd=float(generation["learner"] or 0.0),
         dataset_coach_usd=float(generation["coach"] or 0.0),
     )
-    if tab == "conversations":
-        overview.conversation_rows = build_conversation_rows(run)
-    else:
-        overview.eval_rows = build_eval_rows(run)
-    return overview
 
 
 # ---------------------------------------------------------------------------

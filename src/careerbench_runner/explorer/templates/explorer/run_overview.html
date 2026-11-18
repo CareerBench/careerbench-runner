@@ -3,7 +3,6 @@
 {% block title %}{{ summary.name }} &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
-{% url 'explorer:run_overview' summary.uuid as overview_url %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-5 px-10 pb-[72px] pt-6">
   <div>
     <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
@@ -26,8 +25,6 @@
       <div class="flex flex-wrap items-center gap-2">
         <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:runs_list' %}?target={{ summary.target_uuid }}"
            title="Pick another run of the same target on the runs list, then Compare">Compare with another run</a>
-        <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:run_export_csv' summary.uuid %}{% if tab == 'conversations' %}?by=conversation{% endif %}"
-           title="Tokens and derived gate / judge dollars for every row in the table below">Export CSV</a>
         <button type="button" class="cb-btn-secondary cb-btn-sm"
                 hx-get="{% url 'explorer:run_detail' summary.uuid %}"
                 hx-target="#modal-root" hx-swap="innerHTML">Run details</button>
@@ -122,25 +119,8 @@
     </div>
   </div>
 
-  <div>
-    <nav class="flex flex-wrap items-center gap-[18px] border-b border-line" aria-label="Run views">
-      <a href="{{ overview_url }}"
-         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if tab == 'evals' %}border-ink font-semibold text-ink{% else %}border-transparent text-subtle hover:text-ink{% endif %}"
-         {% if tab == 'evals' %}aria-current="page"{% endif %}>By eval</a>
-      <a href="{% url 'explorer:grid' summary.uuid %}"
-         class="border-b-2 border-transparent px-1 py-2.5 text-[13.5px] text-subtle hover:text-ink">Persona &times; goal</a>
-      <a href="{{ overview_url }}?tab=conversations"
-         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if tab == 'conversations' %}border-ink font-semibold text-ink{% else %}border-transparent text-subtle hover:text-ink{% endif %}"
-         {% if tab == 'conversations' %}aria-current="page"{% endif %}>Conversations</a>
-      <a href="{% url 'explorer:evals' summary.uuid %}"
-         class="border-b-2 border-transparent px-1 py-2.5 text-[13.5px] text-subtle hover:text-ink">Criteria detail</a>
-    </nav>
-
-    {% if tab == "conversations" %}
-    {% include "explorer/_run_overview_conversations.html" with rows=overview.conversation_rows run_uuid=summary.uuid %}
-    {% else %}
-    {% include "explorer/_run_overview_evals.html" with rows=overview.eval_rows run_uuid=summary.uuid %}
-    {% endif %}
+  <div id="run-tabs">
+    {% include "explorer/_run_tabs.html" %}
   </div>
 </main>
 {% endblock %}
