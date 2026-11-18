@@ -1,0 +1,65 @@
+{% comment %}
+The run overview's "By eval" table. Expects rows (run_overview.EvalOverviewRow list) and run_uuid.
+{% endcomment %}
+{% if rows %}
+<div class="mt-4 overflow-x-auto cb-card">
+  <table class="w-full text-left text-[13px]">
+    <thead>
+      <tr class="font-mono border-b border-line text-[10.5px] uppercase tracking-[.05em] text-subtle">
+        <th class="px-[22px] py-3">Eval</th>
+        <th class="px-3 py-3">Skill area</th>
+        <th class="px-3 py-3">Judge confidence</th>
+        <th class="px-3 py-3">Applied to</th>
+        <th class="px-3 py-3">Pass rate</th>
+        <th class="px-3 py-3 text-right"><span class="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#D9A55B]" aria-hidden="true"></span>Gate cost</th>
+        <th class="px-[22px] py-3 text-right"><span class="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-[#A9772F]" aria-hidden="true"></span>Judge cost</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="border-b border-divider last:border-0 hover:bg-tint">
+        <td class="px-[22px] py-3">
+          {% if row.content_id %}
+          <button type="button" class="text-left font-semibold text-ink hover:underline"
+                  hx-get="{% url 'explorer:eval_definition' run_uuid row.content_id %}"
+                  hx-target="#modal-root" hx-swap="innerHTML">{{ row.name }}</button>
+          {% else %}
+          <span class="font-semibold text-ink">{{ row.name }}</span>
+          {% endif %}
+        </td>
+        <td class="px-3 py-3">
+          {% if row.skill_area %}<span class="inline-flex items-center gap-1.5 rounded-full bg-chip px-2.5 py-1 text-[11.5px] text-ink-2"><span class="h-1.5 w-1.5 rounded-full bg-dot" aria-hidden="true"></span>{{ row.skill_area }}</span>{% else %}<span class="text-subtle">&mdash;</span>{% endif %}
+        </td>
+        <td class="px-3 py-3 text-ink-2">{{ row.confidence_label|default:"—" }}</td>
+        <td class="px-3 py-3 text-ink-2">{{ row.applied }} of {{ row.buckets.tasks_total }} conversation{{ row.buckets.tasks_total|pluralize }}</td>
+        <td class="px-3 py-3">
+          <div class="flex items-center gap-2.5">
+            <div class="h-1.5 w-[90px] overflow-hidden rounded-full bg-track" aria-hidden="true">
+              <div class="h-full rounded-full" style="width:{{ row.pass_pct|default:0 }}%;background:{{ row.pass_bar_color }};"></div>
+            </div>
+            <span class="w-[42px] text-right font-semibold text-ink">{% if row.pass_pct is not None %}{{ row.pass_pct }}%{% else %}&mdash;{% endif %}</span>
+            <span class="text-[11.5px] text-subtle">{{ row.buckets.passed }}/{{ row.buckets.judged }}</span>
+          </div>
+        </td>
+        <td class="px-3 py-3 text-right">
+          {% if row.gated %}
+          <div class="font-mono text-[12.5px] font-semibold text-ink">{{ row.gate_label }}</div>
+          <div class="text-[11px] text-subtle">{{ row.grading.gate_checks }} check{{ row.grading.gate_checks|pluralize }}</div>
+          {% else %}
+          <div class="text-subtle">&mdash;</div>
+          <div class="text-[11px] text-subtle">No gate &middot; always applies</div>
+          {% endif %}
+        </td>
+        <td class="px-[22px] py-3 text-right">
+          <div class="font-mono text-[12.5px] font-semibold text-ink">{{ row.judges_label }}</div>
+          <div class="text-[11px] text-subtle">{{ row.grading.judge_calls }} call{{ row.grading.judge_calls|pluralize }} &middot; {{ row.judges_note }}</div>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+<p class="mt-2 text-[12px] text-subtle">All {{ rows|length }} eval{{ rows|length|pluralize }}, lowest pass rate first. Costs are derived from the recorded tokens at today's prices.</p>
+{% else %}
+<div class="mt-4 py-10 text-center text-sm text-subtle">No eval results recorded for this run yet.</div>
+{% endif %}

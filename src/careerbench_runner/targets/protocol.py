@@ -43,8 +43,9 @@ class AdvisorTurn:
     counts (``prompt_tokens``, ``completion_tokens`` or ``response_tokens``,
     ``cached_tokens``), ``latency_data`` timing (``ttft_ms``, ``total_duration_ms``,
     ``token_stats``). ``events`` are tool calls and similar, persisted as
-    ``TranscriptEvent`` rows; ``cost_usd`` lets a session report its own cost
-    instead of the token-price estimate. Identifiers a session wants kept (its
+    ``TranscriptEvent`` rows; ``cost_usd`` is what the reply cost in USD, when the
+    session knows it. A conversation where no turn reports one records the AI coach's
+    cost as unknown (shown as "unknown"), never $0. Identifiers a session wants kept (its
     user, chat or agent session) go on ``Transcript.session_ref``, written by the
     session itself.
     """

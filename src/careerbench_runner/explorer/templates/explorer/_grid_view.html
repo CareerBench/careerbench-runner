@@ -1,40 +1,38 @@
 {% comment %}
-Persona x Goal body. Swapped into #run-body when the grid tab is selected.
-Owns its own scroll region so the matrix sticky headers pin correctly.
+The run page's Persona x Goal tab. The matrix scrolls inside its own box, capped at the
+viewport's height, so its sticky persona and goal headers stay pinned.
 {% endcomment %}
-<div class="flex min-h-0 flex-1 flex-col">
-  <div class="flex flex-wrap items-center gap-3.5 px-10 py-3">
-    <span class="inline-flex items-center gap-2">
-      <label class="text-xs text-subtle">Sort</label>
-      <select name="sort"
-              class="rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-ink"
-              hx-get="{% url 'explorer:grid' grid.run.uuid %}"
-              hx-target="#grid-body" hx-swap="innerHTML" hx-trigger="change">
-        <option value="catalog" {% if grid.sort == "catalog" %}selected{% endif %}>catalog order</option>
-        <option value="persona_desc" {% if grid.sort == "persona_desc" %}selected{% endif %}>persona pass &darr;</option>
-        <option value="persona_asc" {% if grid.sort == "persona_asc" %}selected{% endif %}>persona pass &uarr;</option>
-        <option value="goal_desc" {% if grid.sort == "goal_desc" %}selected{% endif %}>goal pass &darr;</option>
-        <option value="goal_asc" {% if grid.sort == "goal_asc" %}selected{% endif %}>goal pass &uarr;</option>
-      </select>
-    </span>
-    <span class="inline-flex items-center gap-2">
-      <span class="text-xs text-subtle">zoom</span>
-      <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(-6)">&minus;</button>
-      <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(6)">+</button>
-    </span>
-    <span class="flex-1"></span>
-    <span class="inline-flex items-center gap-2">
-      <span class="text-[11px] font-semibold text-fail-dot">fail</span>
-      <span class="h-3 w-[88px] rounded-md bg-gradient-to-r from-fail-dot via-[#E4DECE] to-pass-dot"></span>
-      <span class="text-[11px] font-semibold text-pass-dot">pass</span>
-      <span class="ml-1 h-3 w-3 rounded-sm bg-na-dot"></span>
-      <span class="text-[11px] text-subtle">N/A</span>
-    </span>
-  </div>
+<div class="flex flex-wrap items-center gap-3.5 py-3">
+  <span class="inline-flex items-center gap-2">
+    <label class="text-xs text-subtle">Sort</label>
+    <select name="sort"
+            class="rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] text-ink"
+            hx-get="{% url 'explorer:grid' grid.run.uuid %}"
+            hx-target="#grid-body" hx-swap="innerHTML" hx-trigger="change">
+      <option value="catalog" {% if grid.sort == "catalog" %}selected{% endif %}>catalog order</option>
+      <option value="persona_desc" {% if grid.sort == "persona_desc" %}selected{% endif %}>persona pass &darr;</option>
+      <option value="persona_asc" {% if grid.sort == "persona_asc" %}selected{% endif %}>persona pass &uarr;</option>
+      <option value="goal_desc" {% if grid.sort == "goal_desc" %}selected{% endif %}>goal pass &darr;</option>
+      <option value="goal_asc" {% if grid.sort == "goal_asc" %}selected{% endif %}>goal pass &uarr;</option>
+    </select>
+  </span>
+  <span class="inline-flex items-center gap-2">
+    <span class="text-xs text-subtle">zoom</span>
+    <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(-6)">&minus;</button>
+    <button class="inline-flex items-center rounded-lg border border-line bg-white px-3 py-1.5 text-[12.5px] font-semibold" type="button" onclick="matrixZoom(6)">+</button>
+  </span>
+  <span class="flex-1"></span>
+  <span class="inline-flex items-center gap-2">
+    <span class="text-[11px] font-semibold text-fail-dot">fail</span>
+    <span class="h-3 w-[88px] rounded-md bg-gradient-to-r from-fail-dot via-[#E4DECE] to-pass-dot"></span>
+    <span class="text-[11px] font-semibold text-pass-dot">pass</span>
+    <span class="ml-1 h-3 w-3 rounded-sm bg-na-dot"></span>
+    <span class="text-[11px] text-subtle">N/A</span>
+  </span>
+</div>
 
-  <div class="min-h-0 flex-1 overflow-auto px-10 pb-10" id="grid-scroll" style="--cell-size:48px;">
-    <div id="grid-body">
-      {% include "explorer/_grid_body.html" %}
-    </div>
+<div class="max-h-[calc(100vh-120px)] overflow-auto" id="grid-scroll" style="--cell-size:48px;">
+  <div id="grid-body">
+    {% include "explorer/_grid_body.html" %}
   </div>
 </div>

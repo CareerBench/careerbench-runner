@@ -342,7 +342,10 @@ def materialize_judge_rows(
 
 
 def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
-    """Record one judge call's verdict, or its failure, on its row."""
+    """Record one judge call's verdict (and usage), or its failure, on its row."""
+    from careerbench_runner.evals.token_updates import cost_for_usage, stage_usage_updates
+    from careerbench_runner.llm.usage import LLMUsage
+
     now = timezone.now()
     if isinstance(outcome, BaseException):
         logger.error(
@@ -359,14 +362,17 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             reasoning=f"Judge call or parse failed: {outcome}",
             completed_at=now,
         )
-    else:
-        EvalResult.objects.filter(pk=result.pk).update(
-            status=EvalResultStatus.COMPLETED,
-            passed=outcome.passed,
-            error=False,
-            reasoning=outcome.reasoning.strip(),
-            completed_at=now,
-        )
+        return
+    verdict, usage = outcome if isinstance(outcome, tuple) else (outcome, LLMUsage())
+    cost = cost_for_usage(usage, result.judge_model or "")
+    EvalResult.objects.filter(pk=result.pk).update(
+        status=EvalResultStatus.COMPLETED,
+        passed=verdict.passed,
+        error=False,
+        reasoning=verdict.reasoning.strip(),
+        completed_at=now,
+        **stage_usage_updates(usage, "judge", cost=cost),
+    )
 
 
 class EvalPairExecutor:
@@ -386,7 +392,9 @@ class EvalPairExecutor:
 
         transcript_text = format_transcript(stub.transcript)
         try:
-            app = async_to_sync(run_gate)(stub.eval_definition.applicability_body, transcript_text, gates)
+            app, gate_usage, gate_cost = async_to_sync(run_gate)(
+                stub.eval_definition.applicability_body, transcript_text, gates
+            )
         except Exception as exc:
             logger.exception(
                 "Applicability failed transcript=%s eval=%s",
@@ -407,6 +415,7 @@ class EvalPairExecutor:
             stub.refresh_from_db()
             return stub
 
+        gate_updates = self._applicability_usage_updates(gate_usage, gate_cost)
         if not app.applicable:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
@@ -417,15 +426,33 @@ class EvalPairExecutor:
                 passed=None,
                 error=False,
                 completed_at=timezone.now(),
+                **gate_updates,
             )
             stub.refresh_from_db()
             return stub
 
         app_reasoning = app.reasoning.strip()
+        if gate_updates:
+            EvalResult.objects.filter(pk=stub.pk).update(**gate_updates)
+            stub.refresh_from_db()
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
         stub.refresh_from_db()
         return stub
+
+    @staticmethod
+    def _applicability_usage_updates(usage: Any, cost: float) -> dict:
+        from careerbench_runner.evals.token_updates import stage_usage_updates
+        from careerbench_runner.llm.usage import LLMUsage
+
+        if not isinstance(usage, LLMUsage) or (
+            usage.input_tokens == 0
+            and usage.output_tokens == 0
+            and usage.cache_read_input_tokens == 0
+            and usage.reasoning_tokens == 0
+        ):
+            return {}
+        return stage_usage_updates(usage, "applicability", cost=cost)
 
     @staticmethod
     def _run_judges_parallel(
@@ -669,8 +696,14 @@ class EvalRunRetrievalService:
             passed=result.passed,
             error=result.error,
             reasoning=result.reasoning or None,
-            prompt_tokens=result.prompt_tokens,
-            completion_tokens=result.completion_tokens,
+            applicability_prompt_tokens=result.applicability_prompt_tokens,
+            applicability_cached_tokens=result.applicability_cached_tokens,
+            applicability_completion_tokens=result.applicability_completion_tokens,
+            applicability_reasoning_tokens=result.applicability_reasoning_tokens,
+            judge_prompt_tokens=result.judge_prompt_tokens,
+            judge_cached_tokens=result.judge_cached_tokens,
+            judge_completion_tokens=result.judge_completion_tokens,
+            judge_reasoning_tokens=result.judge_reasoning_tokens,
             created_at=result.created_at,
             completed_at=result.completed_at,
         )

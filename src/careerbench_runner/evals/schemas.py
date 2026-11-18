@@ -141,8 +141,14 @@ class EvalResultItemSchema(Schema):
     passed: bool | None = None
     error: bool = False
     reasoning: str | None = None
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
+    applicability_prompt_tokens: int = 0
+    applicability_cached_tokens: int = 0
+    applicability_completion_tokens: int = 0
+    applicability_reasoning_tokens: int = 0
+    judge_prompt_tokens: int = 0
+    judge_cached_tokens: int = 0
+    judge_completion_tokens: int = 0
+    judge_reasoning_tokens: int = 0
     created_at: datetime
     completed_at: datetime | None = None
 

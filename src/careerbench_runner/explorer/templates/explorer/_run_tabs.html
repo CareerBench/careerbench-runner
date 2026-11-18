@@ -1,0 +1,44 @@
+{% comment %}
+The run page's tab bar and the active tab's content, swapped as one into #run-tabs so the bar's
+active tab always matches what's below it. Expects:
+  run      the EvalRun
+  run_tab  "evals" | "conversations" | "grid" | "criteria"
+  plus the active tab's own context: eval_rows, conversation_rows, grid, or the criteria view's.
+{% endcomment %}
+{% url 'explorer:run_overview' run.uuid as overview_url %}
+{% url 'explorer:grid' run.uuid as grid_url %}
+{% url 'explorer:evals' run.uuid as criteria_url %}
+<div class="flex flex-wrap items-center gap-3 border-b border-line">
+  <nav class="flex flex-wrap items-center gap-[18px]" aria-label="Run views">
+    <a data-view-tab="evals" class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+       {% if run_tab == "evals" %}aria-current="page"{% endif %}
+       href="{{ overview_url }}" hx-get="{{ overview_url }}"
+       hx-target="#run-tabs" hx-swap="innerHTML" hx-push-url="true">By eval</a>
+    <a data-view-tab="grid" class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+       {% if run_tab == "grid" %}aria-current="page"{% endif %}
+       href="{{ grid_url }}" hx-get="{{ grid_url }}"
+       hx-target="#run-tabs" hx-swap="innerHTML" hx-push-url="true">Persona &times; goal</a>
+    <a data-view-tab="conversations" class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+       {% if run_tab == "conversations" %}aria-current="page"{% endif %}
+       href="{{ overview_url }}?tab=conversations" hx-get="{{ overview_url }}?tab=conversations"
+       hx-target="#run-tabs" hx-swap="innerHTML" hx-push-url="true">Conversations</a>
+    <a data-view-tab="criteria" class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+       {% if run_tab == "criteria" %}aria-current="page"{% endif %}
+       href="{{ criteria_url }}" hx-get="{{ criteria_url }}"
+       hx-target="#run-tabs" hx-swap="innerHTML" hx-push-url="true">Criteria detail</a>
+  </nav>
+  <div class="flex-1"></div>
+  <a class="cb-btn-secondary cb-btn-sm mb-1.5"
+     href="{% url 'explorer:run_export_csv' run.uuid %}{% if run_tab == 'conversations' %}?by=conversation{% endif %}"
+     title="Tokens and derived gate / judge dollars per {% if run_tab == 'conversations' %}conversation{% else %}eval{% endif %}">Export CSV</a>
+</div>
+
+{% if run_tab == "conversations" %}
+{% include "explorer/_run_overview_conversations.html" with rows=conversation_rows run_uuid=run.uuid %}
+{% elif run_tab == "grid" %}
+{% include "explorer/_grid_view.html" %}
+{% elif run_tab == "criteria" %}
+{% include "explorer/_evals_view.html" %}
+{% else %}
+{% include "explorer/_run_overview_evals.html" with rows=eval_rows run_uuid=run.uuid %}
+{% endif %}

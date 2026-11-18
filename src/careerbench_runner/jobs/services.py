@@ -369,6 +369,10 @@ class JobRetrievalService:
             messages=Sum("message_count"),
             prompt=Sum("prompt_tokens"),
             completion=Sum("completion_tokens"),
+            persona_prompt=Sum("persona_prompt_tokens"),
+            persona_completion=Sum("persona_completion_tokens"),
+            persona_cached=Sum("persona_cached_tokens"),
+            persona_reasoning=Sum("persona_reasoning_tokens"),
         )
         ttft_vals = [
             t.avg_ttft_ms
@@ -382,6 +386,10 @@ class JobRetrievalService:
             avg_ttft_ms=avg_ttft,
             prompt_tokens=agg["prompt"] or 0,
             completion_tokens=agg["completion"] or 0,
+            persona_prompt_tokens=agg["persona_prompt"] or 0,
+            persona_completion_tokens=agg["persona_completion"] or 0,
+            persona_cached_tokens=agg["persona_cached"] or 0,
+            persona_reasoning_tokens=agg["persona_reasoning"] or 0,
         )
 
     def _transcript_to_schema(
@@ -394,6 +402,10 @@ class JobRetrievalService:
                 avg_ttft_ms=transcript.avg_ttft_ms,
                 prompt_tokens=transcript.prompt_tokens,
                 completion_tokens=transcript.completion_tokens,
+                persona_prompt_tokens=transcript.persona_prompt_tokens,
+                persona_completion_tokens=transcript.persona_completion_tokens,
+                persona_cached_tokens=transcript.persona_cached_tokens,
+                persona_reasoning_tokens=transcript.persona_reasoning_tokens,
             )
         messages = None
         if include_messages:
@@ -509,5 +521,10 @@ class JobResumeService:
         transcript.completion_tokens = 0
         transcript.cached_tokens = 0
         transcript.total_cost = 0.0
+        transcript.persona_prompt_tokens = 0
+        transcript.persona_completion_tokens = 0
+        transcript.persona_cached_tokens = 0
+        transcript.persona_reasoning_tokens = 0
+        transcript.persona_total_cost = 0.0
         transcript.avg_ttft_ms = None
         transcript.save()

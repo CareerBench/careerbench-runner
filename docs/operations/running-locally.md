@@ -138,10 +138,12 @@ shared Docker network.
 ## Keeping costs down
 
 The Explorer's review step names every party that will bill a job before it starts.
-The runner does not add the bill up for you: a transcript's `total_cost` covers the
-advisor only (the token price for `anthropic`, OpenRouter's figure for `openrouter`,
-nothing for `echo`), and the persona's calls are not counted anywhere. Your providers'
-consoles have the full spend.
+A transcript's `total_cost` covers the advisor only (the token price for
+`anthropic`, OpenRouter's figure for `openrouter`, nothing for `echo`);
+`persona_total_cost` and the `persona_*` token fields cover the learner LLM.
+The Explorer shows recorded spend on dataset cards and conversations; the API
+exposes token counts only. Judges are on each `EvalResult`. Your providers'
+consoles remain the source of truth for the full account bill.
 
 The persona runs with adaptive thinking at high effort by default, which makes it the
 largest line on most bills. The levers:

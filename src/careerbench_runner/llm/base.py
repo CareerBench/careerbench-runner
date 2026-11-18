@@ -9,6 +9,7 @@ from pydantic import BaseModel
 
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import is_rate_limit_error, log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import LLMUsage
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -35,8 +36,8 @@ class BaseLLMClient(ABC):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
-        """Generate a free-text completion."""
+    ) -> tuple[str, LLMUsage]:
+        """Generate a free-text completion, plus token usage."""
 
     @abstractmethod
     async def generate_structured(
@@ -46,8 +47,8 @@ class BaseLLMClient(ABC):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
-    ) -> T:
-        """Generate a response validated against a Pydantic model."""
+    ) -> tuple[T, LLMUsage]:
+        """Generate a response validated against a Pydantic model, plus token usage."""
 
     async def aclose(self) -> None:
         """Release the provider connection pool before the event loop that owns it ends.

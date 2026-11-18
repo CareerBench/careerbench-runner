@@ -25,7 +25,6 @@ from collections.abc import Callable, Iterable
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
 from django.utils import timezone
 from pydantic import ValidationError
 
@@ -37,7 +36,6 @@ from careerbench_runner.jobs.enums import EvalResultStatus, JudgeBatchStage, Jud
 from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
 from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
 from careerbench_runner.llm.batch import (
-    BATCH_PRICE_FACTOR,
     MAX_BYTES_PER_BATCH,
     MAX_REQUESTS_PER_BATCH,
     BaseBatchClient,
@@ -46,7 +44,6 @@ from careerbench_runner.llm.batch import (
     batch_client_for,
     chunk_requests,
 )
-from careerbench_runner.llm.cost import CostCalculator
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +105,6 @@ class JudgeBatchService:
     def __init__(self, client_factory: Callable[[str], BaseBatchClient | None] | None = None) -> None:
         # Resolved at call time so a test can swap the module's factory for a fake.
         self.client_for = client_factory or (lambda provider: batch_client_for(provider))
-        self.costs = CostCalculator()
 
     # ── stage 1 ──────────────────────────────────────────────────────────────
 
@@ -217,7 +213,7 @@ class JudgeBatchService:
         async def gate_all() -> list:
             limit = asyncio.Semaphore(SYNC_GATE_CONCURRENCY)
 
-            async def gate(stub: EvalResult, gates: list[dict], text: str) -> ApplicabilityVerdict:
+            async def gate(stub: EvalResult, gates: list[dict], text: str):
                 async with limit:
                     return await run_gate(stub.eval_definition.applicability_body, text, gates)
 
@@ -225,11 +221,15 @@ class JudgeBatchService:
                 *(gate(stub, gates, text) for (stub, gates), text in zip(stubs, texts)), return_exceptions=True
             )
 
-        for (stub, _), outcome in zip(stubs, async_to_sync(gate_all)()):
+        for (stub, gates), outcome in zip(stubs, async_to_sync(gate_all)()):
             if isinstance(outcome, BaseException):
                 self._applicability_failed(stub, f"Applicability error: {outcome}")
-            else:
-                self._record_applicability(stub, outcome)
+                continue
+            verdict, gate_usage, gate_cost = outcome
+            from careerbench_runner.evals.token_updates import stage_usage_updates
+
+            usage = stage_usage_updates(gate_usage, "applicability", cost=gate_cost)
+            self._record_applicability(stub, verdict, usage)
 
     # ── stage 2 ──────────────────────────────────────────────────────────────
 
@@ -414,21 +414,18 @@ class JudgeBatchService:
 
     # ── writing rows ─────────────────────────────────────────────────────────
 
-    def _usage_fields(self, outcome: BatchOutcome, model: str) -> dict:
-        prompt = outcome.usage.get("input_tokens", 0) + outcome.usage.get("cache_read_input_tokens", 0)
-        completion = outcome.usage.get("output_tokens", 0)
-        cost = self.costs.cost_for(
-            prompt_tokens=outcome.usage.get("input_tokens", 0), completion_tokens=completion,
-            cached_tokens=outcome.usage.get("cache_read_input_tokens", 0), model_identifier=model,
-        ) * BATCH_PRICE_FACTOR
-        return {"prompt_tokens": F("prompt_tokens") + prompt, "completion_tokens": F("completion_tokens") + completion, "total_cost": F("total_cost") + cost}
+    def _usage_fields(self, outcome: BatchOutcome, model: str, stage: str) -> dict:
+        from careerbench_runner.evals.token_updates import batch_stage_usage_updates
+
+        stage_key = "applicability" if stage == JudgeBatchStage.APPLICABILITY else "judge"
+        return batch_stage_usage_updates(outcome.usage, model, stage_key)
 
     def _write_success(self, batch: JudgeBatch, outcome: BatchOutcome) -> None:
         row = EvalResult.objects.select_related("eval_run").filter(uuid=row_uuid(outcome.custom_id)).first()
         if row is None:
             logger.warning("Batch %s returned an unknown custom_id %s", batch.provider_batch_id, outcome.custom_id)
             return
-        usage = self._usage_fields(outcome, batch.model)
+        usage = self._usage_fields(outcome, batch.model, batch.stage)
         if batch.stage == JudgeBatchStage.APPLICABILITY:
             try:
                 verdict = ApplicabilityVerdict.model_validate(outcome.data)

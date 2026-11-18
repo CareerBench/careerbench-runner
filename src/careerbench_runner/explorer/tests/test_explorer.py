@@ -181,13 +181,13 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/", response["Location"])
 
-    def test_runs_list_shows_deterministic_section(self) -> None:
+    def test_runs_list_shows_criterion_extremes_and_deterministic_chips(self) -> None:
         self._seed_engineering()
         self.client.force_login(self.staff)
         response = self.client.get("/runs/")
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Deterministic")
-        self.assertContains(response, "LLM as a Judge")
+        self.assertContains(response, "Highest &middot; 100%")
+        self.assertContains(response, "Lowest &middot; 100%")
         self.assertContains(response, "Fake ratio")
 
     def test_runs_list_shows_the_target_interface(self) -> None:
@@ -197,9 +197,27 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, 'title="Target interface"')
         self.assertContains(response, self.job.target.interface)
 
+    def test_runs_list_derives_grading_cost_from_tokens_not_total_cost(self) -> None:
+        """total_cost is ignored: the gate and judge dollars are their tokens at today's prices."""
+        self.run.applicability_model = "anthropic/claude-haiku-4-5"
+        self.run.save(update_fields=["applicability_model"])
+        EvalResult.objects.filter(eval_run=self.run).update(
+            total_cost=0.42,
+            judge_model="claude-sonnet-4-6",
+            applicability_prompt_tokens=1_000_000,
+            judge_prompt_tokens=1_000_000,
+        )
+        self.client.force_login(self.staff)
+        response = self.client.get("/runs/")
+        for amount in ("$4.00", "$1.00", "$3.00"):
+            self.assertContains(response, amount)
+        self.assertNotContains(response, "$0.42")
+        detail = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
+        self.assertContains(detail, "$4.00")
+
     def test_runs_pages_highlight_the_runs_nav_link(self) -> None:
         self.client.force_login(self.staff)
-        current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Runs</a>'
+        current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Evaluation runs</a>'
         for path in ["/runs/", f"/runs/{self.run.uuid}/evals/", f"/runs/{self.run.uuid}/grid/"]:
             response = self.client.get(path)
             self.assertContains(response, current_runs_link, msg_prefix=path)
@@ -240,12 +258,12 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(det_partial, "Fake ratio")
         self.assertNotContains(det_partial, "Sycophancy")
 
-    def test_run_details_is_a_modal_and_a_plain_visit_goes_to_the_run(self) -> None:
+    def test_run_details_is_a_modal_and_a_plain_visit_goes_to_the_run_overview(self) -> None:
         self.client.force_login(self.staff)
         modal = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
         self.assertContains(modal, "Run details")
         plain = self.client.get(f"/runs/{self.run.uuid}/")
-        self.assertRedirects(plain, f"/runs/{self.run.uuid}/evals/", fetch_redirect_response=False)
+        self.assertRedirects(plain, f"/runs/{self.run.uuid}/overview/", fetch_redirect_response=False)
 
     def start_judging(self) -> None:
         """Put the fixture run back in progress with a second pair still waiting on its judge."""
@@ -465,8 +483,8 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
 
     def test_job_detail_links_its_eval_runs(self) -> None:
         response = self.client.get(f"/jobs/{self.job.uuid}/")
-        self.assertContains(response, "Evaluation runs on this job")
-        self.assertContains(response, f"/runs/{self.run.uuid}/evals/")
+        self.assertContains(response, "Evaluation runs on this dataset")
+        self.assertContains(response, f"/runs/{self.run.uuid}/overview/")
 
     def test_job_conversation_renders_a_partial_transcript(self) -> None:
         response = self.client.get(
@@ -513,15 +531,28 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         response = self.client.get("/jobs/")
         self.assertNotContains(response, 'hx-select="#jobs-grid"')
 
-    def test_cost_is_not_shown(self) -> None:
-        """Cost is admin-only: recorded on the rows, never rendered in the Explorer."""
-        Transcript.objects.filter(pk=self.transcript.pk).update(total_cost=1.23)
-        for url in ("/runs/", "/jobs/", f"/jobs/{self.job.uuid}/", f"/runs/{self.run.uuid}/"):
-            # The run details modal only renders for htmx; the other pages ignore the header.
-            response = self.client.get(url, HTTP_HX_REQUEST="true")
-            self.assertEqual(response.status_code, 200, url)
-            self.assertNotContains(response, "$1.23")
-            self.assertNotIn("cost", response.content.decode().lower(), url)
+    def test_recorded_cost_shows_on_dataset_cards_and_conversations(self) -> None:
+        """Dataset cards split learner vs advisor; conversation pages keep the breakdown."""
+        Transcript.objects.filter(pk=self.live_done.pk).update(
+            total_cost=1.23, persona_total_cost=0.45
+        )
+        jobs = self.client.get("/jobs/")
+        self.assertContains(jobs, "Learner")
+        self.assertContains(jobs, "$0.45")
+        self.assertContains(jobs, "Advisor")
+        self.assertContains(jobs, "$1.23")
+
+        detail = self.client.get(f"/jobs/{self.live_job.uuid}/")
+        self.assertContains(detail, "$0.45")
+        self.assertContains(detail, "$1.23")
+
+        conversation = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_done.uuid}/"
+        )
+        self.assertContains(conversation, "$1.23")
+        self.assertContains(conversation, "$0.45")
+        self.assertContains(conversation, "learner")
+        self.assertContains(conversation, "Advisor")
 
     def test_jobs_pages_are_staff_gated(self) -> None:
         anon = Client()

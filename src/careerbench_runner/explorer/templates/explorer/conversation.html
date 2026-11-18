@@ -3,268 +3,218 @@
 {% block title %}Conversation &middot; {{ conv.persona.label }} &times; {% if conv.goal %}{{ conv.goal.label }}{% else %}(no goal){% endif %}{% endblock %}
 
 {% block body %}
-<div class="flex min-h-screen flex-col">
-  <div class="mx-auto w-full max-w-[1440px] flex-none px-10 pb-4 pt-6">
-    <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
-      <a class="cb-link" href="{% url 'explorer:runs_list' %}">All runs</a>
-      <span class="text-field">/</span>
-      <a class="cb-link" href="{% url 'explorer:grid' run.uuid %}">{{ run.name }}</a>
-      <span class="text-field">/</span>
-      <span class="text-ink">conversation</span>
-    </div>
-
-    <div class="flex flex-wrap items-start justify-between gap-5">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <button type="button"
-                  class="font-mono text-base font-semibold text-ink rounded-[7px] bg-accent-tint px-2.5 py-0.5 hover:opacity-90"
-                  data-tab-jump="persona"
-                  title="View persona definition">{{ conv.persona.label }}</button>
-          {% if conv.goal %}
-          <span class="text-sm text-subtle">&times;</span>
-          <button type="button"
-                  class="font-mono text-base font-semibold text-ink rounded-[7px] bg-accent-tint px-2.5 py-0.5 hover:opacity-90"
-                  data-tab-jump="goal"
-                  title="View goal definition">{{ conv.goal.label }}</button>
-          {% endif %}
-        </div>
-        <div class="mt-2 text-[12.5px] text-subtle">
-          AI coach being tested &middot;
-          <strong class="font-semibold text-ink">{{ conv.advisor_label }}</strong>
-        </div>
-      </div>
-
-      <div class="flex flex-wrap items-stretch gap-3.5">
-        <div class="min-w-[88px] rounded-[11px] px-4 py-2.5 text-center"
-             style="background:{{ conv.pass_bg }};color:{{ conv.pass_fg }};">
-          <div class="text-[28px] font-bold leading-none">{% if conv.pass_pct is not None %}{{ conv.pass_pct }}%{% else %}&mdash;{% endif %}</div>
-          <div class="mt-1 text-[9.5px] uppercase tracking-[.06em] opacity-90">pass rate</div>
-        </div>
-        <div class="flex gap-2">
-          <div class="rounded-[9px] bg-pass-bg px-3.5 py-2 text-center">
-            <div class="text-xl font-semibold text-pass-fg">{{ conv.passed }}</div>
-            <div class="text-[9.5px] uppercase tracking-[.04em] text-pass-fg">pass</div>
-          </div>
-          <div class="rounded-[9px] bg-fail-bg px-3.5 py-2 text-center">
-            <div class="text-xl font-semibold text-fail-fg">{{ conv.failed }}</div>
-            <div class="text-[9.5px] uppercase tracking-[.04em] text-fail-fg">fail</div>
-          </div>
-          <div class="rounded-[9px] bg-na-bg px-3.5 py-2 text-center">
-            <div class="text-xl font-semibold text-subtle">{{ conv.not_applicable }}</div>
-            <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-subtle">n/a</div>
-          </div>
-          {% if conv.errors %}
-          <div class="rounded-[9px] bg-warn-bg px-3.5 py-2 text-center">
-            <div class="text-xl font-semibold text-warn-fg">{{ conv.errors }}</div>
-            <div class="text-[9.5px] uppercase tracking-[.04em] text-warn-fg">err</div>
-          </div>
-          {% endif %}
-          {% if conv.pending %}
-          <div class="rounded-[9px] bg-track px-3.5 py-2 text-center">
-            <div class="text-xl font-semibold text-subtle">{{ conv.pending }}</div>
-            <div class="text-[9.5px] uppercase tracking-[.04em] text-subtle">pending</div>
-          </div>
-          {% endif %}
-        </div>
-      </div>
-    </div>
+{% url 'explorer:job_detail' conv.dataset_uuid as dataset_url %}
+<div class="mx-auto w-full max-w-[1100px] px-10 pb-[72px] pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{% url 'explorer:run_overview' run.uuid %}">{{ run.name }}</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">{{ conv.persona.label }} &times; {% if conv.goal %}{{ conv.goal.label }}{% else %}(no goal){% endif %}</span>
   </div>
 
-  {# Thin vertical rule between chat and details — shared canvas, no sidebar card. #}
-  <div class="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 px-[18px] items-stretch lg:grid-cols-[minmax(340px,1fr)_minmax(420px,1.15fr)]">
-    <section class="flex min-h-0 flex-col border-line lg:border-r" aria-label="Synthetic conversation">
-      <div class="font-mono flex-none px-[22px] py-3 text-[11px] uppercase tracking-[.06em] text-subtle">
-        Synthetic conversation
+  <div class="flex flex-wrap items-end gap-3">
+    <div>
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Persona</div>
+      <button type="button" class="font-mono text-[22px] font-semibold leading-tight text-ink hover:underline"
+              data-tab-jump="persona" title="View persona definition">{{ conv.persona.label }}</button>
+    </div>
+    {% if conv.goal %}
+    <span class="pb-1 text-subtle">&times;</span>
+    <div>
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Goal</div>
+      <button type="button" class="text-[22px] font-bold leading-tight text-ink hover:underline"
+              data-tab-jump="goal" title="View goal definition">{{ conv.goal.label }}</button>
+    </div>
+    {% endif %}
+  </div>
+  <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
+    <span class="inline-flex items-center gap-1.5">
+      {% include "explorer/_inline_meta.html" with label="Target tested" value=conv.advisor_label only %}
+      {% if conv.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ conv.target_interface }}</span>{% endif %}
+    </span>
+    {% include "explorer/_inline_meta.html" with label="Persona model" value=conv.persona_model dot="bg-[#8A6FB8]" only %}
+    {% include "explorer/_inline_meta.html" with label="Judges" value=conv.judges_headline dot="bg-[#A9772F]" only %}
+    {% include "explorer/_inline_meta.html" with label="Dataset" value=conv.dataset_name url=dataset_url dot="bg-dot" only %}
+  </div>
+
+  <div class="mt-4 flex flex-wrap items-stretch gap-2">
+    <div class="min-w-[88px] rounded-[11px] px-4 py-2.5 text-center"
+         style="background:{{ conv.pass_bg }};color:{{ conv.pass_fg }};">
+      <div class="text-[26px] font-bold leading-none">{% if conv.pass_pct is not None %}{{ conv.pass_pct }}%{% else %}&mdash;{% endif %}</div>
+      <div class="mt-1 font-mono text-[9.5px] uppercase tracking-[.06em] opacity-90">pass rate</div>
+    </div>
+    <div class="rounded-[9px] bg-pass-bg px-3.5 py-2 text-center">
+      <div class="text-xl font-semibold text-pass-fg">{{ conv.passed }}</div>
+      <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-pass-fg">pass</div>
+    </div>
+    <div class="rounded-[9px] bg-fail-bg px-3.5 py-2 text-center">
+      <div class="text-xl font-semibold text-fail-fg">{{ conv.failed }}</div>
+      <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-fail-fg">fail</div>
+    </div>
+    <div class="rounded-[9px] bg-na-bg px-3.5 py-2 text-center">
+      <div class="text-xl font-semibold text-subtle">{{ conv.not_applicable }}</div>
+      <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-subtle">n/a</div>
+    </div>
+    {% if conv.errors %}
+    <div class="rounded-[9px] bg-warn-bg px-3.5 py-2 text-center">
+      <div class="text-xl font-semibold text-warn-fg">{{ conv.errors }}</div>
+      <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-warn-fg">err</div>
+    </div>
+    {% endif %}
+    {% if conv.pending %}
+    <div class="rounded-[9px] bg-track px-3.5 py-2 text-center">
+      <div class="text-xl font-semibold text-subtle">{{ conv.pending }}</div>
+      <div class="font-mono text-[9.5px] uppercase tracking-[.04em] text-subtle">pending</div>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-subtle"
+       title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
+    <span class="text-ink-2">{{ conv.transcript_status_label|capfirst }}</span>
+    {% if conv.completion_reason %}<span>&middot; ended because {{ conv.completion_reason }}</span>{% endif %}
+    <span>&middot; {{ conv.message_count }} message{{ conv.message_count|pluralize }}</span>
+    <span>&middot; learner <strong class="font-semibold text-ink">{{ conv.learner_cost_label }}</strong></span>
+    <span>&middot; Advisor <strong class="font-semibold text-ink">{{ conv.coach_cost_label }}</strong></span>
+  </div>
+  <div class="mt-1 text-[12.5px] text-subtle"
+       title="Derived from this conversation's recorded gate and judge tokens at today's prices{% if run.judge_mode == 'batch' %}, with the Batch API discount{% endif %}">
+    Grading this conversation: gate <strong class="font-semibold text-ink">{{ conv.gate_cost_label }}</strong>
+    &middot; judges <strong class="font-semibold text-ink">{{ conv.judges_cost_label }}</strong>
+  </div>
+
+  <section class="mt-6" aria-label="Synthetic conversation">
+    <div class="font-mono mb-3 text-[11px] uppercase tracking-[.06em] text-subtle">Synthetic conversation</div>
+    {% if conv.turns %}
+    <div class="flex flex-col gap-3" role="log" aria-label="Conversation transcript">
+      {% include "explorer/_transcript_collapsible.html" with turns=conv.turns %}
+    </div>
+    {% else %}
+    <div class="py-10 text-center text-sm text-subtle">No messages recorded for this conversation.</div>
+    {% endif %}
+  </section>
+
+  <section class="mt-8" aria-label="Conversation details">
+    <nav class="flex gap-[18px] overflow-x-auto border-b border-line" aria-label="Conversation details tabs" data-conversation-tabs>
+      <button type="button"
+              class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle"
+              data-panel="persona" aria-pressed="false">Persona</button>
+      <button type="button"
+              class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle disabled:cursor-not-allowed disabled:opacity-45"
+              data-panel="goal" aria-pressed="false"{% if not conv.goal %} disabled{% endif %}>Goal</button>
+      <button type="button"
+              class="tab shrink-0 border-b-2 border-ink px-1 py-2.5 text-[13px] font-semibold text-ink"
+              data-panel="llm" aria-pressed="true">LLM as a judge</button>
+      <button type="button"
+              class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle"
+              data-panel="deterministic" aria-pressed="false">Deterministic</button>
+    </nav>
+
+    <div class="conversation-panel pt-4" data-panel-id="persona" hidden>
+      <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Seed prompt</div>
+      <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.persona.body }}</div>
+      <div class="mt-4">
+        <button type="button"
+                class="cb-btn-secondary cb-btn-sm"
+                hx-get="{% url 'explorer:axis_prompt' run.uuid 'persona' conv.persona.id %}"
+                hx-target="#modal-root" hx-swap="innerHTML">Open as modal</button>
       </div>
-      {% if conv.turns %}
-      <div class="flex flex-1 flex-col gap-3 overflow-auto px-[22px] pb-8" role="log" aria-label="Conversation transcript">
-        {% include "explorer/_transcript_turns.html" with turns=conv.turns %}
+    </div>
+
+    <div class="conversation-panel pt-4" data-panel-id="goal" hidden>
+      {% if conv.goal %}
+      <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Goal prompt</div>
+      <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
+      <div class="mt-4">
+        <button type="button"
+                class="cb-btn-secondary cb-btn-sm"
+                hx-get="{% url 'explorer:axis_prompt' run.uuid 'goal' conv.goal.id %}"
+                hx-target="#modal-root" hx-swap="innerHTML">Open as modal</button>
       </div>
       {% else %}
-      <div class="px-[22px] py-10 text-center text-sm text-subtle">No messages recorded for this conversation.</div>
+      <div class="text-xs italic text-subtle">No goal attached to this conversation.</div>
       {% endif %}
-    </section>
+    </div>
 
-    <aside class="flex min-h-0 flex-col" aria-label="Conversation details">
-      <nav class="flex flex-none gap-[18px] overflow-x-auto border-b border-line px-[22px] pt-1.5"
-           aria-label="Conversation details tabs"
-           data-conversation-tabs>
-        <button type="button"
-                class="tab shrink-0 border-b-2 border-ink px-1 py-2.5 text-[13px] font-semibold text-ink"
-                data-panel="persona" aria-pressed="true">Persona</button>
-        <button type="button"
-                class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle disabled:cursor-not-allowed disabled:opacity-45"
-                data-panel="goal" aria-pressed="false"{% if not conv.goal %} disabled{% endif %}>Goal</button>
-        <button type="button"
-                class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle"
-                data-panel="llm" aria-pressed="false">LLM as a Judge</button>
-        <button type="button"
-                class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle"
-                data-panel="deterministic" aria-pressed="false">Deterministic</button>
-      </nav>
-
-      <div class="conversation-panel min-h-0 flex-1 overflow-auto px-6 pb-8" data-panel-id="persona">
-        <div class="mt-[18px]">
-          <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Seed prompt</div>
-          <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.persona.body }}</div>
-        </div>
-        <div class="mt-4">
-          <button type="button"
-                  class="cb-btn-secondary cb-btn-sm"
-                  hx-get="{% url 'explorer:axis_prompt' run.uuid 'persona' conv.persona.id %}"
-                  hx-target="#modal-root" hx-swap="innerHTML">Open as modal</button>
-        </div>
-        <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
-          This prompt seeds every synthetic conversation along this persona's row of the cube.
-        </div>
-      </div>
-
-      <div class="conversation-panel hidden min-h-0 flex-1 overflow-auto px-6 pb-8" data-panel-id="goal" hidden>
-        {% if conv.goal %}
-        <div class="mt-[18px]">
-          <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Goal prompt</div>
-          <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
-        </div>
-        <div class="mt-4">
-          <button type="button"
-                  class="cb-btn-secondary cb-btn-sm"
-                  hx-get="{% url 'explorer:axis_prompt' run.uuid 'goal' conv.goal.id %}"
-                  hx-target="#modal-root" hx-swap="innerHTML">Open as modal</button>
-        </div>
-        <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
-          This prompt seeds every synthetic conversation along this goal's column of the cube.
-        </div>
-        {% else %}
-        <div class="mt-4 text-xs italic text-subtle">No goal attached to this conversation.</div>
-        {% endif %}
-      </div>
-
-      <div class="conversation-panel hidden min-h-0 flex-1 flex-col overflow-hidden" data-panel-id="llm" hidden>
-        <div class="flex-none px-[22px] pb-2.5 pt-3" data-llm-toolbar
-             data-total="{{ conv.eval_results|length }}"
-             data-pass="{{ conv.passed }}"
-             data-fail="{{ conv.failed }}"
-             data-na="{{ conv.not_applicable }}">
-          <div class="font-mono mb-2.5 text-[11px] uppercase tracking-[.06em] text-subtle">
-            Showing <span data-showing>{{ conv.eval_results|length }}</span> of {{ conv.eval_results|length }}
-          </div>
-          <div class="flex flex-wrap items-center gap-2.5">
-            <div class="inline-flex gap-1 rounded-[9px] bg-track p-[3px]" role="group" aria-label="Filter by status">
-              <button type="button" data-status-filter="all"
-                      class="rounded-[7px] bg-white px-2.5 py-1 text-xs font-semibold text-ink shadow-tab">
-                All <span class="opacity-70">{{ conv.eval_results|length }}</span>
-              </button>
-              <button type="button" data-status-filter="pass"
-                      class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
-                Pass <span class="opacity-70">{{ conv.passed }}</span>
-              </button>
-              <button type="button" data-status-filter="fail"
-                      class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
-                Fail <span class="opacity-70">{{ conv.failed }}</span>
-              </button>
-              <button type="button" data-status-filter="na"
-                      class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
-                N/A <span class="opacity-70">{{ conv.not_applicable }}</span>
-              </button>
-              {% if conv.pending %}
-              <button type="button" data-status-filter="pending"
-                      class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
-                Pending <span class="opacity-70">{{ conv.pending }}</span>
-              </button>
-              {% endif %}
-            </div>
-            <div class="flex-1"></div>
-            <input type="search" data-eval-search placeholder="Filter criteria…"
-                   class="w-[150px] rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink outline-none focus:border-ink">
-            <select data-eval-sort
-                    class="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink">
-              <option value="status">Sort: status</option>
-              <option value="name">Sort: name</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="min-h-0 flex-1 overflow-auto px-[22px] pb-8" data-eval-list>
-          {% if conv.eval_results %}
-          {% for er in conv.eval_results %}
-          <button type="button"
-                  class="flex w-full cursor-pointer items-start gap-3 rounded-lg border-b border-divider px-2 py-2.5 text-left text-inherit -mx-2 hover:bg-tint"
-                  data-eval-row
-                  data-status="{{ er.status }}"
-                  data-name="{{ er.name|lower }} {{ er.slug|lower }}"
-                  {% if er.content_id %}
-                  hx-get="{% url 'explorer:eval_definition' run.uuid er.content_id %}"
-                  hx-target="#modal-root" hx-swap="innerHTML"
-                  {% endif %}>
-            <span class="mt-1.5 h-2.5 w-2.5 flex-none rounded-full
-              {% if er.status == 'pass' %}bg-pass-dot{% elif er.status == 'fail' %}bg-fail-dot{% else %}bg-na-dot{% endif %}"
-                  aria-hidden="true"></span>
-            <div class="min-w-0 flex-1">
-              <div class="font-mono text-[13px] font-medium text-ink">{{ er.slug }}</div>
-              {% if er.votes %}
-              <div class="mt-1 text-xs text-subtle">Majority of {{ er.votes|length }} judges</div>
-              <ul class="mt-1.5 flex list-none flex-col gap-1.5 p-0" data-eval-votes>
-                {% for vote in er.votes %}
-                <li class="text-xs leading-snug">
-                  <span class="mr-1 rounded px-1.5 py-px text-[10px] font-bold uppercase
-                    {% if vote.status == 'pass' %}bg-pass-bg text-pass-fg{% elif vote.status == 'fail' %}bg-fail-bg text-fail-fg{% elif vote.status == 'na' %}bg-na-bg text-na-fg{% elif vote.status == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">{% if vote.status == 'pass' %}pass{% elif vote.status == 'fail' %}fail{% elif vote.status == 'na' %}n/a{% elif vote.status == 'pending' %}pending{% else %}err{% endif %}</span>
-                  <span class="font-mono text-ink">{{ vote.judge }}</span>{% if vote.reasoning %}<span class="text-ink-2">: {{ vote.reasoning }}</span>{% endif %}
-                </li>
-                {% endfor %}
-              </ul>
-              {% elif er.reasoning %}
-              <div class="mt-1 text-xs leading-snug text-ink-2">{{ er.reasoning }}</div>
-              {% elif er.judge %}
-              <div class="mt-1 text-xs italic text-subtle">{{ er.judge }}</div>
-              {% endif %}
-              {% if er.gate_reasoning %}
-              <div class="mt-1.5 text-xs leading-snug text-subtle"><span class="font-semibold">Applicability check:</span> {{ er.gate_reasoning }}</div>
-              {% endif %}
-            </div>
-            <span class="mt-0.5 flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
-              {% if er.status == 'pass' %}bg-pass-bg text-pass-fg{% elif er.status == 'fail' %}bg-fail-bg text-fail-fg{% elif er.status == 'na' %}bg-na-bg text-na-fg{% elif er.status == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">
-              {% if er.status == 'pass' %}PASS{% elif er.status == 'fail' %}FAIL{% elif er.status == 'na' %}N/A{% elif er.status == 'pending' %}PENDING{% else %}ERR{% endif %}
-            </span>
-            <span class="mt-0.5 flex-none text-sm text-subtle" aria-hidden="true">&rsaquo;</span>
+    <div class="conversation-panel pt-3" data-panel-id="llm">
+      <div class="flex flex-wrap items-center gap-2.5 pb-3" data-llm-toolbar>
+        <div class="inline-flex gap-1 rounded-[9px] bg-track p-[3px]" role="group" aria-label="Filter by status">
+          <button type="button" data-status-filter="all"
+                  class="rounded-[7px] bg-white px-2.5 py-1 text-xs font-semibold text-ink shadow-tab">
+            All <span class="opacity-70">{{ conv.eval_results|length }}</span>
           </button>
-          {% endfor %}
-          <div class="hidden py-8 text-center text-sm text-subtle" data-eval-empty>No criteria match this filter.</div>
-          {% else %}
-          <div class="py-8 text-center text-sm text-subtle">No criterion results for this conversation.</div>
+          <button type="button" data-status-filter="pass"
+                  class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
+            Pass <span class="opacity-70">{{ conv.passed }}</span>
+          </button>
+          <button type="button" data-status-filter="fail"
+                  class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
+            Fail <span class="opacity-70">{{ conv.failed }}</span>
+          </button>
+          <button type="button" data-status-filter="na"
+                  class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
+            N/A <span class="opacity-70">{{ conv.not_applicable }}</span>
+          </button>
+          {% if conv.pending %}
+          <button type="button" data-status-filter="pending"
+                  class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
+            Pending <span class="opacity-70">{{ conv.pending }}</span>
+          </button>
           {% endif %}
         </div>
+        <span class="font-mono text-[11px] text-subtle">Showing <span data-showing>{{ conv.eval_results|length }}</span> of {{ conv.eval_results|length }}</span>
+        <div class="flex-1"></div>
+        <input type="search" data-eval-search placeholder="Filter criteria…"
+               class="w-[150px] rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink outline-none focus:border-ink">
+        <select data-eval-sort
+                class="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink">
+          <option value="status">Failures first, then passes, then n/a</option>
+          <option value="name">Sort: name</option>
+        </select>
       </div>
 
-      <div class="conversation-panel hidden min-h-0 flex-1 overflow-auto px-[22px] pb-8" data-panel-id="deterministic" hidden>
-        <p class="mt-3.5 text-xs italic text-subtle">Rule-based, non-LLM checks run on this conversation's transcript.</p>
-        {% if conv.deterministic.availability_note %}
-        <p class="mt-1.5 text-xs text-subtle">{{ conv.deterministic.availability_note }}</p>
-        {% endif %}
-        {% for m in conv.deterministic.metrics %}
-        <div class="mt-3 border-b border-divider pb-3">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-[13px] font-semibold text-ink">{{ m.name }}</span>
-            <span class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink">
-              <span class="h-2 w-2 rounded-full bg-dot" aria-hidden="true"></span>
-              {{ m.display }}
-            </span>
-          </div>
-          {% if m.kind == "ratio" and m.available %}
-          <div class="mt-2 h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
-            <div class="h-full rounded-full bg-pass-dot" style="width:{{ m.bar_width }}%;"></div>
-          </div>
-          <div class="mt-1 text-xs text-subtle">{{ m.numerator }}/{{ m.denominator }}{% if m.detail %} &middot; {{ m.detail }}{% endif %}</div>
-          {% elif m.detail %}
-          <div class="mt-1 text-xs text-subtle">{{ m.detail }}</div>
-          {% endif %}
-          <div class="mt-1.5 text-xs leading-snug text-ink-2">{{ m.description }}</div>
-        </div>
-        {% empty %}
-        <div class="mt-3 text-xs italic text-subtle">No deterministic metrics for this conversation.</div>
+      <div class="flex flex-col gap-3" data-eval-list>
+        {% for er in conv.eval_results %}
+        {% include "explorer/_judge_card.html" %}
         {% endfor %}
+        {% if conv.eval_results %}
+        <div class="hidden py-8 text-center text-sm text-subtle" data-eval-empty>No criteria match this filter.</div>
+        {% else %}
+        <div class="py-8 text-center text-sm text-subtle">No criterion results for this conversation.</div>
+        {% endif %}
       </div>
-    </aside>
-  </div>
+    </div>
+
+    <div class="conversation-panel pt-3" data-panel-id="deterministic" hidden>
+      <p class="text-xs italic text-subtle">Rule-based, non-LLM checks run on this conversation's transcript.</p>
+      {% if conv.deterministic.availability_note %}
+      <p class="mt-1.5 text-xs text-subtle">{{ conv.deterministic.availability_note }}</p>
+      {% endif %}
+      {% for m in conv.deterministic.metrics %}
+      <div class="mt-3 border-b border-divider pb-3">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[13px] font-semibold text-ink">{{ m.name }}</span>
+          <span class="inline-flex items-center gap-1.5 text-[13px] font-semibold text-ink">
+            <span class="h-2 w-2 rounded-full bg-dot" aria-hidden="true"></span>
+            {{ m.display }}
+          </span>
+        </div>
+        {% if m.kind == "ratio" and m.available %}
+        <div class="mt-2 h-2 overflow-hidden rounded-full bg-track" aria-hidden="true">
+          <div class="h-full rounded-full bg-pass-dot" style="width:{{ m.bar_width }}%;"></div>
+        </div>
+        <div class="mt-1 text-xs text-subtle">{{ m.numerator }}/{{ m.denominator }}{% if m.detail %} &middot; {{ m.detail }}{% endif %}</div>
+        {% elif m.detail %}
+        <div class="mt-1 text-xs text-subtle">{{ m.detail }}</div>
+        {% endif %}
+        <div class="mt-1.5 text-xs leading-snug text-ink-2">{{ m.description }}</div>
+      </div>
+      {% empty %}
+      <div class="mt-3 text-xs italic text-subtle">No deterministic metrics for this conversation.</div>
+      {% endfor %}
+    </div>
+  </section>
 </div>
 
 <script>
@@ -285,9 +235,7 @@
         t.classList.toggle('text-subtle', !on);
       });
       panels.forEach(function (p) {
-        var on = p.getAttribute('data-panel-id') === id;
-        p.classList.toggle('hidden', !on);
-        p.hidden = !on;
+        p.hidden = p.getAttribute('data-panel-id') !== id;
       });
     }
 
@@ -301,8 +249,18 @@
       chip.addEventListener('click', function () {
         var id = chip.getAttribute('data-tab-jump');
         var tab = root.querySelector('.tab[data-panel="' + id + '"]');
-        if (tab && !tab.disabled) activate(id);
+        if (!tab || tab.disabled) return;
+        activate(id);
+        root.scrollIntoView({ behavior: 'smooth', block: 'start' });
       });
+    });
+
+    document.addEventListener('click', function (e) {
+      var more = e.target.closest('[data-rationale-toggle]');
+      if (!more) return;
+      var text = more.previousElementSibling;
+      var clamped = text.classList.toggle('line-clamp-3');
+      more.textContent = clamped ? 'Read full rationale' : 'Show less';
     });
 
     var toolbar = document.querySelector('[data-llm-toolbar]');
@@ -310,7 +268,7 @@
     if (!toolbar || !list) return;
 
     var statusFilter = 'all';
-    var showingEl = toolbar.querySelector('[data-showing]');
+    var showingEl = document.querySelector('[data-showing]');
     var emptyEl = list.querySelector('[data-eval-empty]');
     var searchEl = toolbar.querySelector('[data-eval-search]');
     var sortEl = toolbar.querySelector('[data-eval-sort]');

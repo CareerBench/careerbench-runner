@@ -43,10 +43,12 @@ class RecordingPersonaLLM:
         self.prompts: list[str] = []
 
     async def generate_completion(self, prompt, model, temperature):
+        from careerbench_runner.llm.usage import LLMUsage
+
         self.prompts.append(prompt)
         if len(self.prompts) == 1:
-            return "hello advisor"
-        return f"bye {self.end_token}"
+            return "hello advisor", LLMUsage()
+        return f"bye {self.end_token}", LLMUsage()
 
     async def aclose(self) -> None:
         return None

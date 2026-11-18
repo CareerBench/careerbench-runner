@@ -19,11 +19,12 @@
         <div><span class="text-subtle">Applicability</span>&nbsp; <strong class="font-semibold text-ink">{% if s.app_pct is not None %}{{ s.app_pct }}%{% else %}&mdash;{% endif %}</strong></div>
         <div><span class="text-subtle">Conversations</span>&nbsp; <strong class="font-semibold text-ink">{{ s.conv_count }}</strong></div>
         <div><span class="text-subtle">Duration</span>&nbsp; <strong class="font-semibold text-ink">{{ s.duration|default:"—" }}</strong></div>
+        <div title="Applicability gate + judges, derived from the recorded tokens at today's prices"><span class="text-subtle">Cost</span>&nbsp; <strong class="font-semibold text-ink">{{ s.cost_label }}</strong> <span class="text-subtle">(gate {{ s.grading.gate_label }} &middot; judges {{ s.grading.judges_label }})</span></div>
       </div>
 
       <div class="mt-[22px] rounded-[11px] bg-accent-tint px-4 py-[15px]">
         <div class="flex flex-wrap items-center gap-2.5">
-          <span class="font-mono text-[11px] uppercase tracking-[.05em] text-subtle">AI coach being tested</span>
+          <span class="font-mono text-[11px] uppercase tracking-[.05em] text-subtle">Advisor being tested</span>
           <span class="rounded-md bg-white px-2.5 py-0.5 font-mono text-[13px] font-semibold text-ink">{{ s.advisor_label }}</span>
           {% if s.target_interface %}<span class="rounded-md border border-line bg-white/70 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[.05em] text-ink-2" title="Target interface">{{ s.target_interface }}</span>{% endif %}
         </div>
