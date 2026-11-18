@@ -88,12 +88,14 @@ place while htmx swaps only #run-body. Expects:
       <a class="border-b-2 border-transparent px-1 py-2.5 text-[13.5px] font-normal text-subtle hover:text-ink"
          href="{% url 'explorer:run_overview' summary.uuid %}">Overview</a>
       <a data-view-tab="grid"
-         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'grid' %}border-ink font-semibold text-ink{% else %}border-transparent font-normal text-subtle hover:text-ink{% endif %}"
+         class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+         {% if active_view == 'grid' %}aria-current="page"{% endif %}
          href="{% url 'explorer:grid' summary.uuid %}"
          hx-get="{% url 'explorer:grid' summary.uuid %}"
          hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Persona &times; Goal</a>
       <a data-view-tab="evals"
-         class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'evals' %}border-ink font-semibold text-ink{% else %}border-transparent font-normal text-subtle hover:text-ink{% endif %}"
+         class="px-1 py-2.5 text-[13.5px] hover:text-ink"
+         {% if active_view == 'evals' %}aria-current="page"{% endif %}
          href="{% url 'explorer:evals' summary.uuid %}"
          hx-get="{% url 'explorer:evals' summary.uuid %}"
          hx-target="#run-body" hx-swap="innerHTML" hx-push-url="true">Criteria</a>
