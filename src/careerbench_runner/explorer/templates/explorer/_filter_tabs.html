@@ -1,0 +1,8 @@
+{% comment %}
+A segmented row of filter links. Expects `tabs` (views.FilterTab list) and `aria_label`.
+{% endcomment %}
+<nav class="cb-segmented" aria-label="{{ aria_label }}">
+  {% for tab in tabs %}
+  <a href="{{ tab.url }}"{% if tab.selected %} aria-current="page"{% endif %}>{{ tab.label }}</a>
+  {% endfor %}
+</nav>

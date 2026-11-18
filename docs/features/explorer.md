@@ -16,11 +16,13 @@ no Explorer-specific models. A dataset is a `SyntheticJob`; the API still calls 
   create the first admin account; after that, sign in at `/admin/login/`. Any staff login can browse. The pages that
   spend provider money also need a Django model permission, and use Django's CSRF protection instead of an API key
   (see [Who can launch](#who-can-launch)). Settings needs an admin (superuser).
-- **Header:** Evals, Personas, Goals and Coverage browse the bench; Targets, Synthetic data and
-  Evaluations run it (shown only to staff who may launch; others get Datasets and
-  Targets links under Explore results); Settings is shown to admins.
+- **Header:** Evals, Personas, Goals and Coverage browse the bench. **Run a benchmark**
+  (1 Targets, 2 Synthetic data, 3 Evaluations: the create pages) is shown only to staff who
+  may launch. **Explore results** always lists **Datasets** and **Evaluation runs**, for
+  launchers too (staff who can't launch also get Targets there). Settings is shown to admins.
 - **Code:** `explorer/`: routes in `urls.py`, thin `views.py` and `bench_views.py`, the
-  view-model logic in `queries.py`, `bench_queries.py`, `coverage_queries.py` and `evaluate_queries.py`, the
+  view-model logic in `queries.py`, `run_overview.py` (the run overview and its CSV export),
+  `pricing_display.py` (derived grading dollars), `bench_queries.py`, `coverage_queries.py` and `evaluate_queries.py`, the
   forms in `forms.py`, the persona/goal/eval pools in `pools.py`, setup and Settings in
   `setup_views.py`, and the target model suggestions in `model_suggestions.py`. The look
   lives in the Tailwind theme in `_head.html` and the `cb-*` component classes in
@@ -81,12 +83,7 @@ The filters come from each kind's label file in the content checkout
 (`evals/eval_labels.yml` and so on) and its vocabulary (`<kind>/_schemas/content/labels.yml`).
 A missing file means no labels yet, not an error: the pages then show no filters.
 
-A transcript's `total_cost` is the advisor (only when the target reports it;
-many don't); `persona_total_cost` and `persona_*` token fields cover the learner
-LLM, which the runner prices itself. Dataset cards and conversation pages show
-those as a split (learner vs AI coach); evaluation run cards show the summed
-`EvalResult.total_cost` (applicability + judges). The public API still exposes
-token counts only (costs stay off the JSON). Jobs and targets have no Add button
+Jobs and targets have no Add button
 in the Django admin: a row added there would skip the services (a job with
 nothing dispatched, a target with no model).
 
@@ -111,24 +108,51 @@ from the bench content, so `just load-content` before or after leaves both in pl
 ## Navigation model
 
 ```
-runs list  ─▶  run detail  ─▶  grid (persona × goal)  ─▶  conversation
-                    │                                          ▲
-                    └─▶  evals list  ─▶  eval drilldown ────────┘
-                                          (failing conversations)
+Datasets ─▶ dataset ─▶ dataset conversation (ungraded) ─▶ graded conversation (via "Graded in" chips)
+               │
+               └─▶ evaluation run cards ─┐
+                                         ▼
+Evaluation runs ─▶ run overview ─▶ By eval · Conversations · Persona × goal grid · Criteria detail ─▶ graded conversation
 ```
+
+A dataset conversation (`/jobs/…/conversation/…`) is the transcript as generated: no
+verdicts, just the persona and goal prompts. A run conversation (`/runs/…/conversation/…`)
+is the same transcript as one evaluation run graded it, with the judges' verdicts and that
+run's grading cost. Each dataset conversation links to every run that graded it.
 
 | View | Route | Shows |
 |------|-------|-------|
-| All runs | `/runs/` (Evaluations, "All runs") | Every `EvalRun`, newest first, with pass %, applicability %, conversation count, duration, advisor; "+ Evaluate a dataset" and Compare runs. A banner links to All datasets while any dataset is generating |
-| All datasets | `/jobs/` (Synthetic data, "All datasets") | Every `SyntheticJob`, newest first and in-progress ones included: status, live transcript progress, target (name, interface, host), eval-run count; "+ Generate a dataset" |
-| Dataset detail | `/jobs/<uuid>/` | One dataset's transcripts (paginated, filterable by status) plus links to its eval runs; usable while it is still generating. Resume (when conversations are pending, running or failed) and Download JSON |
-| Dataset conversation | `/jobs/<uuid>/conversation/<transcript_uuid>/` | A transcript read straight off the dataset, no eval run required; partial conversations render as far as they have gotten |
-| Run detail | `/runs/<uuid>/` | Pipeline (advisor, persona roleplay, applicability gate, judge panel) and run parameters |
+| Datasets | `/jobs/` | Every `SyntheticJob`, newest first and in-progress ones included, filterable by status (`?status=completed`, `generating` or `failed`). Each card: target tested (and its interface), persona model, personas × goals, live progress, learner and AI coach cost, how many eval runs it has and the best completed pass rate; Open and Evaluate |
+| Dataset | `/jobs/<uuid>/` | Status, generation cost (learner + AI coach), Download JSON and Evaluate; **How it was generated** (target, persona model, persona and goal counts, pairing, message cap, the content version loaded at the time); **Evaluation runs on this dataset** as cards (pass rate, evals, judges, started, derived grading cost); the conversations table (paginated, filterable by status) with a **Pass rate** column from one run (`?run=<uuid>`, default the newest completed). Resume when conversations are pending, running or failed |
+| Dataset conversation | `/jobs/<uuid>/conversation/<transcript_uuid>/` | Persona × goal, target, persona model and dataset; a chip per run that graded it with this conversation's pass rate; status, end reason, message count, learner and AI coach cost; the transcript (past ten messages folded behind "Show the other N messages"); Persona and Goal tabs. Partial conversations render as far as they have gotten |
+| Evaluation runs | `/runs/` | Every `EvalRun`, newest first, filterable by target (`?target=<uuid>`) and status (`?status=completed` or `running`). Each card: graded dataset, target, persona model, judges, eval count, highest and lowest eval; pass rate, applied %, verdicts, duration and cost with its gate / judges split ("so far" and an estimated total while running); Open run, Dataset, Details, and Compare runs. A banner links to generating datasets |
+| Run overview | `/runs/<uuid>/overview/` (a plain visit to `/runs/<uuid>/` lands here) | **What was run** (target, persona model, applicability gate, judge panel, evals, content version); **Cost of this run** split into gate and judges with check and call counts, next to what generating the dataset cost; pass rate, applied, conversations and duration tiles; tabs **By eval** (skill area, judge confidence, applied to, pass rate, gate and judge cost per eval), **Conversations** (`?tab=conversations`), **Persona × goal** (the grid) and **Criteria detail**. Export CSV and Compare |
+| Export CSV | `/runs/<uuid>/export.csv` (`?by=conversation` for one row per conversation) | Per eval (or per conversation): pairs, applied, pass / fail / n/a / error counts, pass rate, gate and judge tokens (input, cached, output, reasoning), call counts, and the derived gate, judge and total dollars, like the pilot reports under `reports/` |
+| Run details | `/runs/<uuid>/` (htmx modal) | Pipeline (advisor, persona roleplay, applicability gate, judge panel) and run parameters |
 | Grid | `/runs/<uuid>/grid/` | Heatmap of persona rows × goal columns; each cell is one conversation |
-| Evals list | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
+| Criteria | `/runs/<uuid>/evals/` | Per-eval pass and applicability rates for the run |
 | Eval drilldown | `/runs/<uuid>/evals/<eval_id>/` | One eval's judge / applicability prompt, scope, and its failing conversations |
-| Conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | The transcript plus its persona, goal, per-eval verdicts, and deterministic metrics. Each eval shows one verdict, decided by majority of its judge votes like the run's pass rate; an eval judged by a panel or a majority vote lists every judge's vote under it, each with that judge's own reasoning, and the applicability check's reasoning once below them. An eval still waiting on a judge shows PENDING, not FAIL, and stays out of the pass, fail and N/A counts and the pass % until every vote is in |
+| Run conversation | `/runs/<uuid>/conversation/<transcript_uuid>/` | Persona × goal, target, persona model and judges; pass rate and pass / fail / n/a counts; a cost line for the learner and AI coach (from generation) and the gate and judges (this conversation's grading in this run); the transcript, folded like the dataset view; then Persona, Goal, **LLM as a judge** and Deterministic tabs. Each eval is a card with one verdict, decided by majority of its judge votes like the run's pass rate, labelled single judge, "Majority of N judges · K of N pass", or Applicability gate when it didn't apply (naming the gate's model). Under it each judge's vote with its own reasoning (long rationales fold), and the applicability check's reasoning once. An eval still waiting on a judge shows PENDING, not FAIL, and stays out of the pass, fail and N/A counts and the pass % until every vote is in |
 | Axis prompt | `/runs/<uuid>/axis/<persona\|goal>/<uuid>/` | The seed prompt behind a grid row or column |
+
+## What things cost
+
+**Generation.** A transcript's `total_cost` is the AI coach (only when the target reports
+it; many don't); `persona_total_cost` and the `persona_*` token fields cover the learner
+LLM, which the runner prices itself. Dataset pages show the two side by side.
+
+**Grading.** There is no dollar column per grading stage. The Explorer derives the
+**gate** (applicability check) and **judges** dollars from each `EvalResult`'s stage tokens,
+priced with `CostCalculator` on the model that ran the stage (an eval's own gate model from
+the run's `gate_slots`, else the run's applicability model; the judge's from the row), times
+`BATCH_PRICE_FACTOR` for a batch run (`explorer/pricing_display.py`). `*_prompt_tokens` are
+non-cached input and `*_cached_tokens` are cache reads, priced at the cheaper cached rate;
+reasoning is already inside the output tokens. Results written before the cached columns
+existed counted cache reads as input, so older runs price a little high. A model with no
+price on file is named on the run overview and left out of the sum. `EvalResult.total_cost`
+is still recorded at write time but no page reads it.
+
+The public API exposes token counts only (costs stay off the JSON).
 
 ## How the numbers are computed
 

@@ -31,6 +31,7 @@ def stage_usage_updates(usage: LLMUsage, stage: Stage, *, cost: float = 0.0) -> 
     prefix = "applicability" if stage == "applicability" else "judge"
     updates = {
         f"{prefix}_prompt_tokens": F(f"{prefix}_prompt_tokens") + deltas["prompt_tokens"],
+        f"{prefix}_cached_tokens": F(f"{prefix}_cached_tokens") + deltas["cached_tokens"],
         f"{prefix}_completion_tokens": F(f"{prefix}_completion_tokens") + deltas["completion_tokens"],
         f"{prefix}_reasoning_tokens": F(f"{prefix}_reasoning_tokens") + deltas["reasoning_tokens"],
     }

@@ -677,9 +677,11 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
         "celery_task_id",
         "eval_tree",
         "applicability_prompt_tokens",
+        "applicability_cached_tokens",
         "applicability_completion_tokens",
         "applicability_reasoning_tokens",
         "judge_prompt_tokens",
+        "judge_cached_tokens",
         "judge_completion_tokens",
         "judge_reasoning_tokens",
         "total_cost",
@@ -710,6 +712,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "applicable",
                     "applicability_reasoning",
                     "applicability_prompt_tokens",
+                    "applicability_cached_tokens",
                     "applicability_completion_tokens",
                     "applicability_reasoning_tokens",
                 )
@@ -725,6 +728,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "error",
                     "reasoning",
                     "judge_prompt_tokens",
+                    "judge_cached_tokens",
                     "judge_completion_tokens",
                     "judge_reasoning_tokens",
                 )

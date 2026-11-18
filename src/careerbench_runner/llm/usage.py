@@ -86,9 +86,10 @@ def usage_from_batch_dict(usage: dict[str, int] | None) -> LLMUsage:
 
 
 def stage_token_deltas(usage: LLMUsage) -> dict[str, int]:
-    """Prompt (input + cache read), completion, and reasoning counts for one stage write."""
+    """Non-cached prompt, cache-read, completion, and reasoning counts for one stage write."""
     return {
-        "prompt_tokens": usage.input_tokens + usage.cache_read_input_tokens,
+        "prompt_tokens": usage.input_tokens,
+        "cached_tokens": usage.cache_read_input_tokens,
         "completion_tokens": usage.output_tokens,
         "reasoning_tokens": usage.reasoning_tokens,
     }

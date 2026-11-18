@@ -1,0 +1,9 @@
+{% comment %}
+One "● Label value" fact in a conversation header's meta row. Expects label, value, and
+optionally dot (a Tailwind background class) and url (to link the value).
+{% endcomment %}
+<span class="inline-flex items-center gap-1.5">
+  <span class="h-1.5 w-1.5 flex-none rounded-full {{ dot|default:'bg-accent' }}" aria-hidden="true"></span>
+  <span class="text-subtle">{{ label }}</span>
+  {% if url %}<a class="cb-link" href="{{ url }}">{{ value }}</a>{% else %}<strong class="font-semibold text-ink">{{ value }}</strong>{% endif %}
+</span>

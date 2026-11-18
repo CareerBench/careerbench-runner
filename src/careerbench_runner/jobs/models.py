@@ -348,10 +348,13 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
+    # Prompt columns are non-cached input; cache reads are billed at a lower rate, so they're kept apart.
     applicability_prompt_tokens = models.IntegerField(default=0)
+    applicability_cached_tokens = models.IntegerField(default=0)
     applicability_completion_tokens = models.IntegerField(default=0)
     applicability_reasoning_tokens = models.IntegerField(default=0)
     judge_prompt_tokens = models.IntegerField(default=0)
+    judge_cached_tokens = models.IntegerField(default=0)
     judge_completion_tokens = models.IntegerField(default=0)
     judge_reasoning_tokens = models.IntegerField(default=0)
     total_cost = models.FloatField(default=0.0)

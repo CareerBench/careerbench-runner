@@ -6,9 +6,9 @@ place while htmx swaps only #run-body. Expects:
 {% endcomment %}
 <div class="flex-none px-10 pt-5">
   <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
-    <a class="cb-link" href="{% url 'explorer:runs_list' %}">All runs</a>
+    <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
     <span class="text-field">/</span>
-    <span class="text-ink">{{ summary.name }}</span>
+    <a class="cb-link" href="{% url 'explorer:run_overview' summary.uuid %}">{{ summary.name }}</a>
     {% if summary.judge_mode == "batch" %}<span class="cb-badge cb-badge-draft" title="Judged through the providers' Batch API">batch</span>{% endif %}
   </div>
 
@@ -85,6 +85,8 @@ place while htmx swaps only #run-body. Expects:
 
   <div class="mt-4 flex flex-wrap items-center gap-3.5 border-b border-line">
     <nav class="inline-flex items-center gap-[18px]" aria-label="Run views">
+      <a class="border-b-2 border-transparent px-1 py-2.5 text-[13.5px] font-normal text-subtle hover:text-ink"
+         href="{% url 'explorer:run_overview' summary.uuid %}">Overview</a>
       <a data-view-tab="grid"
          class="border-b-2 px-1 py-2.5 text-[13.5px] {% if active_view == 'grid' %}border-ink font-semibold text-ink{% else %}border-transparent font-normal text-subtle hover:text-ink{% endif %}"
          href="{% url 'explorer:grid' summary.uuid %}"

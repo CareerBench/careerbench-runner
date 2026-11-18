@@ -142,9 +142,11 @@ class EvalResultItemSchema(Schema):
     error: bool = False
     reasoning: str | None = None
     applicability_prompt_tokens: int = 0
+    applicability_cached_tokens: int = 0
     applicability_completion_tokens: int = 0
     applicability_reasoning_tokens: int = 0
     judge_prompt_tokens: int = 0
+    judge_cached_tokens: int = 0
     judge_completion_tokens: int = 0
     judge_reasoning_tokens: int = 0
     created_at: datetime

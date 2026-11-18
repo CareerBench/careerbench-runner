@@ -3,92 +3,123 @@
 {% block title %}Conversation &middot; {{ conv.persona.label }} &times; {% if conv.goal %}{{ conv.goal.label }}{% else %}(no goal){% endif %}{% endblock %}
 
 {% block body %}
-<div class="flex min-h-screen flex-col">
-  <div class="mx-auto w-full max-w-[1440px] flex-none px-10 pb-4 pt-6">
-    <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
-      <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>
-      <span class="text-field">/</span>
-      <a class="cb-link" href="{% url 'explorer:job_detail' conv.job.uuid %}">{{ conv.job.name }}</a>
-      <span class="text-field">/</span>
-      <span class="text-ink">conversation</span>
-    </div>
+{% url 'explorer:job_detail' conv.job.uuid as dataset_url %}
+<div class="mx-auto w-full max-w-[1100px] px-10 pb-[72px] pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">Datasets</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{{ dataset_url }}">{{ conv.job.name }}</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">{{ conv.persona.label }} &times; {% if conv.goal %}{{ conv.goal.label }}{% else %}(no goal){% endif %}</span>
+  </div>
 
-    <div class="flex flex-wrap items-start justify-between gap-5">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <span class="rounded-[7px] bg-accent-tint px-2.5 py-0.5 font-mono text-base font-semibold text-ink">{{ conv.persona.label }}</span>
-          {% if conv.goal %}
-          <span class="text-sm text-subtle">&times;</span>
-          <span class="rounded-[7px] bg-accent-tint px-2.5 py-0.5 font-mono text-base font-semibold text-ink">{{ conv.goal.label }}</span>
-          {% endif %}
+  <div class="flex flex-wrap items-end justify-between gap-5">
+    <div class="min-w-0">
+      <div class="flex flex-wrap items-end gap-3">
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Persona</div>
+          <div class="font-mono text-[22px] font-semibold leading-tight text-ink">{{ conv.persona.label }}</div>
         </div>
-        <div class="mt-2 text-[12.5px] text-subtle">
-          AI coach being tested &middot;
-          <strong class="font-semibold text-ink">{{ conv.advisor_label }}</strong>
-          {% if conv.job.target_interface %}
-          <span class="ml-1.5 cb-badge cb-badge-draft" title="Target interface">{{ conv.job.target_interface }}</span>
-          {% endif %}
+        {% if conv.goal %}
+        <span class="pb-1 text-subtle">&times;</span>
+        <div>
+          <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Goal</div>
+          <div class="text-[22px] font-bold leading-tight text-ink">{{ conv.goal.label }}</div>
         </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2.5">
-        <span class="cb-badge cb-badge-lg {{ conv.status_bg }} {{ conv.status_fg }}">{{ conv.status_label|capfirst }}</span>
-        {% if conv.completion_reason %}
-        <span class="text-[12.5px] text-subtle">{{ conv.completion_reason }}</span>
         {% endif %}
-        <div class="rounded-[9px] bg-track px-3.5 py-2 text-center"
-             title="Learner spend is priced by the runner">
-          <div class="text-xl font-semibold text-ink">{{ conv.persona_cost_label }}</div>
-          <div class="text-[9.5px] uppercase tracking-[.04em] text-subtle">learner</div>
-        </div>
-        <div class="rounded-[9px] bg-track px-3.5 py-2 text-center"
-             title="AI coach spend is only what the target reported (many return none)">
-          <div class="text-xl font-semibold text-ink">{{ conv.advisor_cost_label }}</div>
-          <div class="text-[9.5px] uppercase tracking-[.04em] text-subtle">AI coach</div>
-        </div>
+      </div>
+      <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px]">
+        <span class="inline-flex items-center gap-1.5">
+          {% include "explorer/_inline_meta.html" with label="Target · tested" value=conv.advisor_label only %}
+          {% if conv.job.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ conv.job.target_interface }}</span>{% endif %}
+        </span>
+        {% include "explorer/_inline_meta.html" with label="Persona model" value=conv.job.persona_model dot="bg-[#8A6FB8]" only %}
+        {% include "explorer/_inline_meta.html" with label="Dataset" value=conv.job.name url=dataset_url dot="bg-dot" only %}
       </div>
     </div>
+
+    {% if conv.graded_in %}
+    <div class="flex flex-col items-end gap-1.5">
+      <div class="text-[11.5px] text-subtle">Graded in</div>
+      <div class="flex flex-wrap justify-end gap-2">
+        {% for run in conv.graded_in %}
+        <a href="{% url 'explorer:conversation' run.uuid conv.transcript_uuid %}"
+           class="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-ink no-underline hover:bg-tint">
+          {{ run.name }}
+          <span class="rounded-full px-2 py-0.5 text-[11.5px] font-bold" style="background:{{ run.pass_bg }};color:{{ run.pass_fg }};">{% if run.pass_pct is not None %}{{ run.pass_pct }}%{% else %}&mdash;{% endif %}</span>
+          <span aria-hidden="true">&rarr;</span>
+        </a>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
   </div>
 
-  <div class="mx-auto grid w-full max-w-[1440px] flex-1 grid-cols-1 px-[18px] items-stretch lg:grid-cols-[minmax(340px,1.2fr)_minmax(320px,1fr)]">
-    <section class="flex min-h-0 flex-col border-line lg:border-r" aria-label="Synthetic conversation">
-      <div class="font-mono flex-none px-[22px] py-3 text-[11px] uppercase tracking-[.06em] text-subtle">
-        Synthetic conversation
-      </div>
-      {% if conv.turns %}
-      <div class="flex flex-1 flex-col gap-3 overflow-auto px-[22px] pb-8" role="log" aria-label="Conversation transcript">
-        {% include "explorer/_transcript_turns.html" with turns=conv.turns %}
-      </div>
-      {% else %}
-      <div class="px-[22px] py-10 text-center text-sm text-subtle">No messages recorded for this conversation yet.</div>
-      {% endif %}
-    </section>
+  <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-subtle"
+       title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
+    <span class="cb-badge {{ conv.status_bg }} {{ conv.status_fg }}">{{ conv.status_label|capfirst }}</span>
+    {% if conv.completion_reason %}<span>&middot; ended because {{ conv.completion_reason }}</span>{% endif %}
+    <span>&middot; {{ conv.message_count }} message{{ conv.message_count|pluralize }}</span>
+    <span>&middot; learner <strong class="font-semibold text-ink">{{ conv.persona_cost_label }}</strong></span>
+    <span>&middot; AI coach <strong class="font-semibold text-ink">{{ conv.advisor_cost_label }}</strong></span>
+  </div>
 
-    <aside class="flex min-h-0 flex-col overflow-auto px-6 pb-8" aria-label="Conversation details">
-      <div class="mt-[18px]">
-        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Persona seed prompt</div>
-        <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.persona.body }}</div>
-      </div>
+  <section class="mt-6" aria-label="Synthetic conversation">
+    <div class="font-mono mb-3 text-[11px] uppercase tracking-[.06em] text-subtle">Synthetic conversation</div>
+    {% if conv.turns %}
+    <div class="flex flex-col gap-3" role="log" aria-label="Conversation transcript">
+      {% include "explorer/_transcript_collapsible.html" with turns=conv.turns %}
+    </div>
+    {% else %}
+    <div class="py-10 text-center text-sm text-subtle">No messages recorded for this conversation yet.</div>
+    {% endif %}
+  </section>
+
+  <section class="mt-8 border-t border-line pt-2" aria-label="Seed prompts" data-seed-tabs>
+    <nav class="flex gap-[18px] border-b border-line" aria-label="Seed prompt tabs">
+      <button type="button" class="seed-tab border-b-2 border-ink px-1 py-2.5 text-[13px] font-semibold text-ink"
+              data-panel="persona" aria-pressed="true">Persona</button>
+      <button type="button" class="seed-tab border-b-2 border-transparent px-1 py-2.5 text-[13px] text-subtle disabled:cursor-not-allowed disabled:opacity-45"
+              data-panel="goal" aria-pressed="false"{% if not conv.goal %} disabled{% endif %}>Goal</button>
+    </nav>
+    <div class="seed-panel pt-4" data-panel-id="persona">
+      <div class="mb-2 text-[12px] text-subtle">Persona seed prompt &middot; sent to the persona model ({{ conv.job.persona_model }})</div>
+      <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.persona.body }}</div>
+    </div>
+    <div class="seed-panel pt-4" data-panel-id="goal" hidden>
       {% if conv.goal %}
-      <div class="mt-[22px] border-t border-dashed border-line pt-[15px]">
-        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Goal prompt</div>
-        <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
-      </div>
+      <div class="mb-2 text-[12px] text-subtle">Goal prompt &middot; what this learner came to the AI coach for</div>
+      <div class="whitespace-pre-wrap text-[14.5px] leading-relaxed text-prose">{{ conv.goal.body }}</div>
       {% endif %}
-      <div class="mt-[22px] border-t border-dashed border-line pt-[15px]">
-        <div class="font-mono mb-1.5 text-[11px] uppercase tracking-[.05em] text-subtle">Recorded cost</div>
-        <div class="text-[13px] text-ink-2">
-          Learner <strong class="font-semibold text-ink">{{ conv.persona_cost_label }}</strong>
-          <span class="text-subtle">·</span>
-          AI coach <strong class="font-semibold text-ink">{{ conv.advisor_cost_label }}</strong>
-        </div>
-      </div>
-      <div class="mt-[22px] border-t border-dashed border-line pt-[15px] text-xs leading-normal text-subtle">
-        This view reads the transcript straight off the synthetic job, so it works
-        while the job is still generating. Criterion verdicts appear on the run's
-        conversation view once the job is evaluated.
-      </div>
-    </aside>
-  </div>
+    </div>
+    <p class="mt-6 text-xs leading-normal text-subtle">
+      This view reads the transcript straight off the dataset, so it works while the dataset is still generating.
+      Criterion verdicts appear on an evaluation run's conversation view{% if conv.graded_in %} (use the chips above){% endif %}.
+    </p>
+  </section>
 </div>
+
+<script>
+  (function () {
+    var root = document.querySelector('[data-seed-tabs]');
+    if (!root) return;
+    root.addEventListener('click', function (e) {
+      var btn = e.target.closest('.seed-tab');
+      if (!btn || btn.disabled) return;
+      var id = btn.getAttribute('data-panel');
+      root.querySelectorAll('.seed-tab').forEach(function (tab) {
+        var on = tab === btn;
+        tab.setAttribute('aria-pressed', on ? 'true' : 'false');
+        tab.classList.toggle('border-ink', on);
+        tab.classList.toggle('font-semibold', on);
+        tab.classList.toggle('text-ink', on);
+        tab.classList.toggle('border-transparent', !on);
+        tab.classList.toggle('text-subtle', !on);
+      });
+      root.querySelectorAll('.seed-panel').forEach(function (panel) {
+        panel.hidden = panel.getAttribute('data-panel-id') !== id;
+      });
+    });
+  })();
+</script>
 {% endblock %}

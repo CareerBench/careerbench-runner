@@ -182,8 +182,8 @@ class PairTests(GateRunFixture, TestCase):
 
     def test_sync_path_stores_gate_and_judge_tokens_separately(self) -> None:
         run = self.submit(self.single_eval)
-        gate_usage = LLMUsage(input_tokens=100, output_tokens=30, reasoning_tokens=0)
-        judge_usage = LLMUsage(input_tokens=200, output_tokens=80, reasoning_tokens=12)
+        gate_usage = LLMUsage(input_tokens=100, output_tokens=30, cache_read_input_tokens=40, reasoning_tokens=0)
+        judge_usage = LLMUsage(input_tokens=200, output_tokens=80, cache_read_input_tokens=60, reasoning_tokens=12)
         gate_call = AsyncMock(
             return_value=(ApplicabilityVerdict(applicable=True, reasoning="yes"), gate_usage)
         )
@@ -204,6 +204,7 @@ class PairTests(GateRunFixture, TestCase):
             (row.judge_prompt_tokens, row.judge_completion_tokens, row.judge_reasoning_tokens),
             (200, 80, 12),
         )
+        self.assertEqual((row.applicability_cached_tokens, row.judge_cached_tokens), (40, 60))
         self.assertGreater(row.total_cost, 0)
 
 

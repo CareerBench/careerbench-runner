@@ -3,93 +3,147 @@
 {% block title %}{{ detail.summary.name }} &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
+{% with s=detail.summary %}
 <div class="mx-auto max-w-[1360px] px-10 pb-[72px] pt-6">
   <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
-    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">All datasets</a>
+    <a class="cb-link" href="{% url 'explorer:jobs_list' %}">Datasets</a>
     <span class="text-field">/</span>
-    <span class="text-ink">{{ detail.summary.name }}</span>
+    <span class="text-ink">{{ s.name }}</span>
   </div>
 
   <div class="flex flex-wrap items-start justify-between gap-5">
     <div class="min-w-0">
       <div class="flex flex-wrap items-center gap-2.5">
-        <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">{{ detail.summary.name }}</h1>
-        <span class="cb-badge {{ detail.summary.status_bg }} {{ detail.summary.status_fg }}">{{ detail.summary.status_label|capfirst }}</span>
+        <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">{{ s.name }}</h1>
+        <span class="cb-badge {{ s.status_bg }} {{ s.status_fg }}">{{ s.status_label|capfirst }}</span>
       </div>
-      <div class="mt-2 flex flex-wrap items-center gap-2 text-[12.5px] text-subtle">
-        <span class="cb-badge bg-chip text-ink-2">{{ detail.summary.advisor_label }}</span>
-        {% if detail.summary.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ detail.summary.target_interface }}</span>{% endif %}
-        <span class="font-mono text-[11.5px]">{{ detail.summary.system }}</span>
-        <span>&middot; {{ detail.summary.date|date:"M j, Y, H:i" }}</span>
-        {% if detail.summary.duration %}<span>&middot; {{ detail.summary.duration }}</span>{% endif %}
-      </div>
-    </div>
-
-    <div class="min-w-[260px] flex-1 sm:max-w-[380px]">
-      {% include "explorer/_job_progress.html" with summary=detail.summary %}
-      <div class="mt-3 flex flex-wrap justify-end gap-2">
-        {% if can_resume %}
-        {% if detail.summary.transcripts_failed or detail.summary.transcripts_pending or detail.summary.transcripts_in_progress %}
-        <a href="{% url 'explorer:job_resume' detail.summary.uuid %}"
-           class="cb-btn-secondary cb-btn-sm">Resume failed conversations</a>
-        {% endif %}
-        {% endif %}
-        <a href="{% url 'explorer:job_export' detail.summary.uuid %}"
-           class="cb-btn-secondary cb-btn-sm"
-           title="Every conversation with its messages, in the retrieve endpoint's JSON shape">Download JSON</a>
+      <div class="mt-1.5 text-[12.5px] text-subtle">
+        Created {{ s.date|date:"M j, H:i" }}{% if s.duration %} &middot; took {{ s.duration }}{% endif %}
       </div>
     </div>
   </div>
+
+  <div class="mt-4 flex flex-wrap items-stretch gap-3">
+    <div class="cb-card px-4 py-3"
+         title="Learner spend is priced by the runner; AI coach spend is only what the target reported (many return none)">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Generation cost &middot; learner + AI coach</div>
+      <div class="mt-0.5 text-[22px] font-bold leading-tight text-ink">{{ s.cost_label }}{% if s.is_active %} <span class="text-[12px] font-normal text-subtle">so far</span>{% endif %}</div>
+      <div class="text-[11.5px] text-subtle">Learner {{ s.persona_cost_label }} &middot; AI coach {{ s.advisor_cost_label }}</div>
+    </div>
+    <div class="flex flex-wrap items-center gap-2">
+      <a href="{% url 'explorer:job_export' s.uuid %}"
+         class="cb-btn-secondary cb-btn-sm"
+         title="Every conversation with its messages, in the retrieve endpoint's JSON shape">Download JSON</a>
+      {% if perms.jobs.add_evalrun and s.can_evaluate and not next_step.url %}
+      <a href="{% url 'explorer:evaluation_new' %}?dataset={{ s.uuid }}" class="cb-btn-primary cb-btn-sm">Evaluate this dataset</a>
+      {% endif %}
+      {% if can_resume %}
+      {% if s.transcripts_failed or s.transcripts_pending or s.transcripts_in_progress %}
+      <a href="{% url 'explorer:job_resume' s.uuid %}" class="cb-btn-secondary cb-btn-sm">Resume failed conversations</a>
+      {% endif %}
+      {% endif %}
+    </div>
+  </div>
+
+  {% if s.is_active or s.transcripts_failed %}
+  <div class="mt-4 max-w-[520px]">
+    {% include "explorer/_job_progress.html" with summary=s %}
+  </div>
+  {% endif %}
 
   {% if next_step %}
   <div class="mt-6">{% include "explorer/_next_step.html" with step=next_step %}</div>
   {% endif %}
 
-  {% if detail.eval_runs %}
-  <div class="mt-6 cb-card p-[18px_24px]">
-    <div class="font-mono text-[11px] uppercase tracking-[.06em] text-subtle">Evaluation runs on this job</div>
-    <div class="mt-2 flex flex-wrap gap-2">
+  <section class="cb-card mt-6 p-[20px_24px]" aria-labelledby="how-generated">
+    <h2 id="how-generated" class="text-[15px] font-bold text-ink">How it was generated</h2>
+    <div class="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="min-w-0">
+        {% include "explorer/_meta_item.html" with label="Target · tested" value=s.target_name detail=s.target_detail only %}
+        {% if s.target_url %}<div class="break-words font-mono text-[11px] text-subtle">{{ s.target_url }}</div>{% endif %}
+        {% if s.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ s.target_interface }}</span>{% endif %}
+      </div>
+      {% include "explorer/_meta_item.html" with label="Persona model" value=s.persona_model detail=s.persona_model_detail dot="bg-[#8A6FB8]" only %}
+      {% include "explorer/_meta_item.html" with label="Personas" value=s.personas_label dot="bg-[#4F7FB0]" only %}
+      {% include "explorer/_meta_item.html" with label="Goals" value=s.goals_label dot="bg-[#4F7FB0]" only %}
+      {% include "explorer/_meta_item.html" with label="Pairing" value=s.pairing_label detail=s.max_messages_label dot="bg-[#A9772F]" only %}
+      {% if detail.content_version %}
+      {% include "explorer/_meta_item.html" with label="Content version" value=detail.content_version mono=1 dot="bg-dot" only %}
+      {% endif %}
+    </div>
+  </section>
+
+  <section class="mt-8" aria-labelledby="eval-runs-heading">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <h2 id="eval-runs-heading" class="text-[17px] font-bold text-ink">Evaluation runs on this dataset</h2>
+      <a class="cb-link text-[13px]" href="{% url 'explorer:runs_list' %}?target={{ s.target_uuid }}">All runs &rarr;</a>
+    </div>
+    {% if detail.eval_runs %}
+    <div class="mt-3 grid gap-4 md:grid-cols-2">
       {% for run in detail.eval_runs %}
-      <a href="{% url 'explorer:evals' run.uuid %}"
-         class="inline-flex items-center gap-2 rounded-full border border-line bg-white px-3.5 py-1.5 text-[12.5px] font-semibold text-ink hover:bg-tint">
-        {{ run.name }}
-        <span class="font-mono text-[10px] uppercase tracking-[.04em] text-subtle">{{ run.status_label }}</span>
+      <a href="{% url 'explorer:run_overview' run.uuid %}" class="cb-card flex items-center gap-4 p-4 no-underline">
+        <div class="min-w-[88px] rounded-tile px-3 py-2.5 text-center" style="background:{{ run.pass_bg }};color:{{ run.pass_fg }};">
+          <div class="text-[26px] font-bold leading-none">{% if run.pass_pct is not None %}{{ run.pass_pct }}%{% else %}&mdash;{% endif %}</div>
+          <div class="mt-1 font-mono text-[9.5px] uppercase tracking-[.07em] opacity-90">Pass rate</div>
+        </div>
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-[15px] font-bold text-ink">{{ run.name }}</span>
+            <span class="cb-badge {{ run.status_bg }} {{ run.status_fg }}">{{ run.status_label|capfirst }}</span>
+          </div>
+          <div class="mt-1 text-[12px] text-ink-2">Judges: {{ run.judges_headline }} &middot; {{ run.eval_count }} eval{{ run.eval_count|pluralize }}</div>
+          <div class="text-[12px] text-subtle">
+            Started {{ run.created_at|date:"M j, H:i" }}{% if run.duration %} &middot; {{ run.duration }}{% endif %}
+            &middot; <span title="Applicability gate + judges, derived from recorded tokens">judge cost {{ run.grading.total_label }}</span>
+          </div>
+        </div>
       </a>
       {% endfor %}
     </div>
-  </div>
-  {% endif %}
+    {% else %}
+    <div class="mt-3 text-[13px] text-subtle">Not evaluated yet.</div>
+    {% endif %}
+  </section>
 
   <div class="mt-8 flex flex-wrap items-center justify-between gap-3">
-    <div class="text-[13px] text-subtle">
-      {{ detail.total }} conversation{{ detail.total|pluralize }}{% if detail.status_filter %} &middot; {{ detail.status_filter }}{% endif %}
-    </div>
-    <div class="inline-flex gap-1 rounded-[9px] bg-track p-[3px]" role="group" aria-label="Filter by status">
-      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}"
-         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if not detail.status_filter %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}">All</a>
-      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=completed"
-         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "completed" %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}">completed</a>
-      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=in_progress"
-         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "in_progress" %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}">in progress</a>
-      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=pending"
-         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "pending" %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}">pending</a>
-      <a href="{% url 'explorer:job_detail' detail.summary.uuid %}?status=failed"
-         class="rounded-[7px] px-2.5 py-1 text-xs font-semibold {% if detail.status_filter == "failed" %}bg-white text-ink shadow-tab{% else %}text-subtle{% endif %}">failed</a>
+    <h2 class="text-[17px] font-bold text-ink">
+      {{ detail.total }} conversation{{ detail.total|pluralize }}{% if detail.status_filter %} <span class="text-[13px] font-normal text-subtle">&middot; {{ detail.status_filter }}</span>{% endif %}
+    </h2>
+    <div class="flex flex-wrap items-center gap-3">
+      {% if detail.eval_runs %}
+      <form method="get" class="flex items-center gap-2 text-[12.5px] text-subtle">
+        {% if detail.status_filter %}<input type="hidden" name="status" value="{{ detail.status_filter }}">{% endif %}
+        <label for="pass-run">Pass rate from</label>
+        <select id="pass-run" name="run" onchange="this.form.submit()"
+                class="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink">
+          {% for run in detail.eval_runs %}
+          <option value="{{ run.uuid }}"{% if detail.pass_run.uuid == run.uuid %} selected{% endif %}>{{ run.name }}{% if forloop.first %} (latest){% endif %}</option>
+          {% endfor %}
+        </select>
+        <noscript><button type="submit" class="cb-btn-secondary cb-btn-sm">Show</button></noscript>
+      </form>
+      {% endif %}
+      <nav class="cb-segmented" aria-label="Filter conversations by status">
+        {% for label, value in status_choices %}
+        <a href="{% url 'explorer:job_detail' s.uuid %}?status={{ value }}{{ detail.pass_run_query }}"{% if detail.status_filter == value %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
     </div>
   </div>
 
   {% if detail.transcripts %}
-  <div class="mt-4 overflow-hidden cb-card">
+  <div class="mt-4 overflow-x-auto cb-card">
     <table class="w-full text-left text-[13px]">
       <thead>
         <tr class="font-mono border-b border-line text-[10.5px] uppercase tracking-[.05em] text-subtle">
           <th class="px-[22px] py-3">Persona</th>
           <th class="px-3 py-3">Goal</th>
           <th class="px-3 py-3">Status</th>
-          <th class="px-3 py-3 text-right">Msgs</th>
+          <th class="px-3 py-3 text-right">Messages</th>
           <th class="px-3 py-3 text-right" title="Priced by the runner">Learner</th>
           <th class="px-3 py-3 text-right" title="Only what the target reported; many return none">AI coach</th>
-          <th class="px-3 py-3">Ended</th>
+          <th class="px-3 py-3">Ended because</th>
+          <th class="px-3 py-3" {% if detail.pass_run %}title="From {{ detail.pass_run.name }}"{% endif %}>Pass rate</th>
           <th class="px-[22px] py-3"></th>
         </tr>
       </thead>
@@ -105,26 +159,41 @@
           <td class="px-3 py-2.5 text-right font-mono text-[12px] text-ink-2">{{ tx.persona_cost_label }}</td>
           <td class="px-3 py-2.5 text-right font-mono text-[12px] text-ink-2">{{ tx.advisor_cost_label }}</td>
           <td class="px-3 py-2.5 text-[12px] text-subtle">{{ tx.completion_reason|default:"—" }}</td>
+          <td class="px-3 py-2.5">
+            {% if tx.pass_pct is not None %}
+            <div class="flex items-center gap-2">
+              <div class="h-1.5 w-16 overflow-hidden rounded-full bg-track" aria-hidden="true">
+                <div class="h-full rounded-full" style="width:{{ tx.pass_pct }}%;background:{{ tx.pass_bg }};"></div>
+              </div>
+              <span class="text-[12px] font-semibold text-ink">{{ tx.pass_pct }}%</span>
+            </div>
+            {% else %}
+            <span class="text-[12px] text-subtle">&mdash;</span>
+            {% endif %}
+          </td>
           <td class="px-[22px] py-2.5 text-right">
             <a class="cb-btn-secondary cb-btn-sm !min-h-[28px] !px-3 !text-[12px]"
-               href="{% url 'explorer:job_conversation' detail.summary.uuid tx.uuid %}">View</a>
+               href="{% url 'explorer:job_conversation' s.uuid tx.uuid %}">View</a>
           </td>
         </tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
+  {% if detail.pass_run %}
+  <div class="mt-2 text-[11.5px] text-subtle">Pass rates from {{ detail.pass_run.name }}.</div>
+  {% endif %}
 
   {% if detail.pages > 1 %}
   <div class="mt-4 flex items-center justify-center gap-3 text-[12.5px] text-ink-2">
     {% if detail.has_prev %}
     <a class="cb-btn-secondary cb-btn-sm"
-       href="{% url 'explorer:job_detail' detail.summary.uuid %}?page={{ detail.prev_page }}{% if detail.status_filter %}&status={{ detail.status_filter }}{% endif %}">&larr; Prev</a>
+       href="{% url 'explorer:job_detail' s.uuid %}?page={{ detail.prev_page }}&status={{ detail.status_filter }}{{ detail.pass_run_query }}">&larr; Prev</a>
     {% endif %}
     <span>Page {{ detail.page }} of {{ detail.pages }}</span>
     {% if detail.has_next %}
     <a class="cb-btn-secondary cb-btn-sm"
-       href="{% url 'explorer:job_detail' detail.summary.uuid %}?page={{ detail.next_page }}{% if detail.status_filter %}&status={{ detail.status_filter }}{% endif %}">Next &rarr;</a>
+       href="{% url 'explorer:job_detail' s.uuid %}?page={{ detail.next_page }}&status={{ detail.status_filter }}{{ detail.pass_run_query }}">Next &rarr;</a>
     {% endif %}
   </div>
   {% endif %}
@@ -132,4 +201,5 @@
   <div class="py-10 text-center text-sm text-subtle">No conversations match this filter.</div>
   {% endif %}
 </div>
+{% endwith %}
 {% endblock %}

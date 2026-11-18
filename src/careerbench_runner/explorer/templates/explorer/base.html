@@ -34,9 +34,9 @@
       {% endif %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-results">
         <span id="nav-results" class="cb-nav-group-label">Explore results</span>
-        {% if not perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}>Datasets</a>{% endif %}
+        <a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "datasets" %}aria-current="page"{% endif %}>Datasets</a>
+        <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Evaluation runs</a>
         {% if not perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}>Targets</a>{% endif %}
-        <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
       </div>
       {% if user.is_superuser %}
       <div class="cb-nav-group md:mt-auto">
