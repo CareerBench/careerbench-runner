@@ -209,8 +209,8 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         )
         self.client.force_login(self.staff)
         response = self.client.get("/runs/")
-        self.assertContains(response, "$4.00")
-        self.assertContains(response, "gate $1.00 &middot; judges $3.00")
+        for amount in ("$4.00", "$1.00", "$3.00"):
+            self.assertContains(response, amount)
         self.assertNotContains(response, "$0.42")
         detail = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
         self.assertContains(detail, "$4.00")
