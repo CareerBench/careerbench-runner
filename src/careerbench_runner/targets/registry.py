@@ -65,6 +65,11 @@ class TargetInterface:
     is_default: ClassVar[bool] = False
     """The interface whose ``default_target()`` serves jobs submitted without a target_id."""
 
+    options_form: ClassVar[type | None] = None
+    """Optional Django form for the Explorer's Create a target page. When set, its fields
+    replace the URL and raw JSON options for this interface, and its ``options()`` method
+    (called once the form is valid) returns the ``options`` the target is created with."""
+
     # ── the conversation ─────────────────────────────────────────────────────
 
     def session_class(self) -> type[TargetSession]:

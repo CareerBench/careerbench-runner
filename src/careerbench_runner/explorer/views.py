@@ -545,6 +545,7 @@ def targets_list(request: HttpRequest) -> HttpResponse:
         "form": form,
         "chosen_interface": chosen_interface,
         "llm_interfaces": " ".join(LLM_INTERFACES),
+        "fielded_interfaces": " ".join((*LLM_INTERFACES, *form.interface_forms)),
         "interface_tiles": interface_tiles(),
         "model_suggestions": model_suggestions(),
         "targets": queries.list_target_rows(),

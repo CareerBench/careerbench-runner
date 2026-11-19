@@ -60,6 +60,11 @@
         <div data-for="{{ llm_interfaces }}">{% include "explorer/_form_field.html" with field=form.system_prompt %}</div>
         <div data-for="other" class="max-w-[520px]">{% include "explorer/_form_field.html" with field=form.url %}</div>
         <div data-for="other">{% include "explorer/_form_field.html" with field=form.options_json %}</div>
+        {% for key, options_form in form.interface_forms.items %}
+        <div data-for="{{ key }}" class="flex max-w-[520px] flex-col gap-4">
+          {% for field in options_form %}{% include "explorer/_form_field.html" with field=field %}{% endfor %}
+        </div>
+        {% endfor %}
         <span class="cb-help">Credentials belong to the interface and are set on the server (Settings), so they never appear here.</span>
       </fieldset>
 
@@ -112,7 +117,8 @@
     var nameInput = document.getElementById('{{ form.name.id_for_label }}');
     var title = form.querySelector('[data-interface-title]');
     var result = document.getElementById('target-test-result');
-    var llmInterfaces = '{{ llm_interfaces }}'.split(' ');
+    // Interfaces with fields of their own; every other one shows the url and raw JSON options.
+    var fieldedInterfaces = '{{ fielded_interfaces }}'.split(' ');
     var testable = form.getAttribute('data-testable').trim().split(' ');
 
     function chosenRadio() {
@@ -131,7 +137,7 @@
       }
       form.querySelectorAll('[data-for]').forEach(function (el) {
         var keys = el.getAttribute('data-for').split(' ');
-        var forOther = keys.indexOf('other') !== -1 && llmInterfaces.indexOf(chosen) === -1;
+        var forOther = keys.indexOf('other') !== -1 && fieldedInterfaces.indexOf(chosen) === -1;
         el.hidden = keys.indexOf(chosen) === -1 && !forOther;
       });
       form.querySelectorAll('[data-test-only]').forEach(function (el) {
