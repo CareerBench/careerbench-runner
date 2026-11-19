@@ -4,7 +4,7 @@
 
 {% block body %}
 {% url 'explorer:job_detail' conv.dataset_uuid as dataset_url %}
-<div class="mx-auto w-full max-w-[1100px] px-10 pb-[72px] pt-6">
+<div class="mx-auto w-full max-w-[1100px] px-10 pb-[72px] pt-6 xl:max-w-[1600px]">
   <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
     <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
     <span class="text-field">/</span>
@@ -85,7 +85,8 @@
     {% include "explorer/_costs_incomplete_note.html" with grading=conv.grading compact=True %}
   </div>
 
-  <section class="mt-6" aria-label="Synthetic conversation">
+  <div class="mt-6 xl:grid xl:grid-cols-2 xl:items-start xl:gap-8">
+  <section aria-label="Synthetic conversation">
     <div class="font-mono mb-3 text-[11px] uppercase tracking-[.06em] text-subtle">Synthetic conversation</div>
     {% if conv.turns %}
     <div class="flex flex-col gap-3" role="log" aria-label="Conversation transcript">
@@ -96,8 +97,9 @@
     {% endif %}
   </section>
 
-  <section class="mt-8" aria-label="Conversation details">
-    <nav class="flex gap-[18px] overflow-x-auto border-b border-line" aria-label="Conversation details tabs" data-conversation-tabs>
+  <section class="mt-8 xl:sticky xl:top-4 xl:mt-0 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto xl:pr-2"
+           aria-label="Conversation details" data-conversation-details>
+    <nav class="flex gap-[18px] overflow-x-auto border-b border-line xl:sticky xl:top-0 xl:z-10 xl:bg-canvas" aria-label="Conversation details tabs" data-conversation-tabs>
       <button type="button"
               class="tab shrink-0 border-b-2 border-transparent px-1 py-2.5 text-[13px] font-normal text-subtle"
               data-panel="persona" aria-pressed="false">Persona</button>
@@ -216,6 +218,7 @@
       {% endfor %}
     </div>
   </section>
+  </div>
 </div>
 
 <script>
@@ -223,8 +226,10 @@
     var root = document.querySelector('[data-conversation-tabs]');
     if (!root) return;
     var panels = document.querySelectorAll('.conversation-panel');
+    var details = document.querySelector('[data-conversation-details]');
 
     function activate(id) {
+      if (details) details.scrollTop = 0;
       root.querySelectorAll('.tab').forEach(function (t) {
         var on = t.getAttribute('data-panel') === id;
         t.setAttribute('aria-pressed', on ? 'true' : 'false');
