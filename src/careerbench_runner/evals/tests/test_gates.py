@@ -234,5 +234,5 @@ class EstimateTests(SimpleTestCase):
     def test_a_panel_gate_prices_each_member(self) -> None:
         eval_definition = EvalDefinition(slug="g", judge_body="j", applicability_body="Applies?", applicability_judge_config=PANEL_GATE)
         estimate = estimate_eval_run(1, [eval_definition], JUDGE_SOURCE_CONFIGURED, [], batch=False)
-        expected = sum(call_cost(m, 2000, 300) or 0 for m in ("claude-opus-5-5", "gpt-6.1-sol", "gpt-6-astra"))
+        expected = sum(call_cost(m, 6200, 300) or 0 for m in ("claude-opus-5-5", "gpt-6.1-sol", "gpt-6-astra"))
         self.assertAlmostEqual(estimate.applicability_usd, expected)

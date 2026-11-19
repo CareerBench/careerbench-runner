@@ -82,6 +82,7 @@
        title="Derived from this conversation's recorded gate and judge tokens at today's prices{% if run.judge_mode == 'batch' %}, with the Batch API discount{% endif %}">
     Grading this conversation: gate <strong class="font-semibold text-ink">{{ conv.gate_cost_label }}</strong>
     &middot; judges <strong class="font-semibold text-ink">{{ conv.judges_cost_label }}</strong>
+    {% include "explorer/_costs_incomplete_note.html" with grading=conv.grading compact=True %}
   </div>
 
   <section class="mt-6" aria-label="Synthetic conversation">

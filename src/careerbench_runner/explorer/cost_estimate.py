@@ -3,8 +3,9 @@
 The token counts below are rough averages, not measurements of the dataset at hand, so
 the estimates only say what order of magnitude to expect. Prices come from
 ``llm.pricing.MODEL_PRICING``; a model missing from it can't be estimated. Every prompt
-is priced at the full input rate, ignoring prompt-cache hits on eval rubrics, so the
-eval estimate is an upper bound.
+is priced at the full input rate as if nothing were read from the prompt cache, which
+overstates the input side when ``JUDGE_PROMPT_CACHE`` is on. Judges with a thinking
+effort can bill more output than ``JUDGE_OUTPUT_TOKENS`` allows for.
 """
 from __future__ import annotations
 
@@ -18,12 +19,13 @@ from careerbench_runner.llm.batch import BATCH_PRICE_FACTOR
 from careerbench_runner.llm.cost import pricing_for
 
 # A finished conversation, both sides; it is injected into every applicability and judge prompt.
-TRANSCRIPT_TOKENS = 1600
-APPLICABILITY_BODY_TOKENS = 400
+# Grows with how verbose the advisor and persona are and with the max message turns.
+TRANSCRIPT_TOKENS = 3000
+APPLICABILITY_BODY_TOKENS = 3200
 APPLICABILITY_OUTPUT_TOKENS = 300
-JUDGE_BODY_TOKENS = 500
-# Without thinking: a judge with an effort setting also bills its thinking tokens as output.
-JUDGE_OUTPUT_TOKENS = 400
+JUDGE_BODY_TOKENS = 5000
+# Allows for a little thinking; a judge at a high effort setting can think well past this.
+JUDGE_OUTPUT_TOKENS = 750
 # Summed over every learner turn of one conversation, since each turn resends the persona prompt and the history.
 PERSONA_INPUT_TOKENS_PER_CONVERSATION = 14500
 PERSONA_OUTPUT_TOKENS_PER_CONVERSATION = 240
@@ -140,7 +142,7 @@ def format_reported_usd(reported_usd: float, unknown_count: int) -> str:
 
 
 def judging_amount_text(estimate: EvalRunEstimate) -> str:
-    """"$2,473 ($1,192 for applicability checks, $1,281 for judging)", or just the total when nothing is checked."""
+    """"$6,293 ($2,623 for applicability checks, $3,670 for judging)", or just the total when nothing is checked."""
     total = format_usd(estimate.total_usd)
     if estimate.applicability_usd == 0:
         return total

@@ -92,6 +92,7 @@
       <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Cost{% if summary.is_active %} so far{% endif %}</div>
       <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ g.total_label }}</div>
       <div class="mt-1.5 text-[12px] text-subtle">Gate {{ g.gate_label }} &middot; judges {{ g.judges_label }}</div>
+      {% include "explorer/_costs_incomplete_note.html" with grading=g %}
       {% if summary.is_active and summary.estimated_total_label %}
       <div class="mt-0.5 text-[12px] text-subtle">est. {{ summary.estimated_total_label }} total</div>
       {% endif %}

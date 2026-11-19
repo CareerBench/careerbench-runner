@@ -137,7 +137,7 @@
             <dt class="text-subtle">Cost</dt>
             <dd class="text-right" title="Applicability gate + judges, derived from the recorded tokens at today's prices">
               <span class="font-semibold text-ink">{{ run.cost_label }}</span>{% if run.is_active %} <span class="text-subtle">so far</span>{% endif %}
-              <div class="text-[11px] text-subtle">gate {{ run.grading.gate_label }} &middot; judges {{ run.grading.judges_label }}</div>
+              <div class="text-[11px] text-subtle">gate {{ run.grading.gate_label }} &middot; judges {{ run.grading.judges_label }} {% include "explorer/_costs_incomplete_note.html" with grading=run.grading compact=True %}</div>
               {% if run.is_active and run.estimated_total_label %}<div class="text-[11px] text-subtle">est. {{ run.estimated_total_label }} total</div>{% endif %}
             </dd>
           </dl>

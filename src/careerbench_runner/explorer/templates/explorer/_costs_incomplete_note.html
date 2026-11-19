@@ -1,0 +1,12 @@
+{% comment %}
+Says a run's grading cost undercounts when the run started before gate and judge usage were recorded apart.
+Expects grading (pricing_display.GradingCost). compact=True renders an inline "· incomplete" tag with the
+full text as its tooltip, for one-line cost summaries.
+{% endcomment %}
+{% if grading.costs_incomplete %}
+{% if compact %}
+<span class="text-warn-fg" title="Recorded before gate and judge costs were tracked separately. Panel gates and synchronous calls weren't recorded, so this cost is low.">&middot; incomplete</span>
+{% else %}
+<div class="mt-0.5 text-[11.5px] text-warn-fg">Recorded before gate and judge costs were tracked separately. Panel gates and synchronous calls weren't recorded, so this cost is low.</div>
+{% endif %}
+{% endif %}

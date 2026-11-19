@@ -169,7 +169,7 @@ def build_eval_rows(run: EvalRun) -> list[EvalOverviewRow]:
         rows.append(
             EvalOverviewRow(
                 buckets=buckets,
-                grading=costs.get(content_id, GradingCost()),
+                grading=costs.get(content_id, GradingCost(costs_incomplete=run.costs_incomplete)),
                 content_id=content_id,
                 slug=eval_definition.slug if eval_definition else "?",
                 name=eval_definition.name if eval_definition else "?",
@@ -208,7 +208,7 @@ def build_conversation_rows(run: EvalRun) -> list[ConversationOverviewRow]:
         rows.append(
             ConversationOverviewRow(
                 buckets=buckets,
-                grading=costs.get(transcript.pk, GradingCost()),
+                grading=costs.get(transcript.pk, GradingCost(costs_incomplete=run.costs_incomplete)),
                 transcript_uuid=transcript.uuid,
                 persona_label=persona_label,
                 goal_label=goal_label,
@@ -292,22 +292,35 @@ def run_csv(run: EvalRun, by: str) -> str:
 
     Dollars are derived from the recorded tokens at today's prices, times the batch discount
     for a batch run; input tokens exclude cache reads, which are their own column.
+    ``costs_incomplete`` is "yes" for a run started before gate and judge usage were recorded
+    apart, whose dollars undercount.
     """
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     batch = "yes" if run.judge_mode == JudgeMode.BATCH else "no"
+    costs_incomplete = "yes" if run.costs_incomplete else "no"
     if by == "conversation":
-        writer.writerow(["transcript_uuid", "persona", "goal", "batch", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS])
+        writer.writerow(
+            ["transcript_uuid", "persona", "goal", "batch", "costs_incomplete", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS]
+        )
         for row in build_conversation_rows(run):
-            writer.writerow([row.transcript_uuid, row.persona_label, row.goal_label, batch, *csv_counts_and_tokens(row)])
+            writer.writerow(
+                [row.transcript_uuid, row.persona_label, row.goal_label, batch, costs_incomplete, *csv_counts_and_tokens(row)]
+            )
         return buffer.getvalue()
 
     writer.writerow(
-        ["eval_slug", "eval_name", "eval_id", "gated", "judges_per_eval", "batch", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS]
+        [
+            "eval_slug", "eval_name", "eval_id", "gated", "judges_per_eval", "batch", "costs_incomplete",
+            *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS,
+        ]
     )
     for row in build_eval_rows(run):
         gated = "yes" if row.gated else "no"
         writer.writerow(
-            [row.slug, row.name, row.content_id, gated, row.judges_per_eval, batch, *csv_counts_and_tokens(row)]
+            [
+                row.slug, row.name, row.content_id, gated, row.judges_per_eval, batch, costs_incomplete,
+                *csv_counts_and_tokens(row),
+            ]
         )
     return buffer.getvalue()

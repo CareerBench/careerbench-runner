@@ -11,6 +11,8 @@ from careerbench_runner.explorer.cost_estimate import (
 )
 
 OPUS_PANEL = [{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]
+# 8000 input tokens (transcript + judge rubric) at $5/M and 750 output tokens at $25/M.
+OPUS_JUDGE_CALL = 0.05875
 
 
 def gated_eval() -> EvalDefinition:
@@ -25,27 +27,27 @@ def ungated_eval() -> EvalDefinition:
 class EstimateEvalRunTests(SimpleTestCase):
     def test_spreadsheet_scenario(self):
         estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
-        self.assertAlmostEqual(estimate.applicability_usd, 1192.46, places=2)
-        self.assertAlmostEqual(estimate.judges_usd, 1280.48, places=2)
+        self.assertAlmostEqual(estimate.applicability_usd, 2623.42, places=2)
+        self.assertAlmostEqual(estimate.judges_usd, 3669.67, places=2)
         self.assertEqual(estimate.unpriced_models, [])
 
     def test_ungated_eval_judges_every_pair_without_an_applicability_call(self):
         estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
         self.assertEqual(estimate.applicability_usd, 0)
-        self.assertAlmostEqual(estimate.judges_usd, 100 * 0.0205)
+        self.assertAlmostEqual(estimate.judges_usd, 100 * OPUS_JUDGE_CALL)
         self.assertFalse(estimate.has_applicability)
 
     def test_every_judge_slot_is_priced_with_its_own_model(self):
         panel = OPUS_PANEL + [{"provider": "anthropic", "model_identifier": "claude-haiku-4-5"}]
         estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
-        haiku_call = 2100 * 1 / 1_000_000 + 400 * 5 / 1_000_000
-        self.assertAlmostEqual(estimate.judges_usd, 100 * (0.0205 + haiku_call))
+        haiku_call = 8000 * 1 / 1_000_000 + 750 * 5 / 1_000_000
+        self.assertAlmostEqual(estimate.judges_usd, 100 * (OPUS_JUDGE_CALL + haiku_call))
 
     def test_configured_majority_vote_counts_each_vote(self):
         eval_definition = ungated_eval()
         eval_definition.judge_config = {"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3}
         estimate = estimate_eval_run(10, [eval_definition], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
-        self.assertAlmostEqual(estimate.judges_usd, 3 * 10 * 0.0205)
+        self.assertAlmostEqual(estimate.judges_usd, 3 * 10 * OPUS_JUDGE_CALL)
 
     def test_batch_halves_applicability_and_judges(self):
         sync = estimate_eval_run(100, [gated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
@@ -56,7 +58,7 @@ class EstimateEvalRunTests(SimpleTestCase):
     def test_unpriced_model_is_left_out_and_named(self):
         panel = OPUS_PANEL + [{"provider": "openrouter", "model_identifier": "some-vendor/some-model"}]
         estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
-        self.assertAlmostEqual(estimate.judges_usd, 100 * 0.0205)
+        self.assertAlmostEqual(estimate.judges_usd, 100 * OPUS_JUDGE_CALL)
         self.assertEqual(estimate.unpriced_models, ["some-vendor/some-model"])
         self.assertIn("some-vendor/some-model has no price on file, so those calls aren't counted.", eval_run_estimate_text(estimate))
 
@@ -68,7 +70,7 @@ class EstimateEvalRunTests(SimpleTestCase):
     def test_text_shows_the_total_and_breakdown(self):
         estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
         text = eval_run_estimate_text(estimate)
-        self.assertTrue(text.startswith("About $2,473 ($1,192 for applicability checks, $1,280 for judging)."))
+        self.assertTrue(text.startswith("About $6,293 ($2,623 for applicability checks, $3,670 for judging)."))
         self.assertIn("apply to 55% of conversations", text)
         self.assertNotIn("batch discount", text)
 

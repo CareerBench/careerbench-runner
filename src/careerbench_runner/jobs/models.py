@@ -274,6 +274,13 @@ class EvalRun(AbstractJob):
             "eval's applicability.md (configured runs only); other gates run on `applicability_model`."
         ),
     )
+    costs_incomplete = models.BooleanField(
+        default=False,
+        help_text=(
+            "Started before gate and judge usage were recorded separately: panel gates and synchronous "
+            "calls weren't recorded, so the run's grading cost undercounts."
+        ),
+    )
 
     objects = EvalRunManager()
 

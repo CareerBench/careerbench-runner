@@ -95,6 +95,7 @@
           <div class="text-[12px] text-subtle">
             Started {{ run.created_at|date:"M j, H:i" }}{% if run.duration %} &middot; {{ run.duration }}{% endif %}
             &middot; <span title="Applicability gate + judges, derived from recorded tokens">judge cost {{ run.grading.total_label }}</span>
+            {% include "explorer/_costs_incomplete_note.html" with grading=run.grading compact=True %}
           </div>
         </div>
       </a>

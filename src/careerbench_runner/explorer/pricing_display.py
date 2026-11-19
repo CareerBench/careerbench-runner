@@ -76,6 +76,8 @@ class GradingCost:
     judge_completion_tokens: int = 0
     judge_reasoning_tokens: int = 0
     unpriced_models: list[str] = field(default_factory=list)
+    # The run started before gate and judge usage were recorded apart, so these dollars undercount.
+    costs_incomplete: bool = False
 
     @property
     def total_usd(self) -> float:
@@ -231,11 +233,11 @@ def grading_costs(
     for row in rows:
         key = row[group_by] if group_by else None
         if key not in costs:
-            costs[key] = GradingCost()
+            costs[key] = GradingCost(costs_incomplete=run.costs_incomplete)
         add_stage_row(costs[key], row, run, batch)
     return costs
 
 
 def run_grading_cost(run: EvalRun, results: QuerySet[EvalResult] | None = None) -> GradingCost:
     costs = grading_costs(run, results)
-    return costs.get(None, GradingCost())
+    return costs.get(None, GradingCost(costs_incomplete=run.costs_incomplete))
