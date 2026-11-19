@@ -4,13 +4,15 @@ The token counts below are rough averages, not measurements of the dataset at ha
 the estimates only say what order of magnitude to expect. Prices come from
 ``llm.pricing.MODEL_PRICING``; a model missing from it can't be estimated. Every prompt
 is priced at the full input rate as if nothing were read from the prompt cache, which
-overstates the input side when ``JUDGE_PROMPT_CACHE`` is on. Judges with a thinking
-effort can bill more output than ``JUDGE_OUTPUT_TOKENS`` allows for.
+overstates the input side when ``JUDGE_PROMPT_CACHE`` is on. ``JUDGE_OUTPUT_TOKENS``
+includes typical thinking, but some conversations or judges trigger more.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+
+from django.conf import settings
 
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.executor import default_applicability_model, default_applicability_provider
@@ -24,7 +26,7 @@ TRANSCRIPT_TOKENS = 3000
 APPLICABILITY_BODY_TOKENS = 3200
 APPLICABILITY_OUTPUT_TOKENS = 300
 JUDGE_BODY_TOKENS = 5000
-# Allows for a little thinking; a judge at a high effort setting can think well past this.
+# Includes typical thinking; some conversations or judges trigger much more.
 JUDGE_OUTPUT_TOKENS = 750
 # Summed over every learner turn of one conversation, since each turn resends the persona prompt and the history.
 PERSONA_INPUT_TOKENS_PER_CONVERSATION = 14500
@@ -160,24 +162,35 @@ def unpriced_text(model_identifiers: list[str]) -> str:
 
 
 def judging_caveats(estimate: EvalRunEstimate) -> list[str]:
+    """One sentence per assumption behind the judging estimate, shown as a bulleted list."""
     caveats = []
     if estimate.has_applicability:
-        caveats.append(f"It assumes criteria with an applicability check apply to {APPLICABLE_RATE:.0%} of conversations.")
+        caveats.append(f"Assumes criteria with an applicability check apply to {APPLICABLE_RATE:.0%} of conversations.")
     if estimate.batch:
-        caveats.append("It includes the batch discount.")
+        caveats.append("Includes the batch discount.")
     if estimate.has_thinking_judges:
-        caveats.append("Judges that use thinking will cost more.")
+        caveats.append(
+            "Includes typical thinking, but some conversations or judges trigger more thinking than others."
+        )
+    caching_applies = settings.JUDGE_PROMPT_CACHE and estimate.total_usd > 0
+    if caching_applies and estimate.batch:
+        # Batch cache hits are best-effort, and a miss usually pays the 2x one-hour cache write.
+        caveats.append(
+            "Prompt caching can lower this by up to about 40%. "
+            "In some cases when the cache hit rate is low, a batch run can cost more than this estimate."
+        )
+    elif caching_applies:
+        caveats.append("Prompt caching can lower this by up to about 40%.")
     if estimate.unpriced_models:
         caveats.append(f"{unpriced_text(estimate.unpriced_models)}, so those calls aren't counted.")
     return caveats
 
 
 def eval_run_estimate_text(estimate: EvalRunEstimate) -> str:
+    """The headline amount; ``judging_caveats`` lists what it assumes."""
     if not estimate.is_priced:
         return f"Can't estimate: {unpriced_text(estimate.unpriced_models)}."
-    sentences = [
-        f"About {judging_amount_text(estimate)}.",
-        "This is a rough estimate based on typical conversation and prompt lengths.",
-    ]
-    sentences.extend(judging_caveats(estimate))
-    return " ".join(sentences)
+    return (
+        f"About {judging_amount_text(estimate)}. "
+        "This is a rough estimate based on typical conversation and prompt lengths."
+    )

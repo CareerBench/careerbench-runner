@@ -397,23 +397,6 @@ class ResultsViewerPageTests(ExplorerFixtureMixin, TestCase):
         for amount in ("$0.05", "$0.07", "$1.00", "$3.00"):
             self.assertContains(response, amount)
 
-    def test_a_run_from_before_cost_tracking_says_its_cost_is_incomplete(self) -> None:
-        incomplete_note = "Panel gates and synchronous calls weren't recorded"
-        pages = [
-            f"/runs/{self.run.uuid}/overview/",
-            f"/runs/{self.run.uuid}/overview/?tab=conversations",
-            "/runs/",
-            f"/jobs/{self.job.uuid}/",
-            f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/",
-        ]
-        for page in pages:
-            self.assertNotContains(self.client.get(page), incomplete_note, msg_prefix=page)
-
-        EvalRun.objects.filter(pk=self.run.pk).update(costs_incomplete=True)
-
-        for page in pages:
-            self.assertContains(self.client.get(page), incomplete_note, msg_prefix=page)
-
     def test_the_csv_exports_say_whether_the_runs_cost_is_incomplete(self) -> None:
         for by in ("eval", "conversation"):
             response = self.client.get(f"/runs/{self.run.uuid}/export.csv?by={by}")

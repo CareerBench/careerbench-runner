@@ -17,7 +17,12 @@ from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_OVERRIDE,
     eval_judge_slots,
 )
-from careerbench_runner.explorer.cost_estimate import estimate_eval_run, eval_run_estimate_text, format_usd
+from careerbench_runner.explorer.cost_estimate import (
+    estimate_eval_run,
+    eval_run_estimate_text,
+    format_usd,
+    judging_caveats,
+)
 from careerbench_runner.explorer.queries import (
     CostLine,
     CostReview,
@@ -127,8 +132,9 @@ def build_eval_run_cost_review(
                 f"about {format_usd(sync_usd.total_usd)} sync.",
             )
         )
-    estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles show what you're actually billed."
-    lines.insert(0, CostLine("Estimated cost", estimate_text))
+    estimate_text = eval_run_estimate_text(estimate) + " Your providers' consoles will show what you've actually been billed."
+    caveats = judging_caveats(estimate) if estimate.is_priced else []
+    lines.insert(0, CostLine("Estimated cost", estimate_text, notes=caveats))
 
     warnings = []
     if not batch:

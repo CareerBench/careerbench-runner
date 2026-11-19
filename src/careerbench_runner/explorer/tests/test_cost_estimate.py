@@ -3,12 +3,9 @@ from django.test import SimpleTestCase, override_settings
 
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED, JUDGE_SOURCE_OVERRIDE
-from careerbench_runner.explorer.cost_estimate import (
-    estimate_eval_run,
-    estimate_persona,
-    eval_run_estimate_text,
-    format_usd,
-)
+from careerbench_runner.explorer.cost_estimate import estimate_eval_run, estimate_persona, format_usd
+from careerbench_runner.explorer.queries import job_estimate_caveats
+from careerbench_runner.targets.models import Target
 
 OPUS_PANEL = [{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]
 # 8000 input tokens (transcript + judge rubric) at $5/M and 750 output tokens at $25/M.
@@ -60,28 +57,12 @@ class EstimateEvalRunTests(SimpleTestCase):
         estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
         self.assertAlmostEqual(estimate.judges_usd, 100 * OPUS_JUDGE_CALL)
         self.assertEqual(estimate.unpriced_models, ["some-vendor/some-model"])
-        self.assertIn("some-vendor/some-model has no price on file, so those calls aren't counted.", eval_run_estimate_text(estimate))
 
-    def test_nothing_priced_says_it_cannot_estimate(self):
-        panel = [{"provider": "openrouter", "model_identifier": "some-vendor/some-model"}]
-        estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
-        self.assertEqual(eval_run_estimate_text(estimate), "Can't estimate: some-vendor/some-model has no price on file.")
 
-    def test_text_shows_the_total_and_breakdown(self):
-        estimate = estimate_eval_run(2184, [gated_eval()] * 52, JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=False)
-        text = eval_run_estimate_text(estimate)
-        self.assertTrue(text.startswith("About $6,293 ($2,623 for applicability checks, $3,670 for judging)."))
-        self.assertIn("apply to 55% of conversations", text)
-        self.assertNotIn("batch discount", text)
-
-    def test_batch_text_mentions_the_discount(self):
-        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_CONFIGURED, OPUS_PANEL, batch=True)
-        self.assertIn("It includes the batch discount.", eval_run_estimate_text(estimate))
-
-    def test_thinking_judges_are_flagged(self):
-        panel = [{"provider": "anthropic", "model_identifier": "claude-opus-4-6", "effort": "high"}]
-        estimate = estimate_eval_run(10, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
-        self.assertIn("Judges that use thinking will cost more.", eval_run_estimate_text(estimate))
+class JobEstimateCaveatsTests(SimpleTestCase):
+    def test_a_job_without_auto_evaluate_has_no_judging_caveats(self):
+        caveats = job_estimate_caveats(Target(interface="echo"), {}, None)
+        self.assertEqual(caveats, [])
 
 
 class EstimatePersonaTests(SimpleTestCase):

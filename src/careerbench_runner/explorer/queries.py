@@ -3010,6 +3010,8 @@ class CostLine:
     rows: list[tuple[str, str]] = field(default_factory=list)
     # Column titles for ``rows``, e.g. ("Criteria", "Judges").
     row_headers: tuple[str, str] | None = None
+    # Caveats shown as a bulleted list under the text.
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -3234,12 +3236,18 @@ def job_estimate_text(
         sentences.append("This is a rough estimate based on typical conversation lengths.")
     else:
         sentences.append("This is a rough estimate based on typical conversation and prompt lengths.")
-        sentences.extend(judging_caveats(judge_estimate))
-    if (persona_llm.get("effort") or "none") != "none":
-        sentences.append("A learner that uses thinking will cost more.")
-    if target.interface != "echo":
-        sentences.append("Advisor replies aren't counted, because their cost depends on the target.")
     return " ".join(sentences)
+
+
+def job_estimate_caveats(target: Target, persona_llm: dict, judge_estimate: EvalRunEstimate | None) -> list[str]:
+    caveats = []
+    if judge_estimate is not None:
+        caveats.extend(judging_caveats(judge_estimate))
+    if (persona_llm.get("effort") or "none") != "none":
+        caveats.append("A learner that uses thinking will cost more.")
+    if target.interface != "echo":
+        caveats.append("Advisor replies aren't counted, because their cost depends on the target.")
+    return caveats
 
 
 def build_job_cost_review(
@@ -3296,7 +3304,8 @@ def build_job_cost_review(
         )
     )
     estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate)
-    lines.insert(0, CostLine("Estimated cost", estimate_text))
+    caveats = job_estimate_caveats(target, persona_llm, judge_estimate)
+    lines.insert(0, CostLine("Estimated cost", estimate_text, notes=caveats))
     lines.append(
         CostLine(
             "Where to check",
