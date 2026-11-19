@@ -73,3 +73,7 @@ class OpenRouterClient(OpenAIClient):
 
     def _structured_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
         return {"temperature": temperature, "max_tokens": max_tokens}
+
+    def _cache_kwargs(self, prompt: str, cacheable_prefix_chars: int) -> dict[str, str]:
+        """None: ``prompt_cache_key`` and ``prompt_cache_retention`` are OpenAI-only parameters."""
+        return {}

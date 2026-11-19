@@ -16,6 +16,12 @@ class CostCalculatorTests(SimpleTestCase):
         cost = self.calc.cost_for(prompt_tokens=0, completion_tokens=0, cached_tokens=1_000_000, model_identifier="claude-sonnet-4-6")
         self.assertAlmostEqual(cost, 0.30)
 
+    def test_cache_writes_carry_their_ttl_premium(self):
+        five_minute = self.calc.cost_for(0, 0, model_identifier="claude-opus-4-6", cache_write_5m_tokens=1_000_000)
+        one_hour = self.calc.cost_for(0, 0, model_identifier="claude-opus-4-6", cache_write_1h_tokens=1_000_000)
+        self.assertAlmostEqual(five_minute, 5.00 * 1.25)
+        self.assertAlmostEqual(one_hour, 5.00 * 2.0)
+
     def test_dated_identifier_prices_as_its_family(self):
         dated = self.calc.cost_for(1_000_000, 0, model_identifier="claude-haiku-4-5-20251001")
         self.assertGreater(dated, 0)

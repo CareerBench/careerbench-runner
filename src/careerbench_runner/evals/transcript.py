@@ -1,6 +1,8 @@
 """Build judge transcripts from stored chat messages."""
 from __future__ import annotations
 
+from django.conf import settings
+
 from careerbench_runner.jobs.models import Transcript
 
 
@@ -27,8 +29,31 @@ def format_transcript(transcript: Transcript) -> str:
     return "".join(lines).rstrip()
 
 
+TRANSCRIPT_PLACEHOLDER = "{{transcript}}"
+
+
+def split_transcript_prompt(prompt: str, transcript: str) -> tuple[str, str]:
+    """Split the filled prompt into the rubric prefix and the transcript suffix.
+
+    ``prefix + suffix`` is exactly ``inject_transcript(prompt, transcript)``. The
+    prefix is everything before the first placeholder, so it is the same for every
+    transcript of an eval and can be cached by the provider.
+    """
+    if TRANSCRIPT_PLACEHOLDER not in prompt:
+        return f"{prompt.rstrip()}\n\n", transcript
+    head, tail = prompt.split(TRANSCRIPT_PLACEHOLDER, 1)
+    rest = tail.replace(TRANSCRIPT_PLACEHOLDER, transcript)
+    return head, transcript + rest
+
+
+def cache_prefix_chars(prefix: str) -> int:
+    """How many leading prompt characters to mark cacheable (0 when JUDGE_PROMPT_CACHE is off)."""
+    if not settings.JUDGE_PROMPT_CACHE:
+        return 0
+    return len(prefix)
+
+
 def inject_transcript(prompt: str, transcript: str) -> str:
     """Replace {{transcript}} or append transcript if placeholder missing."""
-    if "{{transcript}}" in prompt:
-        return prompt.replace("{{transcript}}", transcript)
-    return f"{prompt.rstrip()}\n\n{transcript}"
+    prefix, suffix = split_transcript_prompt(prompt, transcript)
+    return prefix + suffix

@@ -221,6 +221,8 @@ APPLICABILITY_LLM = CAREERBENCH.judge.applicability_model
 JUDGE_PANEL = CAREERBENCH.judge.panel
 JUDGE_MODE = CAREERBENCH.judge.mode
 JUDGE_BATCH_POLL_S = CAREERBENCH.judge.batch_poll_s
+JUDGE_PROMPT_CACHE = CAREERBENCH.judge.prompt_cache
+OPENAI_PROMPT_CACHE_RETENTION = CAREERBENCH.judge.openai_prompt_cache_retention
 # Batch-mode eval runs live in provider batches; beat polls them (a no-op when none is open).
 CELERY_BEAT_SCHEDULE["evals-poll-batches"] = {"task": "evals.poll_batches", "schedule": float(JUDGE_BATCH_POLL_S)}
 

@@ -8,7 +8,7 @@ from django.conf import settings
 
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
 from careerbench_runner.evals.token_updates import cost_for_usage
-from careerbench_runner.evals.transcript import inject_transcript
+from careerbench_runner.evals.transcript import cache_prefix_chars, split_transcript_prompt
 from careerbench_runner.llm import create_llm_client
 from careerbench_runner.llm.usage import LLMUsage
 
@@ -29,10 +29,15 @@ async def run_applicability(
             LLMUsage(),
         )
     client = create_llm_client(provider, thinking_effort=effort)
-    prompt = inject_transcript(applicability_body, transcript)
+    prefix, suffix = split_transcript_prompt(applicability_body, transcript)
     try:
         return await client.generate_structured(
-            prompt, model, ApplicabilityVerdict, temperature=0.0, max_tokens=1000
+            prefix + suffix,
+            model,
+            ApplicabilityVerdict,
+            temperature=0.0,
+            max_tokens=1000,
+            cacheable_prefix_chars=cache_prefix_chars(prefix),
         )
     finally:
         await client.aclose()
@@ -113,10 +118,15 @@ async def run_judge(
 ) -> tuple[JudgeVerdict, LLMUsage]:
     """Score one judge provider against a transcript."""
     client = create_llm_client(provider, thinking_effort=effort)
-    prompt = inject_transcript(judge_body, transcript)
+    prefix, suffix = split_transcript_prompt(judge_body, transcript)
     try:
         return await client.generate_structured(
-            prompt, model, JudgeVerdict, temperature=0.1, max_tokens=2000
+            prefix + suffix,
+            model,
+            JudgeVerdict,
+            temperature=0.1,
+            max_tokens=2000,
+            cacheable_prefix_chars=cache_prefix_chars(prefix),
         )
     finally:
         await client.aclose()

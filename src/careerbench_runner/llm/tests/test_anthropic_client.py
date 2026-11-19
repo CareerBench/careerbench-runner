@@ -10,7 +10,7 @@ from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase, override_settings
 from pydantic import BaseModel
 
-from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS, AnthropicClient
+from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS, AnthropicClient, user_content
 from careerbench_runner.llm.errors import AnthropicError
 
 
@@ -61,6 +61,41 @@ class AnthropicKwargsTests(SimpleTestCase):
         self.assertEqual(kwargs["thinking"], {"type": "adaptive"})
         self.assertEqual(kwargs["output_config"], {"effort": "low"})
         self.assertEqual(kwargs["max_tokens"], THINKING_MAX_TOKENS)
+
+    def test_a_cacheable_prefix_becomes_a_cached_first_block(self) -> None:
+        client = AnthropicClient(api_key="test", thinking_type="disabled")
+        usage = SimpleNamespace(
+            input_tokens=500, output_tokens=20, cache_read_input_tokens=0, cache_creation_input_tokens=3000,
+            cache_creation=SimpleNamespace(ephemeral_5m_input_tokens=3000, ephemeral_1h_input_tokens=0),
+        )
+        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=Verdict(passed=True, reasoning="ok"), usage=usage))
+        prompt = "RUBRIC TEXT\n\ntranscript"
+        with patch.object(client._client.messages, "parse", parse):
+            _verdict, call_usage = async_to_sync(client.generate_structured)(
+                prompt, "claude-test", Verdict, cacheable_prefix_chars=len("RUBRIC TEXT\n\n")
+            )
+        content = parse.call_args.kwargs["messages"][0]["content"]
+        self.assertEqual(
+            content,
+            [
+                {"type": "text", "text": "RUBRIC TEXT\n\n", "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": "transcript"},
+            ],
+        )
+        self.assertEqual((call_usage.cache_write_5m_tokens, call_usage.cache_write_1h_tokens), (3000, 0))
+
+    def test_without_a_cacheable_prefix_the_prompt_is_one_string(self) -> None:
+        client = AnthropicClient(api_key="test", thinking_type="disabled")
+        parse = AsyncMock(return_value=SimpleNamespace(parsed_output=Verdict(passed=True, reasoning="ok"), usage=None))
+        with patch.object(client._client.messages, "parse", parse):
+            async_to_sync(client.generate_structured)("judge this", "claude-test", Verdict)
+        self.assertEqual(parse.call_args.kwargs["messages"], [{"role": "user", "content": "judge this"}])
+
+    def test_user_content_never_sends_a_whitespace_only_block(self) -> None:
+        self.assertEqual(user_content("   transcript", 3), "   transcript")
+        self.assertEqual(user_content("RUBRIC\n\n", 8), "RUBRIC\n\n")
+        self.assertEqual(user_content("RUBRIC transcript", 7, ttl=None), "RUBRIC transcript")
+        self.assertEqual(user_content("RUBRIC transcript", 7, ttl="1h")[0]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
 
     def test_a_reply_without_structured_output_is_an_error(self) -> None:
         client = AnthropicClient(api_key="test", thinking_type="disabled", max_retries=1)

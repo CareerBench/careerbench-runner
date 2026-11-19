@@ -13,6 +13,8 @@ from careerbench_runner.llm.batch import (
     AnthropicBatchClient,
     BatchRequest,
     OpenAIBatchClient,
+    anthropic_cache_groups,
+    anthropic_cache_ttl,
     batch_client_for,
     chunk_requests,
 )
@@ -20,6 +22,13 @@ from careerbench_runner.llm.batch import (
 
 def request(i: int = 1) -> BatchRequest:
     return BatchRequest(custom_id=f"judge-{i}", prompt=f"Judge this {i}", model="claude-sonnet-4-6", schema=JudgeVerdict)
+
+
+def cached_request(name: str, rubric: str, effort: str | None = None) -> BatchRequest:
+    return BatchRequest(
+        custom_id=f"judge-{name}", prompt=f"{rubric}transcript {name}", model="claude-sonnet-4-6",
+        schema=JudgeVerdict, effort=effort, cacheable_prefix_chars=len(rubric),
+    )
 
 
 def succeeded(custom_id: str, data: dict, *, in_tokens=100, out_tokens=20, cached=0):
@@ -69,6 +78,37 @@ class RequestShapeTests(SimpleTestCase):
         self.assertEqual([r["custom_id"] for r in sent], ["judge-1", "judge-2"])
         self.assertEqual(sent[0]["params"]["max_tokens"], 2000)
 
+    def test_without_a_cacheable_prefix_no_cache_hint_is_sent(self) -> None:
+        sdk = Mock()
+        sdk.messages.batches.create.return_value = SimpleNamespace(id="msgbatch_1")
+        AnthropicBatchClient(client=sdk).submit([request(1), request(2), request(3)])
+        sent = sdk.messages.batches.create.call_args.kwargs["requests"]
+        self.assertEqual([r["params"]["messages"][0]["content"] for r in sent], ["Judge this 1", "Judge this 2", "Judge this 3"])
+
+    def test_cache_ttl_follows_how_many_requests_share_the_prefix(self) -> None:
+        sdk = Mock()
+        sdk.messages.batches.create.return_value = SimpleNamespace(id="msgbatch_1")
+        requests = (
+            [cached_request("solo", "RUBRIC A\n\n")]
+            + [cached_request(f"pair-{i}", "RUBRIC B\n\n") for i in range(2)]
+            + [cached_request(f"many-{i}", "RUBRIC C\n\n") for i in range(3)]
+        )
+        AnthropicBatchClient(client=sdk).submit(requests)
+        sent = {r["custom_id"]: r["params"]["messages"][0]["content"] for r in sdk.messages.batches.create.call_args.kwargs["requests"]}
+        self.assertEqual(sent["judge-solo"], "RUBRIC A\n\ntranscript solo")
+        self.assertEqual(sent["judge-pair-0"][0]["cache_control"], {"type": "ephemeral"})
+        self.assertEqual(sent["judge-many-2"][0]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
+        blocks = sent["judge-many-2"]
+        self.assertEqual(blocks[0]["text"] + blocks[1]["text"], "RUBRIC C\n\ntranscript many-2")
+        self.assertNotIn("cache_control", blocks[1])
+
+    def test_anthropic_cache_ttl_rule(self) -> None:
+        self.assertEqual([anthropic_cache_ttl(n) for n in (1, 2, 3, 5000)], [None, "5m", "1h", "1h"])
+
+    def test_effort_splits_cache_groups(self) -> None:
+        requests = [cached_request("a", "RUBRIC\n\n"), cached_request("b", "RUBRIC\n\n", effort="high")]
+        self.assertEqual(sorted(anthropic_cache_groups(requests).values()), [1, 1])
+
     def test_chunking_respects_the_count_limit_and_keeps_order(self) -> None:
         requests = [request(i) for i in range(MAX_REQUESTS_PER_BATCH + 3)]
         chunks = chunk_requests(requests)
@@ -111,7 +151,17 @@ class ResultParsingTests(SimpleTestCase):
         by_id = {o.custom_id: o for o in self.client.results("msgbatch_1")}
         ok = by_id["judge-1"]
         self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
-        self.assertEqual(ok.usage, {"input_tokens": 300, "output_tokens": 40, "cache_read_input_tokens": 50, "reasoning_tokens": 0})
+        self.assertEqual(
+            ok.usage,
+            {
+                "input_tokens": 300,
+                "output_tokens": 40,
+                "cache_read_input_tokens": 50,
+                "reasoning_tokens": 0,
+                "cache_write_5m_tokens": 0,
+                "cache_write_1h_tokens": 0,
+            },
+        )
         self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
         self.assertIn("max_tokens too large", by_id["judge-2"].error)
         self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", True))
@@ -120,6 +170,21 @@ class ResultParsingTests(SimpleTestCase):
         self.assertEqual((by_id["judge-6"].kind, by_id["judge-6"].retryable), ("errored", False))
         self.assertIn("no structured output", by_id["judge-6"].error)
         self.assertEqual((by_id["judge-7"].kind, by_id["judge-7"].retryable), ("errored", False))
+
+    def test_cache_writes_are_read_by_ttl(self) -> None:
+        message = SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=json.dumps({"passed": True, "reasoning": "fine"}))],
+            usage=SimpleNamespace(
+                input_tokens=1200, output_tokens=40, cache_read_input_tokens=0, cache_creation_input_tokens=3000,
+                cache_creation=SimpleNamespace(ephemeral_5m_input_tokens=0, ephemeral_1h_input_tokens=3000),
+            ),
+        )
+        item = SimpleNamespace(custom_id="judge-1", result=SimpleNamespace(type="succeeded", message=message))
+        self.sdk.messages.batches.results.return_value = iter([item])
+        [outcome] = list(self.client.results("msgbatch_1"))
+        self.assertEqual(outcome.usage["cache_write_1h_tokens"], 3000)
+        self.assertEqual(outcome.usage["cache_write_5m_tokens"], 0)
+        self.assertEqual(outcome.usage["input_tokens"], 1200)
 
     def test_cancel_forwards_to_the_sdk(self) -> None:
         self.client.cancel("msgbatch_1")
@@ -174,6 +239,23 @@ class OpenAIRequestShapeTests(SimpleTestCase):
         self.assertEqual(body["reasoning_effort"], "medium")
         self.assertNotIn("temperature", body)
         self.assertNotIn("reasoning_effort", OpenAIBatchClient.request_body(openai_request(effort="none")))
+
+    def test_a_cacheable_prefix_adds_a_prompt_cache_key(self) -> None:
+        def body_for(transcript: str) -> dict:
+            req = BatchRequest(
+                custom_id="judge-1", prompt=f"RUBRIC\n\n{transcript}", model="gpt-6.1-sol",
+                schema=JudgeVerdict, cacheable_prefix_chars=len("RUBRIC\n\n"),
+            )
+            return OpenAIBatchClient.request_body(req)
+
+        first = body_for("one transcript")
+        self.assertEqual(first["messages"], [{"role": "user", "content": "RUBRIC\n\none transcript"}])
+        self.assertTrue(first["prompt_cache_key"])
+        self.assertEqual(first["prompt_cache_key"], body_for("another transcript")["prompt_cache_key"])
+        self.assertNotIn("prompt_cache_retention", first)
+        self.assertNotIn("prompt_cache_key", OpenAIBatchClient.request_body(openai_request()))
+        with self.settings(OPENAI_PROMPT_CACHE_RETENTION="24h"):
+            self.assertEqual(body_for("x")["prompt_cache_retention"], "24h")
 
     def test_submit_uploads_one_jsonl_line_per_request_and_creates_a_batch(self) -> None:
         sdk = Mock()

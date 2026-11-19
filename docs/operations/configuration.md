@@ -109,6 +109,8 @@ locally, the container environment in a deployment).
 | `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one |
 | `JUDGE_MODE` | `sync` | Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat) |
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
+| `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
+| `OPENAI_PROMPT_CACHE_RETENTION` | *(empty)* | OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent |
 
 ## Documentation
 

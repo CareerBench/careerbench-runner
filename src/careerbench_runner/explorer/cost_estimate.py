@@ -2,7 +2,9 @@
 
 The token counts below are rough averages, not measurements of the dataset at hand, so
 the estimates only say what order of magnitude to expect. Prices come from
-``llm.pricing.MODEL_PRICING``; a model missing from it can't be estimated.
+``llm.pricing.MODEL_PRICING``; a model missing from it can't be estimated. Every prompt
+is priced at the full input rate, ignoring prompt-cache hits on eval rubrics, so the
+eval estimate is an upper bound.
 """
 from __future__ import annotations
 

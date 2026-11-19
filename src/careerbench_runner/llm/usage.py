@@ -12,12 +12,22 @@ class LLMUsage:
     ``output_tokens`` is total billable output (Claude thinking included; OpenAI
     completion tokens including reasoning). ``reasoning_tokens`` is the OpenAI /
     OpenRouter breakdown when present; 0 for Anthropic.
+
+    ``input_tokens`` excludes cache reads and cache writes. The cache-write fields
+    are Anthropic prompt-cache writes by TTL, billed above the input rate (OpenAI
+    has no write premium, so they stay 0 there).
     """
 
     input_tokens: int = 0
     output_tokens: int = 0
     cache_read_input_tokens: int = 0
     reasoning_tokens: int = 0
+    cache_write_5m_tokens: int = 0
+    cache_write_1h_tokens: int = 0
+
+    @property
+    def cache_write_tokens(self) -> int:
+        return self.cache_write_5m_tokens + self.cache_write_1h_tokens
 
     def __add__(self, other: LLMUsage) -> LLMUsage:
         return LLMUsage(
@@ -25,18 +35,40 @@ class LLMUsage:
             output_tokens=self.output_tokens + other.output_tokens,
             cache_read_input_tokens=self.cache_read_input_tokens + other.cache_read_input_tokens,
             reasoning_tokens=self.reasoning_tokens + other.reasoning_tokens,
+            cache_write_5m_tokens=self.cache_write_5m_tokens + other.cache_write_5m_tokens,
+            cache_write_1h_tokens=self.cache_write_1h_tokens + other.cache_write_1h_tokens,
         )
+
+
+def anthropic_cache_writes(usage: Any) -> tuple[int, int]:
+    """``(5m, 1h)`` cache-write tokens of an Anthropic ``usage`` object.
+
+    Without the per-TTL ``cache_creation`` breakdown, the total
+    ``cache_creation_input_tokens`` counts as 5m writes (the default TTL).
+    """
+    total = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+    breakdown = getattr(usage, "cache_creation", None)
+    if breakdown is None:
+        return total, 0
+    write_5m = int(getattr(breakdown, "ephemeral_5m_input_tokens", 0) or 0)
+    write_1h = int(getattr(breakdown, "ephemeral_1h_input_tokens", 0) or 0)
+    if write_5m + write_1h == 0:
+        return total, 0
+    return write_5m, write_1h
 
 
 def usage_from_anthropic(usage: Any) -> LLMUsage:
     """Build usage from an Anthropic Messages ``usage`` object (thinking is in output_tokens)."""
     if usage is None:
         return LLMUsage()
+    write_5m, write_1h = anthropic_cache_writes(usage)
     return LLMUsage(
         input_tokens=int(getattr(usage, "input_tokens", 0) or 0),
         output_tokens=int(getattr(usage, "output_tokens", 0) or 0),
         cache_read_input_tokens=int(getattr(usage, "cache_read_input_tokens", 0) or 0),
         reasoning_tokens=0,
+        cache_write_5m_tokens=write_5m,
+        cache_write_1h_tokens=write_1h,
     )
 
 
@@ -82,13 +114,20 @@ def usage_from_batch_dict(usage: dict[str, int] | None) -> LLMUsage:
         output_tokens=int(usage.get("output_tokens") or 0),
         cache_read_input_tokens=int(usage.get("cache_read_input_tokens") or 0),
         reasoning_tokens=int(usage.get("reasoning_tokens") or 0),
+        cache_write_5m_tokens=int(usage.get("cache_write_5m_tokens") or 0),
+        cache_write_1h_tokens=int(usage.get("cache_write_1h_tokens") or 0),
     )
 
 
 def stage_token_deltas(usage: LLMUsage) -> dict[str, int]:
-    """Non-cached prompt, cache-read, completion, and reasoning counts for one stage write."""
+    """Non-cached prompt, cache-read, completion, and reasoning counts for one stage write.
+
+    Cache writes are prompt tokens that were not read from a cache, so they count in
+    ``prompt_tokens``; ``EvalResult.cache_write_tokens`` records how many of them were
+    writes so their premium can be re-derived.
+    """
     return {
-        "prompt_tokens": usage.input_tokens,
+        "prompt_tokens": usage.input_tokens + usage.cache_write_tokens,
         "cached_tokens": usage.cache_read_input_tokens,
         "completion_tokens": usage.output_tokens,
         "reasoning_tokens": usage.reasoning_tokens,

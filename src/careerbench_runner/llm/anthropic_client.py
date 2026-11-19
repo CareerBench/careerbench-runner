@@ -22,6 +22,27 @@ THINKING_MAX_TOKENS = 16_000
 T = TypeVar("T", bound=BaseModel)
 
 
+def user_content(prompt: str, cacheable_prefix_chars: int, ttl: str | None = "5m") -> str | list[dict[str, Any]]:
+    """The user turn's content: the plain prompt, or the same text as two blocks with the first cacheable.
+
+    ``ttl`` is ``"5m"`` (Anthropic's default, written at 1.25x the input price),
+    ``"1h"`` (2x) or None for no cache hint. A prefix shorter than the model's
+    minimum cacheable length is simply not cached; the request still succeeds.
+    """
+    prefix = prompt[:cacheable_prefix_chars]
+    suffix = prompt[cacheable_prefix_chars:]
+    # The API rejects whitespace-only text blocks.
+    if ttl is None or not prefix.strip() or not suffix.strip():
+        return prompt
+    cache_control: dict[str, str] = {"type": "ephemeral"}
+    if ttl != "5m":
+        cache_control["ttl"] = ttl
+    return [
+        {"type": "text", "text": prefix, "cache_control": cache_control},
+        {"type": "text", "text": suffix},
+    ]
+
+
 class AnthropicClient(BaseLLMClient):
     """Client for Anthropic Messages API with adaptive thinking support."""
 
@@ -174,22 +195,26 @@ class AnthropicClient(BaseLLMClient):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
+        cacheable_prefix_chars: int = 0,
     ) -> tuple[T, LLMUsage]:
         """Generate structured output via the Messages API's JSON schema output format.
 
         Not a forced tool call: newer models (Claude Opus 5.5) reject ``tool_choice``
         ``tool`` and ``any``. ``temperature`` is ignored (see ``_thinking_kwargs``).
-        Thinking tokens are included in ``usage.output_tokens``.
+        Thinking tokens are included in ``usage.output_tokens``. A cacheable prefix
+        gets the default 5m TTL: synchronous calls of one eval run back to back,
+        and every hit refreshes it.
         """
         last_error: Exception | None = None
         create_kwargs = self._thinking_kwargs(temperature, max_tokens)
+        content = user_content(prompt, cacheable_prefix_chars)
         max_attempts = max(1, self.max_retries)
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
                 response = await self._client.messages.parse(
                     model=model,
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=[{"role": "user", "content": content}],
                     output_format=response_model,
                     **create_kwargs,
                 )

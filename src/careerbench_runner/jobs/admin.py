@@ -684,6 +684,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
         "judge_cached_tokens",
         "judge_completion_tokens",
         "judge_reasoning_tokens",
+        "cache_write_tokens",
         "applicability_cost",
         "total_cost",
         "transcript_link",
@@ -740,7 +741,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
             "Metrics",
             {
                 "classes": ("collapse",),
-                "fields": ("total_cost",),
+                "fields": ("total_cost", "cache_write_tokens"),
             },
         ),
         (

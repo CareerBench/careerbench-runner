@@ -44,7 +44,9 @@ def start_eval_run(
                 stubs = list(
                     EvalResult.objects.filter(
                         eval_run=run, status=EvalResultStatus.PENDING
-                    ).select_related("transcript", "eval_definition", "eval_run")
+                    )
+                    .select_related("transcript", "eval_definition", "eval_run")
+                    .order_by("pk")
                 )
                 EvalDispatcher().dispatch(stubs)
         else:

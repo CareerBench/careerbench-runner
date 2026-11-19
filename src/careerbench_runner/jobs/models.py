@@ -357,6 +357,13 @@ class EvalResult(AbstractSubJob):
     judge_cached_tokens = models.IntegerField(default=0)
     judge_completion_tokens = models.IntegerField(default=0)
     judge_reasoning_tokens = models.IntegerField(default=0)
+    # Prompt-cache writes are billed above the input rate (1.25x for 5m, 2x for 1h), so the part of
+    # each stage's prompt tokens that were writes is kept here to re-derive exact dollars.
+    cache_write_tokens = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Prompt-cache writes inside the prompt-token columns: {"judge": {"5m": n, "1h": n}, ...}.',
+    )
     # A panel gate's votes run on different models, so its dollars can't be re-derived from the
     # summed tokens above; each vote is priced on its own model when it's recorded.
     applicability_cost = models.FloatField(default=0.0)

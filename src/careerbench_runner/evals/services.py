@@ -268,15 +268,17 @@ class EvalRunBuilder:
                 parent_job=run.synthetic_job,
                 uuid__in=transcript_uuids,
                 status=TranscriptStatus.COMPLETED,
-            )
+            ).order_by("pk")
         )
         evals = list(
-            EvalDefinition.objects.filter(content_id__in=eval_content_ids)
+            EvalDefinition.objects.filter(content_id__in=eval_content_ids).order_by("pk")
         )
         created = False
         buf: list[EvalResult] = []
-        for row in transcripts:
-            for ev in evals:
+        # Eval-major: rows are dispatched and batched in pk order, so all of one eval's
+        # pairs run back to back and its rubric prefix stays in the provider's prompt cache.
+        for ev in evals:
+            for row in transcripts:
                 buf.append(
                     EvalResult(
                         eval_run=run,
@@ -449,6 +451,7 @@ class EvalPairExecutor:
             usage.input_tokens == 0
             and usage.output_tokens == 0
             and usage.cache_read_input_tokens == 0
+            and usage.cache_write_tokens == 0
             and usage.reasoning_tokens == 0
         ):
             return {}
@@ -704,6 +707,7 @@ class EvalRunRetrievalService:
             judge_cached_tokens=result.judge_cached_tokens,
             judge_completion_tokens=result.judge_completion_tokens,
             judge_reasoning_tokens=result.judge_reasoning_tokens,
+            cache_write_tokens=result.cache_write_tokens or {},
             created_at=result.created_at,
             completed_at=result.completed_at,
         )
