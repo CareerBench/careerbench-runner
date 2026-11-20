@@ -120,7 +120,8 @@ locally, the container environment in a deployment).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `DECISION_MODEL` | `fastino/glide` | Decision model for an eval's decision steps that don't name one (vendor/model) |
+| `DAG_DECISION_PROVIDER` | `fastino` | Decision-model provider of an eval's decision steps that don't name a model (fastino); a step's vendor/model picks its own |
+| `DECISION_MODEL` | `fastino/glide` | Model id sent to DAG_DECISION_PROVIDER for decision steps that don't name one |
 | `FASTINO_API_KEY` | *(empty)* | Fastino API key: decision steps on fastino/* models need it |
 | `FASTINO_BASE_URL` | `https://api.fastino.ai` | Fastino API base URL |
 | `DECISION_TIMEOUT_S` | `60.0` | Seconds a decision-model request may take |

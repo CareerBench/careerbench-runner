@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any
+from typing import Any, ClassVar
 
 import httpx
 from django.conf import settings
+
+from careerbench_runner.llm.decision_base import BaseDecisionClient, DecisionModelError
 
 logger = logging.getLogger(__name__)
 
@@ -21,15 +23,13 @@ MAX_ATTEMPTS = 3
 RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
-class DecisionModelError(Exception):
-    """A decision-model request failed; ``status`` is the HTTP status when there was one."""
+class FastinoClient(BaseDecisionClient):
+    provider: ClassVar[str] = "fastino"
 
-    def __init__(self, message: str, status: int | None = None) -> None:
-        super().__init__(message)
-        self.status = status
+    @classmethod
+    def configuration_problem(cls) -> str | None:
+        return None if settings.FASTINO_API_KEY else "FASTINO_API_KEY is not set"
 
-
-class FastinoClient:
     def __init__(self, api_key: str | None = None, base_url: str | None = None, timeout: float | None = None,
                  transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.api_key = api_key if api_key is not None else settings.FASTINO_API_KEY
@@ -61,6 +61,11 @@ class FastinoClient:
                 continue
             raise DecisionModelError(error_message(response), response.status_code)
         raise AssertionError("unreachable")
+
+    async def decide(self, model: str, state: Any, questions: dict[str, dict[str, Any]]) -> dict[str, Any]:
+        body = await self.ask(model, state, questions)
+        answers = {qid: normalize_answer(answer) for qid, answer in (body.get("answers") or {}).items()}
+        return {"answers": answers, "usage": {"input_tokens": int((body.get("usage") or {}).get("input_tokens") or 0)}}
 
     async def aclose(self) -> None:
         await self._client.aclose()

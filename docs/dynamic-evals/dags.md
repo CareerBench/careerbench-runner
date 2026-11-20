@@ -11,7 +11,7 @@ content repo, in the eval's folder; the runner only knows the step types.
 | `type` | Runs | Use it for |
 |---|---|---|
 | `llm` | A prompt answered as JSON in the step's output schema by an Anthropic model, which may call the step's MCP tools through the connector | Judgment: does the eval apply, what did the advisor suggest, re-checking uncertain answers |
-| `decision` | Typed questions to a decision model (`fastino/*`): yes/no, one of a set of options, or a level; every answer comes back with a confidence | Classification among known options, such as which entry of a reference list a suggestion is |
+| `decision` | Typed questions to a decision model (Fastino by default): yes/no, one of a set of options, or a level; every answer comes back with a confidence | Classification among known options, such as which entry of a reference list a suggestion is |
 | `python` | A pure function stored in the eval folder, standard library only, called in a worker thread with a timeout | Arithmetic and rules: shares, thresholds, rank rules |
 | `tool` | One MCP tool, called by the runner itself with arguments taken from earlier steps, once or once per item of a list; no model | Lookups whose arguments are already known: an occupation search for each title, the reference list for a set of codes |
 
@@ -80,8 +80,8 @@ verdict:
    name used only in its own templates. The eval's `content_hash` is its folder's git tree
    hash, so every file is pinned.
 2. **Submission.** A named eval that can't run here rejects the run, and a run of all evals
-   leaves it out: a tool server (of an llm or a tool step) not bound in `JUDGE_TOOL_SERVERS`, a decision step without
-   `FASTINO_API_KEY`, a python step while `DAG_PYTHON_STEPS_ENABLED` is off, or llm steps that
+   leaves it out: a tool server (of an llm or a tool step) not bound in `JUDGE_TOOL_SERVERS`, a decision step whose
+   provider is unknown or not configured (`FASTINO_API_KEY` for Fastino), a python step while `DAG_PYTHON_STEPS_ENABLED` is off, or llm steps that
    run on the judge slots' models while a judge isn't Anthropic.
 3. **Each pair.** `judge_config` still defines the judge slots, one result row each. Steps
    that don't depend on a slot's model (an llm step with a pinned `model`, and decision,
@@ -96,6 +96,16 @@ verdict:
    step.
 
 These evals always run synchronously, also inside a batch run: their steps can't be batched.
+
+## Decision providers
+
+Decision steps call a decision-model interface (`BaseDecisionClient` in
+`llm/decision_base.py`: answer typed questions about a state, each answer with its
+confidence), never a provider directly. A step that names a `model` as `vendor/model` runs on
+that vendor's client; one that names none runs on `DECISION_MODEL` at
+`DAG_DECISION_PROVIDER`. `llm/decision_factory.py` maps a provider name to its client and
+rejects names it doesn't know. Fastino is the one implementation today; another provider is a
+new subclass plus a line in the factory.
 
 ## Python steps are trusted code
 
@@ -136,8 +146,9 @@ on a few conversations.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `DECISION_MODEL` | `fastino/glide` | Model of decision steps that don't name one |
-| `FASTINO_API_KEY` | (empty) | Required for decision steps |
+| `DAG_DECISION_PROVIDER` | `fastino` | Decision-model provider of decision steps that don't name a model |
+| `DECISION_MODEL` | `fastino/glide` | Model of decision steps that don't name one, sent to that provider |
+| `FASTINO_API_KEY` | (empty) | Required for decision steps on Fastino |
 | `FASTINO_BASE_URL` | `https://api.fastino.ai` | |
 | `DECISION_TIMEOUT_S` | `60` | Per decision request |
 | `DAG_PYTHON_STEPS_ENABLED` | `1` | `0` rejects evals with a python step |

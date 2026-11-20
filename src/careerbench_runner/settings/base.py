@@ -227,6 +227,7 @@ OPENAI_PROMPT_CACHE_RETENTION = CAREERBENCH.judge.openai_prompt_cache_retention
 JUDGE_TOOL_SERVERS = CAREERBENCH.judge.tool_servers
 JUDGE_TOOL_MAX_CONTINUATIONS = CAREERBENCH.judge.tool_max_continuations
 EVAL_DISPATCH_SEQUENTIAL = CAREERBENCH.judge.dispatch_sequential
+DAG_DECISION_PROVIDER = CAREERBENCH.dag.decision_provider
 DECISION_MODEL = CAREERBENCH.dag.decision_model
 FASTINO_API_KEY = CAREERBENCH.dag.fastino_api_key
 FASTINO_BASE_URL = CAREERBENCH.dag.fastino_base_url

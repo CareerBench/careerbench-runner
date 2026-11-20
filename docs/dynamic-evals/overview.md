@@ -28,8 +28,9 @@ types; a new rubric never needs runner code.
 | Content repo | `prompts/`, `decisions/`, `functions/`, `output_schemas/`, `tests/` | Each step's prompt, decision questions or Python function, the JSON Schema of its output, golden cases |
 | Content repo | `evals/_schemas/content/tool_servers.yml` | The servers a step may name and the tools each offers; no URLs or secrets |
 | Deployment | `JUDGE_TOOL_SERVERS` | Binds each server name to a URL and a static token or an OAuth refresh token |
-| Deployment | `FASTINO_API_KEY`, `DAG_PYTHON_STEPS_ENABLED` | What decision and python steps need |
+| Deployment | `DAG_DECISION_PROVIDER` and its key (`FASTINO_API_KEY` for Fastino), `DAG_PYTHON_STEPS_ENABLED` | What decision and python steps need |
 | Runner | `evals/dag/` | Reads and checks the spec, runs the steps, maps their outputs to the verdict |
+| Runner | `llm/decision_base.py`, `llm/decision_factory.py` | The decision-model interface decision steps call, and the factory that picks its provider (Fastino today) |
 | Runner | `evals/tool_servers.py`, `evals/tool_auth.py` | Resolves bindings and keeps tokens live (OAuth tokens refreshed under a lock, the rotated refresh token in `ToolServerToken`) |
 | Runner | `EvalResult`, `EvalRun` | `details.steps` and `tool_calls` per result; each tool server's URL per run |
 

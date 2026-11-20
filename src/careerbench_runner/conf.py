@@ -355,7 +355,8 @@ class JudgeConfig(Section):
 @dataclass(frozen=True)
 class DagConfig(Section):
     title = "Eval DAG steps"
-    decision_model: str = setting("DECISION_MODEL", "fastino/glide", "Decision model for an eval's decision steps that don't name one (vendor/model)")
+    decision_provider: str = setting("DAG_DECISION_PROVIDER", "fastino", "Decision-model provider of an eval's decision steps that don't name a model (fastino); a step's vendor/model picks its own")
+    decision_model: str = setting("DECISION_MODEL", "fastino/glide", "Model id sent to DAG_DECISION_PROVIDER for decision steps that don't name one")
     fastino_api_key: str = setting("FASTINO_API_KEY", "", "Fastino API key: decision steps on fastino/* models need it")
     fastino_base_url: str = setting("FASTINO_BASE_URL", "https://api.fastino.ai", "Fastino API base URL")
     decision_timeout_s: float = setting("DECISION_TIMEOUT_S", 60.0, "Seconds a decision-model request may take")

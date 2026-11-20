@@ -25,6 +25,8 @@ from careerbench_runner.evals.dag.steps import Slot, StepError, StepResult, buil
 from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
 from careerbench_runner.jobs.enums import JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Transcript
+from careerbench_runner.llm.decision_base import BaseDecisionClient
+from careerbench_runner.llm.decision_factory import create_decision_client, decision_model
 from careerbench_runner.llm.fastino_client import DecisionModelError, FastinoClient, normalize_answer
 from careerbench_runner.targets.models import Target
 
@@ -243,6 +245,56 @@ class FastinoClientTests(SimpleTestCase):
         self.assertEqual(normalize_answer({"type": "score", "score": 2, "confidence": 0.5, "probabilities": {"2": 0.6}, "expected_level": 1.7})["value"], 2)
 
 
+class FakeDecisionClient(BaseDecisionClient):
+    """A decision provider that isn't Fastino: says yes to every question, sure of it."""
+
+    provider = "fake"
+
+    def __init__(self) -> None:
+        self.asked = []
+        self.closed = False
+
+    async def decide(self, model, state, questions):
+        self.asked.append((model, state, questions))
+        answers = {qid: {"type": "noul", "value": True, "confidence": 0.99, "probabilities": {}} for qid in questions}
+        return {"answers": answers, "usage": {"input_tokens": 7}}
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class DecisionClientFactoryTests(SimpleTestCase):
+    @override_settings(FASTINO_API_KEY="k", DAG_DECISION_PROVIDER="fastino")
+    def test_fastino_by_default(self) -> None:
+        client = create_decision_client()
+        self.assertIsInstance(client, FastinoClient)
+        self.assertIsInstance(client, BaseDecisionClient)
+        async_to_sync(client.aclose)()
+
+    def test_an_unknown_provider_is_rejected(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unknown decision provider: 'nope'"):
+            create_decision_client("nope")
+
+    @override_settings(DAG_DECISION_PROVIDER="fastino", DECISION_MODEL="fastino/glide")
+    def test_a_steps_vendor_picks_the_provider(self) -> None:
+        self.assertEqual(decision_model(None), ("fastino", "fastino/glide"))
+        self.assertEqual(decision_model("other/m1"), ("other", "other/m1"))
+        with self.assertRaisesRegex(ValueError, "vendor/model"):
+            decision_model("m1")
+
+    @override_settings(FASTINO_API_KEY="k")
+    def test_fastino_normalizes_its_answers_behind_the_interface(self) -> None:
+        def handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(200, json={"answers": {"q": {"type": "noul", "noul": 0.8, "confidence": 0.6}},
+                                             "usage": {"input_tokens": 12, "output_tokens": 0}})
+
+        client = FastinoClient(api_key="k", base_url="https://api.test", transport=httpx.MockTransport(handler))
+        response = async_to_sync(client.decide)("fastino/glide", "s", {"q": {"type": "noul", "instructions": "?"}})
+        async_to_sync(client.aclose)()
+        self.assertEqual(response["answers"]["q"]["value"], True)
+        self.assertEqual(response["usage"], {"input_tokens": 12})
+
+
 class FakeJsonClient:
     def __init__(self, output, calls=()) -> None:
         self.output, self.calls = output, list(calls)
@@ -302,6 +354,23 @@ class StepTypeTests(SimpleTestCase):
         self.assertEqual(result.output["uncertain"], ["advice_2"])
         self.assertEqual(result.output["min_confidence"], 0.5)
         self.assertEqual(result.usage, {"input_tokens": 40, "output_tokens": 0})
+
+    @override_settings(DAG_DECISION_PROVIDER="fake", DECISION_MODEL="fake/m1", FASTINO_API_KEY="")
+    def test_decision_step_runs_on_any_decision_client(self) -> None:
+        fake = FakeDecisionClient()
+        with patch("careerbench_runner.llm.decision_factory.create_decision_client", return_value=fake) as factory:
+            result = async_to_sync(dag_steps.registry.get("decision").run)(
+                self.step("tied"), {"advice": [{"id": 1, "text": "Lead with metrics"}]}, "T", SLOT_A, "v1")
+        factory.assert_called_once_with("fake")
+        self.assertEqual([(model, state) for model, state, _q in fake.asked], [("fake/m1", "T")])
+        self.assertTrue(fake.closed)
+        self.assertEqual(result.output["answers"]["advice_1"]["value"], True)
+        self.assertEqual((result.model, result.usage), ("fake/m1", {"input_tokens": 7, "output_tokens": 0}))
+
+    @override_settings(DAG_DECISION_PROVIDER="nope", DECISION_MODEL="nope/m1")
+    def test_decision_step_on_an_unknown_provider(self) -> None:
+        with self.assertRaisesRegex(StepError, "Unknown decision provider: 'nope'"):
+            async_to_sync(dag_steps.registry.get("decision").run)(self.step("tied"), {"advice": [{"id": 1, "text": "x"}]}, "T", SLOT_A, "v1")
 
     @override_settings(FASTINO_API_KEY="")
     def test_decision_step_without_a_key(self) -> None:
@@ -626,6 +695,10 @@ class GuardTests(DagEvalFixture, TestCase):
     def test_a_decision_step_needs_the_key(self) -> None:
         self.assertIn("FASTINO_API_KEY", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertIn("FASTINO_API_KEY", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
+
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, DAG_DECISION_PROVIDER="nope", DECISION_MODEL="nope/m1")
+    def test_a_decision_step_on_an_unknown_provider(self) -> None:
+        self.assertIn("Unknown decision provider: 'nope'", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
 
     @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k", DAG_PYTHON_STEPS_ENABLED=False)
     def test_python_steps_switched_off(self) -> None:

@@ -34,6 +34,7 @@ def eval_server_names(eval_definition) -> list[str]:
 def dag_problem(eval_definition, slots: list[dict[str, Any]] | None = None) -> str | None:
     """Why this deployment can't run a DAG eval (``slots``: the judge slots, when known), or None."""
     from careerbench_runner.evals.dag.spec import SpecError, parse_spec
+    from careerbench_runner.llm.decision_factory import decision_client_class, decision_model
 
     if not getattr(eval_definition, "dag", None):
         return None
@@ -46,11 +47,13 @@ def dag_problem(eval_definition, slots: list[dict[str, Any]] | None = None) -> s
         if step.type == "llm" and step.model and not step.model.startswith(f"{TOOL_PROVIDER}/"):
             return f"{slug}: llm step {step.id!r} pins {step.model}; llm steps run on {TOOL_PROVIDER} models"
         if step.type == "decision":
-            model = step.model or settings.DECISION_MODEL
-            if not model.startswith("fastino/"):
-                return f"{slug}: decision step {step.id!r} uses {model}; decision steps run on fastino/* models"
-            if not settings.FASTINO_API_KEY:
-                return f"{slug} has a decision step, and FASTINO_API_KEY is not set"
+            try:
+                provider, _model = decision_model(step.model)
+                problem = decision_client_class(provider).configuration_problem()
+            except ValueError as exc:
+                return f"{slug}: decision step {step.id!r}: {exc}"
+            if problem:
+                return f"{slug} has a decision step, and {problem}"
         if step.type == "python" and not settings.DAG_PYTHON_STEPS_ENABLED:
             return f"{slug} has a python step, and DAG_PYTHON_STEPS_ENABLED is off"
     unpinned_llm = any(step.type == "llm" and not step.model for step in spec.steps.values())

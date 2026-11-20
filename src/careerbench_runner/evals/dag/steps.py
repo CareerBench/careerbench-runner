@@ -5,8 +5,9 @@ A step type turns ``(step, inputs, run context)`` into a ``StepResult``. The thr
 - ``llm``: the prompt, filled with the transcript and the step's inputs, answered as JSON in
   the step's output schema by an Anthropic model, which may call the step's MCP tools
   through the connector. Tool results are kept whole for later steps.
-- ``decision``: typed questions to a decision model (``fastino/*``), expanded from the
-  step's decision file; the output is every answer with its confidence.
+- ``decision``: typed questions to a decision model (``llm.decision_factory``: the step's
+  ``vendor/model``, else ``DAG_DECISION_PROVIDER``), expanded from the step's decision
+  file; the output is every answer with its confidence.
 - ``python``: the eval's own function, compiled once per eval version and called in a
   worker thread with a timeout. It runs in-process: trusted content.
 - ``tool``: one MCP tool called by the Runner itself, with no model: once, or once per item
@@ -32,7 +33,6 @@ from careerbench_runner.llm.anthropic_client import TOOL_RESULT_MAX_CHARS
 logger = logging.getLogger(__name__)
 
 MAX_CHOICES = 255
-DECISION_VENDOR = "fastino"
 
 
 class StepError(Exception):
@@ -165,26 +165,27 @@ class DecisionStep(StepType):
     key = "decision"
 
     async def run(self, step: Step, inputs: dict[str, Any], transcript: str, slot: Slot, eval_version: str) -> StepResult:
-        from careerbench_runner.llm.fastino_client import DecisionModelError, FastinoClient, normalize_answer
+        from careerbench_runner.llm.decision_base import DecisionModelError
+        from careerbench_runner.llm.decision_factory import create_decision_client, decision_model
 
-        model = step.model or settings.DECISION_MODEL
-        vendor, _name = split_model(model)
-        if vendor != DECISION_VENDOR:
-            raise StepError(f"step {step.id!r}: decision steps run on {DECISION_VENDOR}/* models, not {model}")
+        try:
+            provider, model = decision_model(step.model)
+        except ValueError as exc:
+            raise StepError(f"step {step.id!r}: {exc}") from exc
         decision = step.decision or {}
         questions = build_questions(decision, inputs)
         state = decision_state(decision, inputs, transcript)
         try:
-            client = FastinoClient()
-        except DecisionModelError as exc:
+            client = create_decision_client(provider)
+        except (ValueError, DecisionModelError) as exc:
             raise StepError(f"step {step.id!r}: {exc}") from exc
         try:
-            response = await client.ask(model, state, questions)
+            response = await client.decide(model, state, questions)
         except DecisionModelError as exc:
             raise StepError(f"step {step.id!r}: {exc}") from exc
         finally:
             await client.aclose()
-        answers = {qid: normalize_answer(answer) for qid, answer in (response.get("answers") or {}).items()}
+        answers = response.get("answers") or {}
         missing = sorted(set(questions) - set(answers))
         if missing:
             raise StepError(f"step {step.id!r}: no answer for {', '.join(missing)}", output=response)
@@ -196,7 +197,7 @@ class DecisionStep(StepType):
             "min_confidence": min(confidences) if confidences else None,
         }
         check_output(step, output)
-        usage = {"input_tokens": int(((response.get("usage") or {}).get("input_tokens")) or 0), "output_tokens": 0}
+        usage = {"input_tokens": int((response.get("usage") or {}).get("input_tokens") or 0), "output_tokens": 0}
         return StepResult(output=output, model=model, usage=usage, trace={"questions": questions})
 
 
