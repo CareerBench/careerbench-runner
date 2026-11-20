@@ -53,17 +53,17 @@ class ReadApplicabilityTests(SimpleTestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "applicability.md"
             path.write_text("---\njudge_config:\n  type: single\n  model: anthropic/claude-opus-5-5\n---\nApplies? {{transcript}}\n")
-            body, config = read_applicability(path)
-        self.assertEqual((body, config), ("Applies? {{transcript}}", {"type": "single", "model": "anthropic/claude-opus-5-5"}))
+            body, meta = read_applicability(path)
+        self.assertEqual((body, meta.get("judge_config")), ("Applies? {{transcript}}", {"type": "single", "model": "anthropic/claude-opus-5-5"}))
 
     def test_no_frontmatter_is_no_config(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "applicability.md"
             path.write_text("Applies? {{transcript}}\n")
-            self.assertEqual(read_applicability(path), ("Applies? {{transcript}}", None))
+            self.assertEqual(read_applicability(path), ("Applies? {{transcript}}", {}))
 
     def test_no_file_is_no_gate(self) -> None:
-        self.assertEqual(read_applicability(Path("/nonexistent/applicability.md")), ("", None))
+        self.assertEqual(read_applicability(Path("/nonexistent/applicability.md")), ("", {}))
 
 
 class ResolveEvalGatesTests(SimpleTestCase):

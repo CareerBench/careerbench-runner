@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from ninja import Field, Schema
 from pydantic import BaseModel, field_validator, model_serializer, model_validator
@@ -141,6 +141,12 @@ class EvalResultItemSchema(Schema):
     passed: bool | None = None
     error: bool = False
     reasoning: str | None = None
+    tool_calls: list[dict[str, Any]] = Field(
+        default_factory=list, description="Evals declared as steps: MCP tool calls this judge slot's steps made: {step, server, tool, input, result, is_error}"
+    )
+    details: dict[str, Any] = Field(
+        default_factory=dict, description="Evals declared as steps: every step's status, output, error and usage"
+    )
     applicability_prompt_tokens: int = 0
     applicability_cached_tokens: int = 0
     applicability_completion_tokens: int = 0
@@ -231,6 +237,9 @@ class EvalRunRetrievalSchema(Schema):
     judges: list[JudgeSpecSchema]
     judge_mode: str = "sync"
     applicability_model: str
+    tool_servers: dict[str, str] = Field(
+        default_factory=dict, description="URL of each tool server the run's evals called, as bound at submission"
+    )
     created_at: datetime
     completed_at: datetime | None = None
     totals: EvalRunTotalsSchema

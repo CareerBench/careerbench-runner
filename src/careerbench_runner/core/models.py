@@ -175,6 +175,26 @@ class ProviderKey(TimestampedModel):
         return self.provider
 
 
+class ToolServerToken(TimestampedModel):
+    """The current OAuth tokens of a tool server bound with ``oauth`` in ``JUDGE_TOOL_SERVERS``.
+
+    Such servers rotate the refresh token on every use and reject a reused one (often by
+    revoking the whole grant), so the latest refresh token must outlive the process that got
+    it: it lives here, and refreshes take this row's lock. ``seed_hash`` is the sha256 of the
+    refresh token configured in the environment; configuring a new one starts over from it.
+    Not in the admin: the values are secrets.
+    """
+
+    server = models.CharField(max_length=128, unique=True)
+    seed_hash = models.CharField(max_length=64)
+    refresh_token = models.TextField()
+    access_token = models.TextField(blank=True, default="")
+    expires_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return self.server
+
+
 class ReadOnlyAPIKey(AbstractAPIKey):
     """An API key limited to GET/HEAD/OPTIONS; full-access keys stay ``APIKey``."""
 
