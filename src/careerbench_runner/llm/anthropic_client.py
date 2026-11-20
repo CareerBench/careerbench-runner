@@ -183,7 +183,7 @@ class AnthropicClient(BaseLLMClient):
         """
         last_error: Exception | None = None
         create_kwargs = self._thinking_kwargs(temperature, max_tokens)
-        content = content_blocks(prompt, cache_block_ends)
+        request_content = content_blocks(prompt, cache_block_ends)
         max_attempts = max(1, self.max_retries)
 
         for attempt in range(1, max_attempts + 1):
@@ -191,7 +191,7 @@ class AnthropicClient(BaseLLMClient):
             try:
                 response = await self._client.messages.create(
                     model=model,
-                    messages=[{"role": "user", "content": content}],
+                    messages=[{"role": "user", "content": request_content}],
                     **create_kwargs,
                 )
                 text_parts = [
@@ -200,14 +200,14 @@ class AnthropicClient(BaseLLMClient):
                     if getattr(block, "type", None) == "text"
                     and getattr(block, "text", None)
                 ]
-                content = " ".join(text_parts).strip()
+                reply = " ".join(text_parts).strip()
                 usage = usage_from_anthropic(getattr(response, "usage", None))
                 if response.stop_reason == "max_tokens":
                     problem = "reply cut off at max_tokens"
-                elif not content:
+                elif not reply:
                     problem = "empty response"
                 else:
-                    return content, usage
+                    return reply, usage
                 if attempt < max_attempts:
                     delay = persona_backoff_seconds(attempt)
                     log_persona_retry(

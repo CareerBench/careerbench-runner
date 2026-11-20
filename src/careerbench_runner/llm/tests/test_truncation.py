@@ -75,3 +75,9 @@ class AnthropicTruncationTests(SimpleTestCase):
         with self.assertRaisesMessage(AnthropicError, "reply cut off at max_tokens after retries"):
             self.complete(create)
         self.assertEqual(create.call_count, 2)
+
+    def test_the_retry_resends_the_original_prompt(self) -> None:
+        create = AsyncMock(side_effect=[messages_reply("hi there, fri", "max_tokens"), messages_reply("hi there, friend")])
+        self.complete(create)
+        retry_messages = create.call_args_list[1].kwargs["messages"]
+        self.assertEqual(retry_messages, [{"role": "user", "content": "play the learner"}])
