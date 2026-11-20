@@ -4,13 +4,15 @@ from __future__ import annotations
 import json
 
 from django.contrib import admin
-from django.db.models import Count, Q, QuerySet
+from django.db.models import Count, Q, QuerySet, Sum
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import path, reverse
 from django.utils.html import format_html
 
 from careerbench_runner.core.admin import CompactAdminMixin, parse_uuid, short_uuid
+from careerbench_runner.explorer.cost_estimate import format_reported_usd
+from careerbench_runner.explorer.pricing_display import cache_writes, format_precise_usd, run_grading_cost
 from careerbench_runner.jobs.models import (
     EvalResult,
     EvalRun,
@@ -60,6 +62,61 @@ class TranscriptEventInline(admin.TabularInline):
         return _payload_excerpt(obj.payload)
 
 
+def cost_label(amount: float | None) -> str:
+    if amount is None:
+        return "unknown"
+    return format_precise_usd(amount)
+
+
+def total_cache_writes(store: dict | None, side: str) -> int:
+    """All TTLs of one side's (or stage's) writes in a ``cache_write_tokens`` JSON column."""
+    by_ttl = (store or {}).get(side) or {}
+    total = 0
+    for count in by_ttl.values():
+        total += int(count or 0)
+    return total
+
+
+def cache_read_summary(prompt_tokens: int, cached_tokens: int, written_tokens: int) -> str:
+    """"60% read from cache (12,000 read · 3,000 written · 5,000 uncached)".
+
+    For columns where ``prompt_tokens`` excludes cache reads and includes cache writes
+    (learner, gate and judge usage).
+    """
+    total_prompt = prompt_tokens + cached_tokens
+    if total_prompt == 0:
+        return "—"
+    read_share = cached_tokens / total_prompt
+    uncached = max(0, prompt_tokens - written_tokens)
+    return (
+        f"{read_share:.0%} read from cache "
+        f"({cached_tokens:,} read · {written_tokens:,} written · {uncached:,} uncached)"
+    )
+
+
+class UnknownCostFilter(admin.SimpleListFilter):
+    """Conversations whose learner or AI coach cost was never recorded (null, not $0)."""
+
+    title = "unknown cost"
+    parameter_name = "unknown_cost"
+
+    def lookups(self, request: HttpRequest, model_admin: admin.ModelAdmin) -> list[tuple[str, str]]:
+        return [
+            ("learner", "Learner cost unknown"),
+            ("coach", "AI coach cost unknown"),
+            ("either", "Either unknown"),
+        ]
+
+    def queryset(self, request: HttpRequest, queryset: QuerySet[Transcript]) -> QuerySet[Transcript]:
+        if self.value() == "learner":
+            return queryset.filter(persona_total_cost__isnull=True)
+        if self.value() == "coach":
+            return queryset.filter(total_cost__isnull=True)
+        if self.value() == "either":
+            return queryset.filter(Q(persona_total_cost__isnull=True) | Q(total_cost__isnull=True))
+        return queryset
+
+
 @admin.register(SyntheticJob)
 class SyntheticJobAdmin(CompactAdminMixin, admin.ModelAdmin):
     list_display = (
@@ -85,6 +142,8 @@ class SyntheticJobAdmin(CompactAdminMixin, admin.ModelAdmin):
         "target_options",
         "transcript_count",
         "transcripts_link",
+        "generation_cost",
+        "learner_cache_usage",
     )
     # Large jobs can have hundreds of transcripts; browse via filtered changelist.
     inlines: list = []
@@ -100,6 +159,8 @@ class SyntheticJobAdmin(CompactAdminMixin, admin.ModelAdmin):
         "target_options",
         "transcript_count",
         "transcripts_link",
+        "generation_cost",
+        "learner_cache_usage",
         "created_at",
         "updated_at",
         "completed_at",
@@ -132,6 +193,41 @@ class SyntheticJobAdmin(CompactAdminMixin, admin.ModelAdmin):
         )
         return format_html('<a class="button" href="{}">{}</a>', url, label)
 
+    @admin.display(description="Generation cost")
+    def generation_cost(self, obj: SyntheticJob) -> str:
+        """"$12.40 (learner $8.10 · AI coach $4.30)"; null costs read as "+ unknown"."""
+        if not obj.pk:
+            return "—"
+        totals = obj.transcripts.aggregate(
+            coach=Sum("total_cost"),
+            coach_unknown=Count("id", filter=Q(total_cost__isnull=True)),
+            learner=Sum("persona_total_cost"),
+            learner_unknown=Count("id", filter=Q(persona_total_cost__isnull=True)),
+            either_unknown=Count("id", filter=Q(total_cost__isnull=True) | Q(persona_total_cost__isnull=True)),
+        )
+        coach_usd = totals["coach"] or 0.0
+        learner_usd = totals["learner"] or 0.0
+        total = format_reported_usd(coach_usd + learner_usd, totals["either_unknown"])
+        learner = format_reported_usd(learner_usd, totals["learner_unknown"])
+        coach = format_reported_usd(coach_usd, totals["coach_unknown"])
+        summary = f"{total} (learner {learner} · AI coach {coach})"
+        if totals["either_unknown"]:
+            summary += f" — conversations with an unknown cost: {totals['either_unknown']}"
+        return summary
+
+    @admin.display(description="Learner prompt cache")
+    def learner_cache_usage(self, obj: SyntheticJob) -> str:
+        if not obj.pk:
+            return "—"
+        totals = obj.transcripts.aggregate(
+            prompt=Sum("persona_prompt_tokens"),
+            cached=Sum("persona_cached_tokens"),
+            write_5m=Sum(cache_writes("persona", "5m")),
+            write_1h=Sum(cache_writes("persona", "1h")),
+        )
+        written = (totals["write_5m"] or 0) + (totals["write_1h"] or 0)
+        return cache_read_summary(totals["prompt"] or 0, totals["cached"] or 0, written)
+
     def get_queryset(self, request: HttpRequest) -> QuerySet[SyntheticJob]:
         return super().get_queryset(request).annotate(transcript_count=Count("transcripts"))
 
@@ -154,11 +250,12 @@ class TranscriptAdmin(CompactAdminMixin, admin.ModelAdmin):
         "persona_link",
         "message_count",
         "completion_reason",
-        "total_cost",
+        "learner_cost",
+        "coach_cost",
         "created_at",
         "transcript_link",
     )
-    list_filter = ("status", "created_at", "completed_at", "completion_reason")
+    list_filter = ("status", UnknownCostFilter, "created_at", "completed_at", "completion_reason")
     search_fields = (
         "uuid",
         "session_ref",
@@ -188,6 +285,9 @@ class TranscriptAdmin(CompactAdminMixin, admin.ModelAdmin):
         "persona_cached_tokens",
         "persona_reasoning_tokens",
         "persona_total_cost",
+        "cache_write_tokens",
+        "learner_cache_usage",
+        "coach_cache_usage",
         "avg_ttft_ms",
         "message_count",
         "transcript_link",
@@ -233,6 +333,9 @@ class TranscriptAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "persona_cached_tokens",
                     "persona_reasoning_tokens",
                     "persona_total_cost",
+                    "cache_write_tokens",
+                    "learner_cache_usage",
+                    "coach_cache_usage",
                     "avg_ttft_ms",
                     "celery_task_id",
                     "created_at",
@@ -257,6 +360,28 @@ class TranscriptAdmin(CompactAdminMixin, admin.ModelAdmin):
         url = reverse("admin:content_persona_change", args=[obj.persona_id])
         label = obj.persona.slug or obj.persona.uuid
         return format_html('<a href="{}">{}</a>', url, label)
+
+    @admin.display(description="Learner cost", ordering="persona_total_cost")
+    def learner_cost(self, obj: Transcript) -> str:
+        return cost_label(obj.persona_total_cost)
+
+    @admin.display(description="AI coach cost", ordering="total_cost")
+    def coach_cost(self, obj: Transcript) -> str:
+        return cost_label(obj.total_cost)
+
+    @admin.display(description="Learner prompt cache")
+    def learner_cache_usage(self, obj: Transcript) -> str:
+        written = total_cache_writes(obj.cache_write_tokens, "persona")
+        return cache_read_summary(obj.persona_prompt_tokens, obj.persona_cached_tokens, written)
+
+    @admin.display(description="AI coach prompt cache")
+    def coach_cache_usage(self, obj: Transcript) -> str:
+        # No read share: interfaces disagree on whether the advisor's prompt_tokens
+        # includes cache reads (OpenRouter's does, Anthropic's doesn't).
+        written = total_cache_writes(obj.cache_write_tokens, "advisor")
+        if obj.cached_tokens == 0 and written == 0:
+            return "—"
+        return f"{obj.cached_tokens:,} read · {written:,} written"
 
     @admin.display(description="Transcript")
     def transcript_link(self, obj: Transcript) -> str:
@@ -497,10 +622,11 @@ class EvalRunAdmin(CompactAdminMixin, admin.ModelAdmin):
         "result_count",
         "judges_display",
         "applicability_model_short",
+        "costs_incomplete",
         "created_at",
         "completed_at",
     )
-    list_filter = ("status", "judge_mode", "created_at", "completed_at")
+    list_filter = ("status", "judge_mode", "costs_incomplete", "created_at", "completed_at")
     search_fields = (
         "name",
         "uuid",
@@ -530,6 +656,10 @@ class EvalRunAdmin(CompactAdminMixin, admin.ModelAdmin):
         "judge_mode",
         "result_count",
         "results_link",
+        "costs_incomplete",
+        "grading_cost",
+        "gate_cache_usage",
+        "judge_cache_usage",
     )
 
     fieldsets = (
@@ -549,6 +679,10 @@ class EvalRunAdmin(CompactAdminMixin, admin.ModelAdmin):
         (
             "Judge / applicability",
             {"fields": ("applicability_model", "judges", "commit_hash")},
+        ),
+        (
+            "Cost",
+            {"fields": ("grading_cost", "costs_incomplete", "gate_cache_usage", "judge_cache_usage")},
         ),
         (
             "Timestamps",
@@ -598,6 +732,42 @@ class EvalRunAdmin(CompactAdminMixin, admin.ModelAdmin):
     def applicability_model_short(self, obj: EvalRun) -> str:
         text = obj.applicability_model or "—"
         return text[:40] + ("…" if len(text) > 40 else "")
+
+    # Detail page only: these aggregate over every result of the run.
+    @admin.display(description="Grading cost")
+    def grading_cost(self, obj: EvalRun) -> str:
+        if not obj.pk:
+            return "—"
+        cost = run_grading_cost(obj)
+        summary = f"{cost.total_label} (gate {cost.gate_label} · judges {cost.judges_label})"
+        if obj.judge_mode == "batch":
+            summary += ", Batch API discount included"
+        if cost.costs_incomplete:
+            summary += " — incomplete: recorded before gate and judge costs were tracked separately"
+        if cost.unpriced_models:
+            unpriced = ", ".join(cost.unpriced_models)
+            summary += f" — no price on file for {unpriced}"
+        return summary
+
+    def stage_cache_usage(self, obj: EvalRun, stage: str) -> str:
+        if not obj.pk:
+            return "—"
+        totals = obj.results.aggregate(
+            prompt=Sum(f"{stage}_prompt_tokens"),
+            cached=Sum(f"{stage}_cached_tokens"),
+            write_5m=Sum(cache_writes(stage, "5m")),
+            write_1h=Sum(cache_writes(stage, "1h")),
+        )
+        written = (totals["write_5m"] or 0) + (totals["write_1h"] or 0)
+        return cache_read_summary(totals["prompt"] or 0, totals["cached"] or 0, written)
+
+    @admin.display(description="Gate prompt cache")
+    def gate_cache_usage(self, obj: EvalRun) -> str:
+        return self.stage_cache_usage(obj, "applicability")
+
+    @admin.display(description="Judge prompt cache")
+    def judge_cache_usage(self, obj: EvalRun) -> str:
+        return self.stage_cache_usage(obj, "judge")
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[EvalRun]:
         return super().get_queryset(request).annotate(result_count=Count("results"))
@@ -684,9 +854,12 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
         "judge_cached_tokens",
         "judge_completion_tokens",
         "judge_reasoning_tokens",
+        "cache_write_tokens",
         "applicability_cost",
         "total_cost",
         "transcript_link",
+        "gate_cache_usage",
+        "judge_cache_usage",
     )
 
     fieldsets = (
@@ -717,6 +890,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "applicability_completion_tokens",
                     "applicability_reasoning_tokens",
                     "applicability_cost",
+                    "gate_cache_usage",
                 )
             },
         ),
@@ -733,6 +907,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
                     "judge_cached_tokens",
                     "judge_completion_tokens",
                     "judge_reasoning_tokens",
+                    "judge_cache_usage",
                 )
             },
         ),
@@ -740,7 +915,7 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
             "Metrics",
             {
                 "classes": ("collapse",),
-                "fields": ("total_cost",),
+                "fields": ("total_cost", "cache_write_tokens"),
             },
         ),
         (
@@ -765,6 +940,16 @@ class EvalResultAdmin(CompactAdminMixin, admin.ModelAdmin):
         url = reverse("admin:jobs_transcript_view", args=[obj.transcript_id])
         label = short_uuid(obj.transcript.uuid)
         return format_html('<a href="{}">{}</a>', url, label)
+
+    @admin.display(description="Gate prompt cache")
+    def gate_cache_usage(self, obj: EvalResult) -> str:
+        written = total_cache_writes(obj.cache_write_tokens, "applicability")
+        return cache_read_summary(obj.applicability_prompt_tokens, obj.applicability_cached_tokens, written)
+
+    @admin.display(description="Judge prompt cache")
+    def judge_cache_usage(self, obj: EvalResult) -> str:
+        written = total_cache_writes(obj.cache_write_tokens, "judge")
+        return cache_read_summary(obj.judge_prompt_tokens, obj.judge_cached_tokens, written)
 
     def get_search_results(
         self, request: HttpRequest, queryset: QuerySet, search_term: str

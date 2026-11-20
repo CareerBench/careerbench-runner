@@ -160,18 +160,38 @@ class PersonaPromptBuilder:
         if addendum is not None:
             self.cfg = replace(self.cfg, addendum=addendum)
 
-    def build_initial(self, persona_script: str, goal_body: str = "") -> str:
-        """Build prompt for the first turn (no history yet)."""
-        criteria = self._resolve_criteria(goal_body)
-        base = self.cfg.persona_system_prompt.format(
-            persona_script=persona_script,
-            completion_criteria=criteria,
-            chat_end_token=self.cfg.chat_end_token,
-        ) + self.cfg.addendum
+    def build_initial_blocks(self, persona_script: str, goal_body: str = "") -> list[str]:
+        """Persona/goal base, then first-turn instructions (join is the full prompt)."""
+        base = self._base(persona_script, goal_body)
         instructions = self.cfg.first_turn_instructions.format(
             chat_end_token=self.cfg.chat_end_token,
         )
-        return base + instructions
+        return [base, instructions]
+
+    def build_initial(self, persona_script: str, goal_body: str = "") -> str:
+        """Build prompt for the first turn (no history yet)."""
+        return "".join(self.build_initial_blocks(persona_script, goal_body))
+
+    def build_continuation_blocks(
+        self,
+        persona_script: str,
+        history: list[dict[str, Any]],
+        goal_body: str = "",
+    ) -> list[str]:
+        """Base, each history message, then continuation instructions (join is the full prompt).
+
+        The base block is identical to the first-turn base so a cache written on turn one
+        can still match. History messages are separate blocks so each turn's breakpoint
+        sits on a boundary the next turn's lookback can find.
+        """
+        base = self._base(persona_script, goal_body)
+        history_blocks = self._history_blocks(history)
+        if history_blocks:
+            history_blocks[0] = f"\n\n{history_blocks[0]}"
+        instructions = self.cfg.continuation_instructions.format(
+            chat_end_token=self.cfg.chat_end_token,
+        )
+        return [base, *history_blocks, instructions]
 
     def build_continuation(
         self,
@@ -180,17 +200,15 @@ class PersonaPromptBuilder:
         goal_body: str = "",
     ) -> str:
         """Build prompt when chat history exists."""
+        return "".join(self.build_continuation_blocks(persona_script, history, goal_body))
+
+    def _base(self, persona_script: str, goal_body: str = "") -> str:
         criteria = self._resolve_criteria(goal_body)
-        base = self.cfg.persona_system_prompt.format(
+        return self.cfg.persona_system_prompt.format(
             persona_script=persona_script,
             completion_criteria=criteria,
             chat_end_token=self.cfg.chat_end_token,
         ) + self.cfg.addendum
-        history_section = self._format_history(history)
-        instructions = self.cfg.continuation_instructions.format(
-            chat_end_token=self.cfg.chat_end_token,
-        )
-        return base + f"\n\n{history_section}" + instructions
 
     def _resolve_criteria(self, goal_body: str) -> str:
         body = (goal_body or "").strip()
@@ -198,17 +216,22 @@ class PersonaPromptBuilder:
             return body
         return self.cfg.default_completion_criteria
 
-    def _format_history(self, messages: list[dict[str, Any]]) -> str:
+    def _history_blocks(self, messages: list[dict[str, Any]]) -> list[str]:
+        """History as text blocks that join to the same string ``_format_history`` used to return."""
         header = self.cfg.history_header
         if not messages:
-            return f"{header}\n\nNo previous messages."
-        lines = [f"{header}\n"]
+            return [f"{header}\n\nNo previous messages."]
+        blocks = [f"{header}\n"]
         for msg in messages:
             text = (msg.get("text_content") or "").strip()
             if not text:
                 continue
             if msg.get("type") == "learner":
-                lines.append(f"{self.cfg.user_message_label} {text}\n")
+                blocks.append(f"\n{self.cfg.user_message_label} {text}\n")
             elif msg.get("type") == "advisor":
-                lines.append(f"{self.cfg.advisor_message_label} {text}\n")
-        return "\n".join(lines).rstrip()
+                blocks.append(f"\n{self.cfg.advisor_message_label} {text}\n")
+        blocks[-1] = blocks[-1].rstrip()
+        return blocks
+
+    def _format_history(self, messages: list[dict[str, Any]]) -> str:
+        return "".join(self._history_blocks(messages))

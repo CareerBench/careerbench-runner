@@ -554,6 +554,23 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(conversation, "learner")
         self.assertContains(conversation, "Advisor")
 
+    def test_unrecorded_learner_cost_shows_as_unknown_not_free(self) -> None:
+        Transcript.objects.filter(pk=self.live_partial.pk).update(persona_total_cost=0.45)
+        Transcript.objects.filter(pk=self.live_done.pk).update(total_cost=1.23, persona_total_cost=None)
+
+        jobs = self.client.get("/jobs/")
+        self.assertContains(jobs, "Learner $0.45 + unknown")
+
+        detail = self.client.get(f"/jobs/{self.live_job.uuid}/")
+        self.assertContains(detail, "Learner $0.45 + unknown")
+        self.assertContains(detail, "$1.68 + unknown")
+
+        conversation = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_done.uuid}/"
+        )
+        self.assertContains(conversation, 'learner <strong class="font-semibold text-ink">unknown</strong>')
+        self.assertContains(conversation, "$1.23")
+
     def test_jobs_pages_are_staff_gated(self) -> None:
         anon = Client()
         for url in (

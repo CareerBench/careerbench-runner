@@ -28,6 +28,7 @@ from careerbench_runner.jobs.admission import ConcurrencyLimitReached
 from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
 from careerbench_runner.jobs.services import JobResumeService, JobRetrievalService, JobSubmissionService
 from careerbench_runner.explorer import queries
+from careerbench_runner.explorer.cost_estimate import measure_transcript_tokens
 from careerbench_runner.explorer.evaluate_queries import (
     DatasetTile,
     build_eval_run_cost_review,
@@ -835,12 +836,14 @@ def evaluation_new(request: HttpRequest) -> HttpResponse:
         return render_evaluation_new(request, form)
 
     if action != "start":
+        dataset = form.cleaned_data["dataset"]
         review = build_eval_run_cost_review(
-            form.cleaned_data["dataset"].name,
+            dataset.name,
             form.conversation_count,
             form.chosen_evals,
             form.cleaned_data["judge_source"],
             form.judge_panel(),
+            measure_transcript_tokens(dataset),
             form.cleaned_data["judge_mode"],
         )
         return render(request, "explorer/evaluation_review.html", {"form": form, "review": review})

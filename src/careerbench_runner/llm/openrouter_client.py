@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 from django.conf import settings
 
-from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
+from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS, content_blocks
 from careerbench_runner.llm.config import effort_from_settings
 from careerbench_runner.llm.openai_client import OpenAIClient
 from careerbench_runner.llm.ratelimit import RateLimitGuard
@@ -73,3 +73,19 @@ class OpenRouterClient(OpenAIClient):
 
     def _structured_kwargs(self, temperature: float, max_tokens: int) -> dict[str, Any]:
         return {"temperature": temperature, "max_tokens": max_tokens}
+
+    def _cache_kwargs(self, prompt: str, cacheable_prefix_chars: int) -> dict[str, str]:
+        """None: ``prompt_cache_key`` and ``prompt_cache_retention`` are OpenAI-only parameters."""
+        return {}
+
+    def completion_messages(
+        self,
+        prompt: str,
+        model: str,
+        cache_block_ends: list[int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Claude through OpenRouter gets Anthropic-style content parts; other models do not."""
+        if not model.startswith("anthropic/"):
+            return super().completion_messages(prompt, model, cache_block_ends)
+        content = content_blocks(prompt, cache_block_ends)
+        return [{"role": "user", "content": content}]

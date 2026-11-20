@@ -49,8 +49,11 @@ from careerbench_runner.explorer.cost_estimate import (
     estimate_persona,
     format_reported_usd,
     format_usd,
+    guess_transcript_tokens,
     judging_amount_text,
     judging_caveats,
+    measure_transcript_tokens,
+    persona_caching_caveat,
     unpriced_text,
 )
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
@@ -749,7 +752,8 @@ def run_evals(run: EvalRun) -> list[EvalDefinition]:
 def estimate_run_total(run: EvalRun, conversations: int, evals: list[EvalDefinition]) -> float | None:
     """The whole run's estimated grading spend, for a run still judging; None when it can't be priced."""
     batch = run.judge_mode == JudgeMode.BATCH
-    estimate = estimate_eval_run(conversations, evals, run.judge_source, run.judges or [], batch)
+    transcript_tokens = measure_transcript_tokens(run.synthetic_job)
+    estimate = estimate_eval_run(conversations, evals, run.judge_source, run.judges or [], batch, transcript_tokens)
     if not estimate.is_priced:
         return None
     return estimate.total_usd
@@ -931,6 +935,9 @@ class JobSummary(_StatusBadgeMixin):
     advisor_cost: float = 0.0
     advisor_cost_unknown: int = 0
     persona_cost: float = 0.0
+    persona_cost_unknown: int = 0
+    # Conversations missing either side's cost, for the combined total.
+    cost_unknown: int = 0
     target_detail: str = ""
     target_url: str = ""
     target_uuid: uuid.UUID | None = None
@@ -1004,7 +1011,7 @@ class JobSummary(_StatusBadgeMixin):
         """Recorded spend so far plus the learner's estimate for unfinished conversations ("" when unpriced)."""
         if self.learner_estimate_usd is None:
             return ""
-        return format_reported_usd(self.recorded_cost + self.learner_estimate_usd, self.advisor_cost_unknown)
+        return format_reported_usd(self.recorded_cost + self.learner_estimate_usd, self.cost_unknown)
 
     @property
     def failure_note(self) -> str:
@@ -1039,7 +1046,7 @@ class JobSummary(_StatusBadgeMixin):
     @property
     def cost_label(self) -> str:
         """Combined total when a single figure is useful; prefer the split labels on cards."""
-        return format_reported_usd(self.recorded_cost, self.advisor_cost_unknown)
+        return format_reported_usd(self.recorded_cost, self.cost_unknown)
 
     @property
     def advisor_cost_label(self) -> str:
@@ -1047,7 +1054,7 @@ class JobSummary(_StatusBadgeMixin):
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return format_reported_usd(self.persona_cost, self.persona_cost_unknown)
 
     @property
     def recent_meta(self) -> str:
@@ -1059,17 +1066,18 @@ class JobSummary(_StatusBadgeMixin):
         return f"{self.advisor_label} · {self.transcripts_total} {noun} · {created:%b} {created.day}"
 
 
-def coach_cost_label(coach_usd: float | None) -> str:
-    """One conversation's advisor cost; None means the target never reported it."""
-    if coach_usd is None:
+def cost_or_unknown_label(usd: float | None) -> str:
+    """One conversation's advisor or learner cost; None means it was never recorded."""
+    if usd is None:
         return "unknown"
-    return format_usd(coach_usd)
+    return format_usd(usd)
 
 
-def conversation_cost_label(coach_usd: float | None, learner_usd: float) -> str:
-    if coach_usd is None:
-        return format_reported_usd(learner_usd, unknown_count=1)
-    return format_usd(coach_usd + learner_usd)
+def conversation_cost_label(coach_usd: float | None, learner_usd: float | None) -> str:
+    if coach_usd is not None and learner_usd is not None:
+        return format_usd(coach_usd + learner_usd)
+    known_usd = (coach_usd or 0.0) + (learner_usd or 0.0)
+    return format_reported_usd(known_usd, unknown_count=1)
 
 
 def build_job_summary(job: SyntheticJob) -> JobSummary:
@@ -1081,6 +1089,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         advisor_cost=Sum("total_cost"),
         advisor_cost_unknown=Count("id", filter=Q(total_cost__isnull=True)),
         persona_cost=Sum("persona_total_cost"),
+        persona_cost_unknown=Count("id", filter=Q(persona_total_cost__isnull=True)),
+        cost_unknown=Count("id", filter=Q(total_cost__isnull=True) | Q(persona_total_cost__isnull=True)),
     )
     eval_run_count = getattr(job, "n_eval_runs", None)
     if eval_run_count is None:
@@ -1091,7 +1101,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
     unfinished = by_status.get(TranscriptStatus.PENDING, 0) + by_status.get(TranscriptStatus.IN_PROGRESS, 0)
     learner_estimate = None
     if job.status in ACTIVE_STATUSES:
-        learner_estimate = estimate_persona(unfinished, persona_model_label(job))
+        learner_estimate = estimate_persona(unfinished, persona_model_label(job), job.max_messages)
     return JobSummary(
         uuid=job.uuid,
         name=job.name or str(job.uuid)[:8],
@@ -1113,6 +1123,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         advisor_cost=float(axes["advisor_cost"] or 0.0),
         advisor_cost_unknown=axes["advisor_cost_unknown"],
         persona_cost=float(axes["persona_cost"] or 0.0),
+        persona_cost_unknown=axes["persona_cost_unknown"],
+        cost_unknown=axes["cost_unknown"],
         target_detail=target_detail_label(target),
         target_url=target.url if target is not None else "",
         target_uuid=target.uuid if target is not None else None,
@@ -1158,7 +1170,7 @@ class JobTranscriptRow(_StatusBadgeMixin):
     completion_reason: str
     created_at: object
     advisor_cost: float | None = 0.0
-    persona_cost: float = 0.0
+    persona_cost: float | None = 0.0
     pass_pct: int | None = None
 
     @property
@@ -1167,11 +1179,11 @@ class JobTranscriptRow(_StatusBadgeMixin):
 
     @property
     def advisor_cost_label(self) -> str:
-        return coach_cost_label(self.advisor_cost)
+        return cost_or_unknown_label(self.advisor_cost)
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return cost_or_unknown_label(self.persona_cost)
 
     @property
     def pass_bg(self) -> str:
@@ -1316,7 +1328,7 @@ def build_job_detail(
                 completion_reason=tx.completion_reason or "",
                 created_at=tx.created_at,
                 advisor_cost=tx.total_cost,
-                persona_cost=float(tx.persona_total_cost or 0.0),
+                persona_cost=tx.persona_total_cost,
                 pass_pct=pass_pcts.get(tx.pk),
             )
         )
@@ -1352,7 +1364,7 @@ class JobConversation(_StatusBadgeMixin):
     advisor_label: str
     turns: list[Turn]
     advisor_cost: float | None = 0.0
-    persona_cost: float = 0.0
+    persona_cost: float | None = 0.0
     message_count: int = 0
     graded_in: list[JobEvalRunLink] = field(default_factory=list)
 
@@ -1362,11 +1374,11 @@ class JobConversation(_StatusBadgeMixin):
 
     @property
     def advisor_cost_label(self) -> str:
-        return coach_cost_label(self.advisor_cost)
+        return cost_or_unknown_label(self.advisor_cost)
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return cost_or_unknown_label(self.persona_cost)
 
 
 def graded_in_runs(job: SyntheticJob, tx: Transcript) -> list[JobEvalRunLink]:
@@ -1416,7 +1428,7 @@ def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> Job
         advisor_label=_job_advisor_label(job),
         turns=_build_turns(tx),
         advisor_cost=tx.total_cost,
-        persona_cost=float(tx.persona_total_cost or 0.0),
+        persona_cost=tx.persona_total_cost,
         message_count=tx.message_count,
         graded_in=graded_in_runs(job, tx),
     )
@@ -1911,7 +1923,7 @@ class Conversation:
     transcript_status: str = ""
     completion_reason: str = ""
     message_count: int = 0
-    learner_cost: float = 0.0
+    learner_cost: float | None = 0.0
     coach_cost: float | None = 0.0
     grading: GradingCost = field(default_factory=GradingCost)
     target_name: str = ""
@@ -1927,11 +1939,11 @@ class Conversation:
 
     @property
     def learner_cost_label(self) -> str:
-        return format_usd(self.learner_cost)
+        return cost_or_unknown_label(self.learner_cost)
 
     @property
     def coach_cost_label(self) -> str:
-        return coach_cost_label(self.coach_cost)
+        return cost_or_unknown_label(self.coach_cost)
 
     @property
     def gate_cost_label(self) -> str:
@@ -2092,7 +2104,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         transcript_status=tx.status,
         completion_reason=tx.completion_reason or "",
         message_count=tx.message_count,
-        learner_cost=float(tx.persona_total_cost or 0.0),
+        learner_cost=tx.persona_total_cost,
         coach_cost=tx.total_cost,
         grading=run_grading_cost(run, run.results.filter(transcript=tx)),
         target_name=target.name if target is not None else "Advisor",
@@ -3010,6 +3022,8 @@ class CostLine:
     rows: list[tuple[str, str]] = field(default_factory=list)
     # Column titles for ``rows``, e.g. ("Criteria", "Judges").
     row_headers: tuple[str, str] | None = None
+    # Caveats shown as a bulleted list under the text.
+    notes: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -3210,11 +3224,15 @@ def job_auto_eval_cost_lines(
 
 
 def job_estimate_text(
-    target: Target, conversations: int, persona_llm: dict, judge_estimate: EvalRunEstimate | None
+    target: Target,
+    conversations: int,
+    persona_llm: dict,
+    judge_estimate: EvalRunEstimate | None,
+    max_messages: int,
 ) -> str:
     """The learner side, plus the auto-evaluate run when there is one; the advisor's cost depends on the target."""
     persona_model = persona_llm.get("model_identifier", "")
-    persona_usd = estimate_persona(conversations, persona_model)
+    persona_usd = estimate_persona(conversations, persona_model, max_messages)
     judging_priced = judge_estimate is not None and judge_estimate.is_priced
 
     sentences = []
@@ -3233,13 +3251,22 @@ def job_estimate_text(
     if judge_estimate is None:
         sentences.append("This is a rough estimate based on typical conversation lengths.")
     else:
-        sentences.append("This is a rough estimate based on typical conversation and prompt lengths.")
-        sentences.extend(judging_caveats(judge_estimate))
-    if (persona_llm.get("effort") or "none") != "none":
-        sentences.append("A learner that uses thinking will cost more.")
-    if target.interface != "echo":
-        sentences.append("Advisor replies aren't counted, because their cost depends on the target.")
+        sentences.append("This is a rough estimate based on typical conversation lengths and each criterion's rubric.")
     return " ".join(sentences)
+
+
+def job_estimate_caveats(target: Target, persona_llm: dict, judge_estimate: EvalRunEstimate | None) -> list[str]:
+    caveats = []
+    if judge_estimate is not None:
+        caveats.extend(judging_caveats(judge_estimate))
+    caching_note = persona_caching_caveat()
+    if caching_note is not None:
+        caveats.append(caching_note)
+    if (persona_llm.get("effort") or "none") != "none":
+        caveats.append("A learner that uses thinking will cost more.")
+    if target.interface != "echo":
+        caveats.append("Advisor replies aren't counted, because their cost depends on the target.")
+    return caveats
 
 
 def build_job_cost_review(
@@ -3257,6 +3284,8 @@ def build_job_cost_review(
     total. ``judged_conversations`` is None when no auto-eval will run; empty
     ``eval_ids`` means every published eval, as in the API.
     """
+    if max_messages is None:
+        max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     lines = [
         CostLine("Advisor", advisor_cost_text(target)),
         CostLine("Persona", persona_cost_text(persona_llm)),
@@ -3273,7 +3302,12 @@ def build_job_cost_review(
             )
             batch = settings.JUDGE_MODE == JudgeMode.BATCH
             judge_estimate = estimate_eval_run(
-                judged_conversations, judged_evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+                judged_conversations,
+                judged_evals,
+                JUDGE_SOURCE_CONFIGURED,
+                settings.JUDGE_PANEL,
+                batch,
+                guess_transcript_tokens(max_messages),
             )
         else:
             lines.append(
@@ -3282,8 +3316,6 @@ def build_job_cost_review(
                     "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged.",
                 )
             )
-    if max_messages is None:
-        max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:
         count_text = "1 conversation, up to"
     else:
@@ -3295,8 +3327,9 @@ def build_job_cost_review(
             "Retries after empty replies, rate limits or server errors are billed too.",
         )
     )
-    estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate)
-    lines.insert(0, CostLine("Estimated cost", estimate_text))
+    estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate, max_messages)
+    caveats = job_estimate_caveats(target, persona_llm, judge_estimate)
+    lines.insert(0, CostLine("Estimated cost", estimate_text, notes=caveats))
     lines.append(
         CostLine(
             "Where to check",

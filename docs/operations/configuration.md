@@ -86,6 +86,7 @@ locally, the container environment in a deployment).
 | `PERSONA_LLM_PROVIDER` | `anthropic` | anthropic, or openrouter (PERSONA_ROLEPLAYING_LLM is then an OpenRouter model id) |
 | `PERSONA_ROLEPLAYING_LLM` | `claude-sonnet-4-6` | Model that plays the learner; a job's persona_llm override takes precedence |
 | `PERSONA_TEMPERATURE` | `0.7` | Persona sampling temperature |
+| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (`anthropic/*`) advisor turns; 0 sends prompts without cache hints |
 | `PERSONA_MAX_RETRIES` | `5` | Total attempts per persona LLM call; empty or cut-off replies are retried too, and every attempt is billed |
 | `PERSONA_BACKOFF_INITIAL_SECONDS` | `2.0` | Backoff start for provider 429s |
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
@@ -109,6 +110,8 @@ locally, the container environment in a deployment).
 | `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one |
 | `JUDGE_MODE` | `sync` | Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat) |
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
+| `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
+| `OPENAI_PROMPT_CACHE_RETENTION` | *(empty)* | OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent |
 
 ## Documentation
 

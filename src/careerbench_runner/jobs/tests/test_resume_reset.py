@@ -30,6 +30,7 @@ class ResumeResetTests(TestCase):
             persona_cached_tokens=8,
             persona_reasoning_tokens=12,
             persona_total_cost=0.15,
+            cache_write_tokens={"persona": {"5m": 12}, "advisor": {"5m": 4}},
             message_count=4,
         )
 
@@ -46,4 +47,5 @@ class ResumeResetTests(TestCase):
         self.assertEqual(transcript.persona_cached_tokens, 0)
         self.assertEqual(transcript.persona_reasoning_tokens, 0)
         self.assertEqual(transcript.persona_total_cost, 0.0)
+        self.assertEqual(transcript.cache_write_tokens, {})
         self.assertEqual(transcript.message_count, 0)

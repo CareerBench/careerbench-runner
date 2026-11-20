@@ -2,6 +2,7 @@
 The run overview's "Conversations" table. Expects rows (run_overview.ConversationOverviewRow list) and run_uuid.
 {% endcomment %}
 {% if rows %}
+{% include "explorer/_costs_incomplete_note.html" with grading=rows.0.grading %}
 <div class="mt-4 overflow-x-auto cb-card">
   <table class="w-full text-left text-[13px]">
     <thead>

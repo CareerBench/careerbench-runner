@@ -117,6 +117,38 @@ Only those synchronous judge rows count against `MAX_CONCURRENT_EVAL`: rows
 waiting on a provider batch take no worker, so a long batch run does not block
 new evaluations.
 
+### Prompt caching of the rubric
+
+Every `applicability.md` and `judge.md` puts the rubric first and `{{transcript}}`
+last, so the text before the placeholder is the same for every transcript of an
+eval. The gate and the judges mark that prefix for the provider's prompt cache;
+the prompt text itself is unchanged. Persona and advisor generation caching is
+separate (see [Conversation architecture](../architecture/conversation.md)).
+
+- Anthropic, sync: the user turn becomes two text blocks, the rubric with
+  `cache_control` (5 minute TTL, refreshed by every hit) and the transcript.
+  Writing the cache costs 1.25x input once; each read after that costs 0.1x.
+- Anthropic, batch: the same blocks, with the TTL chosen per batch by how many
+  requests share a rubric (model and effort included): one request gets no cache
+  hint, two get 5 minutes, three or more get 1 hour (writes cost 2x). Requests in a
+  batch run concurrently and in no set order, so hits are best-effort.
+- OpenAI, sync and batch: caching is automatic for prompts of 1,024 tokens or more
+  with no write premium; requests carry a `prompt_cache_key` derived from the
+  rubric so they reach the same cache, and `OPENAI_PROMPT_CACHE_RETENTION` can ask
+  for longer-lived entries. OpenRouter judges get neither.
+- Stubs are created eval-major (every transcript of one eval, then the next eval),
+  so sync tasks and batch requests that share a rubric run back to back.
+- Cache reads land in `*_cached_tokens`. Cache writes count in `*_prompt_tokens`
+  (they are input that was not read from a cache), and `EvalResult.cache_write_tokens`
+  records how many of those were writes, per stage and TTL:
+  `{"applicability": {"5m": n, "1h": n}, "judge": {"5m": n, "1h": n}}`. The Explorer
+  uses it to price writes at their premium when it re-derives judge dollars from
+  tokens; rows from before the column price them at the plain input rate. Each
+  ingested batch logs its cache read share, overall and per eval.
+
+`JUDGE_PROMPT_CACHE=0` sends judge prompts without any cache hints.
+`GENERATION_PROMPT_CACHE=0` turns off persona and advisor cache hints.
+
 ## Generate with goals
 
 `POST /api/generate-synthetic-data` takes top-level `persona_ids` × `goal_ids` (optional `multiplier`, optional job-wide `target_options` in the interface's shape). The same payload can pin the eval run: `eval_ids`, `judges` (each may carry Anthropic `effort`), `applicability_model` / `applicability_provider`, `judge_mode`. Those are stored on the job and used by auto-eval. The interface validates the goals and the job stamps `goal` / tree hashes on the chat. Guidance is always the goal body.

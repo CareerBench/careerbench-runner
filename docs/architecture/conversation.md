@@ -53,6 +53,26 @@ interface's addendum are separate. `PROMPT_RULESET_VERSION` is stamped on the
 job's `persona_llm` snapshot as `prompt_ruleset`, so a score traces to the rules
 that produced it.
 
+### Prompt caching during generation
+
+With `GENERATION_PROMPT_CACHE` on (the default), each persona turn marks a
+cacheable prefix for the provider without changing the prompt text. The base
+(persona, goal, addendum) and each history message are separate content blocks;
+the breakpoint sits on the last history block (or on the base on the first turn).
+The realism-rules instructions stay after the history, so they are not cached.
+Anthropic looks back about 20 blocks from the breakpoint and finds the previous
+turn's entry. Claude through OpenRouter (`anthropic/...`) gets the same content
+parts; other OpenRouter models rely on automatic provider caching.
+
+Anthropic and OpenRouter (`anthropic/...`) advisor sessions put a cache
+breakpoint on the latest user message so the system prompt plus prior turns are
+read from cache on later turns. Hosted and echo advisors are unchanged.
+
+Cache reads land in `persona_cached_tokens` / `cached_tokens`. Cache writes count
+in the prompt-token columns and in `Transcript.cache_write_tokens` by side and
+TTL (`{"persona": {"5m": n, "1h": n}, "advisor": {"5m": n, "1h": n}}`), matching
+the eval-result convention.
+
 Provider, model, temperature and reasoning effort come from the same
 `persona_llm` snapshot. A submission may set them per job (`persona_llm` on
 `POST /api/generate-synthetic-data`); otherwise they come from

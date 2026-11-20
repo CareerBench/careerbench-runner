@@ -85,6 +85,17 @@ def persona_effort(raw: str) -> str:
     return effort
 
 
+PROMPT_CACHE_RETENTION_ERROR = "must be empty, 'in_memory' or '24h'"
+
+
+def prompt_cache_retention(raw: str) -> str:
+    """OpenAI's prompt_cache_retention; empty leaves the parameter out."""
+    retention = raw.strip().lower()
+    if retention not in ("", "in_memory", "24h"):
+        raise ValueError(PROMPT_CACHE_RETENTION_ERROR)
+    return retention
+
+
 def check_panel_has_anthropic(providers: list[str]) -> None:
     if "anthropic" not in providers:
         raise ValueError(PANEL_NEEDS_ANTHROPIC_ERROR)
@@ -235,6 +246,11 @@ class PersonaConfig(Section):
     backoff_max_seconds: float = setting("PERSONA_BACKOFF_MAX_SECONDS", 60.0, "Backoff cap")
     max_retry_after_seconds: float = setting("PERSONA_MAX_RETRY_AFTER_SECONDS", 60.0, "Longest Retry-After honoured")
     max_messages_per_transcript: int = setting("MAX_MESSAGES_PER_TRANSCRIPT", 40, "Messages (both sides) before a conversation stops with max_messages")
+    prompt_cache: bool = setting(
+        "GENERATION_PROMPT_CACHE",
+        True,
+        "Provider prompt caching for persona completions and Anthropic/OpenRouter (anthropic/*) advisor turns; 0 sends prompts without cache hints",
+    )
 
 
 @dataclass(frozen=True)
@@ -274,6 +290,8 @@ class JudgeConfig(Section):
     panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one", parse=judge_panel)
     mode: str = setting("JUDGE_MODE", "sync", "Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat)")
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
+    prompt_cache: bool = setting("JUDGE_PROMPT_CACHE", True, "Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints")
+    openai_prompt_cache_retention: str = setting("OPENAI_PROMPT_CACHE_RETENTION", "", "OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent", parse=prompt_cache_retention)
 
 
 @dataclass(frozen=True)

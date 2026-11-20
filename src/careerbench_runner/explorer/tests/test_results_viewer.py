@@ -109,7 +109,9 @@ class GradingCostDerivationTests(ExplorerFixtureMixin, TestCase):
 class JudgedPairCostTests(GateRunFixture, TestCase):
     """Pairs judged through EvalPairExecutor, so the rows are written the way a real run writes them."""
 
-    def judge_one_pair(self) -> EvalRun:
+    def judge_one_pair(self, judge_usage: LLMUsage | None = None) -> EvalRun:
+        if judge_usage is None:
+            judge_usage = LLMUsage(input_tokens=ONE_MILLION)
         eval_definition = EvalDefinition.objects.create(
             content_id=uuid.uuid4(),
             slug="panel_judged",
@@ -126,9 +128,7 @@ class JudgedPairCostTests(GateRunFixture, TestCase):
         gate_call = AsyncMock(
             return_value=(ApplicabilityVerdict(applicable=True, reasoning="yes"), LLMUsage(input_tokens=ONE_MILLION))
         )
-        judge_call = AsyncMock(
-            return_value=(JudgeVerdict(passed=True, reasoning="ok"), LLMUsage(input_tokens=ONE_MILLION))
-        )
+        judge_call = AsyncMock(return_value=(JudgeVerdict(passed=True, reasoning="ok"), judge_usage))
         with patch("careerbench_runner.evals.executor.run_applicability", gate_call), \
                 patch("careerbench_runner.evals.services.run_judge", judge_call):
             EvalPairExecutor().execute(stub)
@@ -147,6 +147,21 @@ class JudgedPairCostTests(GateRunFixture, TestCase):
         run = self.judge_one_pair()
         charged = run.results.aggregate(total=Sum("total_cost"))["total"]
         self.assertAlmostEqual(run_grading_cost(run).total_usd, charged)
+
+    def test_judges_that_wrote_to_the_prompt_cache_are_priced_at_the_write_premium(self) -> None:
+        writing_judge = LLMUsage(
+            input_tokens=ONE_MILLION, cache_write_5m_tokens=ONE_MILLION, cache_write_1h_tokens=ONE_MILLION
+        )
+        run = self.judge_one_pair(judge_usage=writing_judge)
+        judge_rows = run.results.exclude(judge_model="")
+        for row in judge_rows:
+            self.assertEqual(row.judge_prompt_tokens, 3 * ONE_MILLION)
+            self.assertEqual(row.cache_write_tokens, {"judge": {"5m": ONE_MILLION, "1h": ONE_MILLION}})
+        cost = run_grading_cost(run)
+        # Each judge: plain input, plus 1.25x and 2x of it for the two writes (Sonnet + Haiku + Opus 5.5).
+        self.assertAlmostEqual(cost.judges_usd, (3.00 + 1.00 + 4.00) * (1 + 1.25 + 2.0))
+        charged = run.results.aggregate(total=Sum("total_cost"))["total"]
+        self.assertAlmostEqual(cost.total_usd, charged)
 
 
 class PassRateTests(ExplorerFixtureMixin, TestCase):
@@ -381,6 +396,19 @@ class ResultsViewerPageTests(ExplorerFixtureMixin, TestCase):
         response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
         for amount in ("$0.05", "$0.07", "$1.00", "$3.00"):
             self.assertContains(response, amount)
+
+    def test_the_csv_exports_say_whether_the_runs_cost_is_incomplete(self) -> None:
+        for by in ("eval", "conversation"):
+            response = self.client.get(f"/runs/{self.run.uuid}/export.csv?by={by}")
+            (row,) = csv.DictReader(io.StringIO(response.content.decode()))
+            self.assertEqual(row["costs_incomplete"], "no")
+
+        EvalRun.objects.filter(pk=self.run.pk).update(costs_incomplete=True)
+
+        for by in ("eval", "conversation"):
+            response = self.client.get(f"/runs/{self.run.uuid}/export.csv?by={by}")
+            (row,) = csv.DictReader(io.StringIO(response.content.decode()))
+            self.assertEqual(row["costs_incomplete"], "yes")
 
     def test_a_not_applicable_criterion_names_the_gate_that_ruled_it_out(self) -> None:
         record_priced_tokens(self.run)

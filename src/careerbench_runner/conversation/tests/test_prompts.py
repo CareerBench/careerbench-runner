@@ -83,3 +83,31 @@ class PersonaPromptTests(SimpleTestCase):
         self.assertEqual(snapshot["prompt_ruleset"], PROMPT_RULESET_VERSION)
         self.assertEqual(snapshot["provider"], "anthropic")
         self.assertEqual(PROMPT_RULESET_VERSION, "1")
+
+    def test_prompt_blocks_join_to_the_same_prompt_string(self) -> None:
+        histories = [
+            [],
+            [{"type": "learner", "text_content": "hi"}],
+            [
+                {"type": "learner", "text_content": "is the cert worth it"},
+                {"type": "advisor", "text_content": "Tell me about the program."},
+            ],
+            [
+                {"type": "learner", "text_content": "a"},
+                {"type": "advisor", "text_content": "b"},
+                {"type": "learner", "text_content": ""},
+                {"type": "advisor", "text_content": "   "},
+                {"type": "learner", "text_content": "c"},
+            ],
+        ]
+        for history in histories:
+            with self.subTest(history=history):
+                if history:
+                    blocks = self.builder.build_continuation_blocks("Roy.", history, "Decide.")
+                    joined = self.builder.build_continuation("Roy.", history, "Decide.")
+                else:
+                    blocks = self.builder.build_initial_blocks("Roy.", "Decide.")
+                    joined = self.builder.build_initial("Roy.", "Decide.")
+                self.assertEqual("".join(blocks), joined)
+                for block in blocks:
+                    self.assertTrue(block.strip(), repr(block))

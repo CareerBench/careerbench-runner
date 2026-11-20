@@ -14,7 +14,9 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from django.db.models import Count, Q, QuerySet, Sum
+from django.db.models import BigIntegerField, Count, Q, QuerySet, Sum
+from django.db.models.fields.json import KT
+from django.db.models.functions import Cast
 
 from careerbench_runner.evals.services import split_applicability_model
 from careerbench_runner.explorer.cost_estimate import format_usd
@@ -26,11 +28,20 @@ from careerbench_runner.llm.cost import CostCalculator, pricing_for
 # Gate tokens with no stored dollars: rows from before applicability_cost, or an unpriced gate model.
 GATE_COST_MISSING = Q(applicability_cost=0)
 
+
+def cache_writes(stage: str, ttl: str) -> Cast:
+    """One stage's prompt-cache writes for one TTL out of ``cache_write_tokens``; NULL when absent."""
+    path = KT(f"cache_write_tokens__{stage}__{ttl}")
+    return Cast(path, BigIntegerField())
+
+
 STAGE_SUMS = {
     "gate_cost": Sum("applicability_cost"),
     "unrecorded_gate_prompt": Sum("applicability_prompt_tokens", filter=GATE_COST_MISSING),
     "unrecorded_gate_cached": Sum("applicability_cached_tokens", filter=GATE_COST_MISSING),
     "unrecorded_gate_completion": Sum("applicability_completion_tokens", filter=GATE_COST_MISSING),
+    "unrecorded_gate_write_5m": Sum(cache_writes("applicability", "5m"), filter=GATE_COST_MISSING),
+    "unrecorded_gate_write_1h": Sum(cache_writes("applicability", "1h"), filter=GATE_COST_MISSING),
     "gate_prompt": Sum("applicability_prompt_tokens"),
     "gate_cached": Sum("applicability_cached_tokens"),
     "gate_completion": Sum("applicability_completion_tokens"),
@@ -42,6 +53,8 @@ STAGE_SUMS = {
     "judge_cached": Sum("judge_cached_tokens"),
     "judge_completion": Sum("judge_completion_tokens"),
     "judge_reasoning": Sum("judge_reasoning_tokens"),
+    "judge_write_5m": Sum(cache_writes("judge", "5m")),
+    "judge_write_1h": Sum(cache_writes("judge", "1h")),
     "judge_calls": Count("id", filter=Q(judge_prompt_tokens__gt=0) | Q(judge_cached_tokens__gt=0)),
 }
 
@@ -63,6 +76,8 @@ class GradingCost:
     judge_completion_tokens: int = 0
     judge_reasoning_tokens: int = 0
     unpriced_models: list[str] = field(default_factory=list)
+    # The run started before gate and judge usage were recorded apart, so these dollars undercount.
+    costs_incomplete: bool = False
 
     @property
     def total_usd(self) -> float:
@@ -103,19 +118,27 @@ def derive_eval_stage_cost(
     model: str,
     *,
     batch: bool,
+    write_5m_tokens: int = 0,
+    write_1h_tokens: int = 0,
 ) -> float | None:
     """USD for one stage's tokens on ``model``; None when the model has no price on file.
 
     Reasoning tokens aren't added: providers already count thinking inside completion tokens,
-    which is how ``evals.token_updates.cost_for_usage`` charged it.
+    which is how ``evals.token_updates.cost_for_usage`` charged it. ``prompt_tokens`` includes
+    the prompt-cache writes; the ``write_*`` counts say how many of them to price at the write
+    premium (1.25x or 2x). Rows from before ``cache_write_tokens`` existed have no counts, so
+    their writes price at the plain input rate, a little under what was charged.
     """
     if not model or pricing_for(model) is None:
         return None
+    plain_input_tokens = prompt_tokens - write_5m_tokens - write_1h_tokens
     cost = CostCalculator().cost_for(
-        prompt_tokens=prompt_tokens,
+        prompt_tokens=plain_input_tokens,
         completion_tokens=completion_tokens,
         cached_tokens=cached_tokens,
         model_identifier=model,
+        cache_write_5m_tokens=write_5m_tokens,
+        cache_write_1h_tokens=write_1h_tokens,
     )
     if batch:
         return cost * BATCH_PRICE_FACTOR
@@ -158,7 +181,13 @@ def add_stage_row(cost: GradingCost, row: dict[str, Any], run: EvalRun, batch: b
     if unrecorded_prompt or unrecorded_cached or unrecorded_completion:
         gate_model = gate_model_for(run, row["eval_definition__content_id"])
         gate_usd = derive_eval_stage_cost(
-            unrecorded_prompt, unrecorded_cached, unrecorded_completion, gate_model, batch=batch
+            unrecorded_prompt,
+            unrecorded_cached,
+            unrecorded_completion,
+            gate_model,
+            batch=batch,
+            write_5m_tokens=row["unrecorded_gate_write_5m"] or 0,
+            write_1h_tokens=row["unrecorded_gate_write_1h"] or 0,
         )
         if gate_usd is None:
             cost.note_unpriced(gate_model)
@@ -167,7 +196,15 @@ def add_stage_row(cost: GradingCost, row: dict[str, Any], run: EvalRun, batch: b
 
     if judge_prompt or judge_cached or judge_completion:
         judge_model = row["judge_model"]
-        judge_usd = derive_eval_stage_cost(judge_prompt, judge_cached, judge_completion, judge_model, batch=batch)
+        judge_usd = derive_eval_stage_cost(
+            judge_prompt,
+            judge_cached,
+            judge_completion,
+            judge_model,
+            batch=batch,
+            write_5m_tokens=row["judge_write_5m"] or 0,
+            write_1h_tokens=row["judge_write_1h"] or 0,
+        )
         if judge_usd is None:
             cost.note_unpriced(judge_model)
         else:
@@ -196,11 +233,11 @@ def grading_costs(
     for row in rows:
         key = row[group_by] if group_by else None
         if key not in costs:
-            costs[key] = GradingCost()
+            costs[key] = GradingCost(costs_incomplete=run.costs_incomplete)
         add_stage_row(costs[key], row, run, batch)
     return costs
 
 
 def run_grading_cost(run: EvalRun, results: QuerySet[EvalResult] | None = None) -> GradingCost:
     costs = grading_costs(run, results)
-    return costs.get(None, GradingCost())
+    return costs.get(None, GradingCost(costs_incomplete=run.costs_incomplete))

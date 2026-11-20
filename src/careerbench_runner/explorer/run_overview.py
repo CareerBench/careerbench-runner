@@ -17,7 +17,7 @@ from careerbench_runner.content.models import ContentSnapshot, EvalDefinition
 from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
 from careerbench_runner.evals.reporting import BucketCounts, pair_buckets
 from careerbench_runner.explorer.bench_queries import eval_confidence, first_label, normalized_labels
-from careerbench_runner.explorer.cost_estimate import format_reported_usd, format_usd
+from careerbench_runner.explorer.cost_estimate import format_reported_usd
 from careerbench_runner.explorer.pricing_display import GradingCost, format_precise_usd, grading_costs
 from careerbench_runner.explorer.queries import (
     RunSummary,
@@ -98,6 +98,9 @@ class RunOverview:
     dataset_learner_usd: float
     dataset_coach_usd: float
     dataset_coach_unknown: int
+    dataset_learner_unknown: int = 0
+    # Conversations missing either side's cost, for the combined total.
+    dataset_cost_unknown: int = 0
 
     @property
     def content_branch(self) -> str:
@@ -117,11 +120,11 @@ class RunOverview:
 
     @property
     def dataset_total_label(self) -> str:
-        return format_reported_usd(self.dataset_learner_usd + self.dataset_coach_usd, self.dataset_coach_unknown)
+        return format_reported_usd(self.dataset_learner_usd + self.dataset_coach_usd, self.dataset_cost_unknown)
 
     @property
     def dataset_learner_label(self) -> str:
-        return format_usd(self.dataset_learner_usd)
+        return format_reported_usd(self.dataset_learner_usd, self.dataset_learner_unknown)
 
     @property
     def dataset_coach_label(self) -> str:
@@ -169,7 +172,7 @@ def build_eval_rows(run: EvalRun) -> list[EvalOverviewRow]:
         rows.append(
             EvalOverviewRow(
                 buckets=buckets,
-                grading=costs.get(content_id, GradingCost()),
+                grading=costs.get(content_id, GradingCost(costs_incomplete=run.costs_incomplete)),
                 content_id=content_id,
                 slug=eval_definition.slug if eval_definition else "?",
                 name=eval_definition.name if eval_definition else "?",
@@ -208,7 +211,7 @@ def build_conversation_rows(run: EvalRun) -> list[ConversationOverviewRow]:
         rows.append(
             ConversationOverviewRow(
                 buckets=buckets,
-                grading=costs.get(transcript.pk, GradingCost()),
+                grading=costs.get(transcript.pk, GradingCost(costs_incomplete=run.costs_incomplete)),
                 transcript_uuid=transcript.uuid,
                 persona_label=persona_label,
                 goal_label=goal_label,
@@ -226,6 +229,8 @@ def build_run_overview(run: EvalRun) -> RunOverview:
         learner=Sum("persona_total_cost"),
         coach=Sum("total_cost"),
         coach_unknown=Count("id", filter=Q(total_cost__isnull=True)),
+        learner_unknown=Count("id", filter=Q(persona_total_cost__isnull=True)),
+        cost_unknown=Count("id", filter=Q(total_cost__isnull=True) | Q(persona_total_cost__isnull=True)),
     )
     return RunOverview(
         summary=summary,
@@ -234,6 +239,8 @@ def build_run_overview(run: EvalRun) -> RunOverview:
         dataset_learner_usd=float(generation["learner"] or 0.0),
         dataset_coach_usd=float(generation["coach"] or 0.0),
         dataset_coach_unknown=generation["coach_unknown"],
+        dataset_learner_unknown=generation["learner_unknown"],
+        dataset_cost_unknown=generation["cost_unknown"],
     )
 
 
@@ -292,22 +299,35 @@ def run_csv(run: EvalRun, by: str) -> str:
 
     Dollars are derived from the recorded tokens at today's prices, times the batch discount
     for a batch run; input tokens exclude cache reads, which are their own column.
+    ``costs_incomplete`` is "yes" for a run started before gate and judge usage were recorded
+    apart, whose dollars undercount.
     """
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     batch = "yes" if run.judge_mode == JudgeMode.BATCH else "no"
+    costs_incomplete = "yes" if run.costs_incomplete else "no"
     if by == "conversation":
-        writer.writerow(["transcript_uuid", "persona", "goal", "batch", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS])
+        writer.writerow(
+            ["transcript_uuid", "persona", "goal", "batch", "costs_incomplete", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS]
+        )
         for row in build_conversation_rows(run):
-            writer.writerow([row.transcript_uuid, row.persona_label, row.goal_label, batch, *csv_counts_and_tokens(row)])
+            writer.writerow(
+                [row.transcript_uuid, row.persona_label, row.goal_label, batch, costs_incomplete, *csv_counts_and_tokens(row)]
+            )
         return buffer.getvalue()
 
     writer.writerow(
-        ["eval_slug", "eval_name", "eval_id", "gated", "judges_per_eval", "batch", *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS]
+        [
+            "eval_slug", "eval_name", "eval_id", "gated", "judges_per_eval", "batch", "costs_incomplete",
+            *CSV_COUNT_COLUMNS, *CSV_TOKEN_COLUMNS,
+        ]
     )
     for row in build_eval_rows(run):
         gated = "yes" if row.gated else "no"
         writer.writerow(
-            [row.slug, row.name, row.content_id, gated, row.judges_per_eval, batch, *csv_counts_and_tokens(row)]
+            [
+                row.slug, row.name, row.content_id, gated, row.judges_per_eval, batch, costs_incomplete,
+                *csv_counts_and_tokens(row),
+            ]
         )
     return buffer.getvalue()

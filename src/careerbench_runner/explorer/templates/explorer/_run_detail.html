@@ -21,6 +21,7 @@
         <div><span class="text-subtle">Duration</span>&nbsp; <strong class="font-semibold text-ink">{{ s.duration|default:"—" }}</strong></div>
         <div title="Applicability gate + judges, derived from the recorded tokens at today's prices"><span class="text-subtle">Cost</span>&nbsp; <strong class="font-semibold text-ink">{{ s.cost_label }}</strong> <span class="text-subtle">(gate {{ s.grading.gate_label }} &middot; judges {{ s.grading.judges_label }})</span></div>
       </div>
+      {% include "explorer/_costs_incomplete_note.html" with grading=s.grading %}
 
       <div class="mt-[22px] rounded-[11px] bg-accent-tint px-4 py-[15px]">
         <div class="flex flex-wrap items-center gap-2.5">

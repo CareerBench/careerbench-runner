@@ -22,6 +22,65 @@ THINKING_MAX_TOKENS = 16_000
 T = TypeVar("T", bound=BaseModel)
 
 
+def _cache_control(ttl: str) -> dict[str, str]:
+    cache_control: dict[str, str] = {"type": "ephemeral"}
+    if ttl != "5m":
+        cache_control["ttl"] = ttl
+    return cache_control
+
+
+def user_content(prompt: str, cacheable_prefix_chars: int, ttl: str | None = "5m") -> str | list[dict[str, Any]]:
+    """The user turn's content: the plain prompt, or the same text as two blocks with the first cacheable.
+
+    ``ttl`` is ``"5m"`` (Anthropic's default, written at 1.25x the input price),
+    ``"1h"`` (2x) or None for no cache hint. A prefix shorter than the model's
+    minimum cacheable length is simply not cached; the request still succeeds.
+    """
+    prefix = prompt[:cacheable_prefix_chars]
+    suffix = prompt[cacheable_prefix_chars:]
+    # The API rejects whitespace-only text blocks.
+    if ttl is None or not prefix.strip() or not suffix.strip():
+        return prompt
+    return [
+        {"type": "text", "text": prefix, "cache_control": _cache_control(ttl)},
+        {"type": "text", "text": suffix},
+    ]
+
+
+def content_blocks(
+    prompt: str,
+    block_ends: list[int] | None,
+    ttl: str | None = "5m",
+) -> str | list[dict[str, Any]]:
+    """Split ``prompt`` at ``block_ends`` and put ``cache_control`` on the block ending at the last offset.
+
+    Used for persona completions, where the history grows one message per turn and each
+    message must be its own block so the previous turn's breakpoint stays on a boundary.
+    ``None``, an empty list, or a whitespace-only block falls back to the plain prompt.
+    """
+    if ttl is None or not block_ends:
+        return prompt
+    ends = sorted({end for end in block_ends if 0 < end < len(prompt)})
+    if not ends:
+        return prompt
+    parts: list[str] = []
+    start = 0
+    for end in ends:
+        parts.append(prompt[start:end])
+        start = end
+    parts.append(prompt[start:])
+    if any(not part.strip() for part in parts):
+        return prompt
+    breakpoint_index = len(ends) - 1
+    blocks: list[dict[str, Any]] = []
+    for index, part in enumerate(parts):
+        block: dict[str, Any] = {"type": "text", "text": part}
+        if index == breakpoint_index:
+            block["cache_control"] = _cache_control(ttl)
+        blocks.append(block)
+    return blocks
+
+
 class AnthropicClient(BaseLLMClient):
     """Client for Anthropic Messages API with adaptive thinking support."""
 
@@ -97,6 +156,7 @@ class AnthropicClient(BaseLLMClient):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
+        cache_block_ends: list[int] | None = None,
     ) -> tuple[str, LLMUsage]:
         """
         Generate a completion via the Anthropic Messages API.
@@ -111,6 +171,8 @@ class AnthropicClient(BaseLLMClient):
             temperature: Sampling temperature (ignored when thinking is active).
             max_tokens: Max response tokens (used as-is without thinking,
                         or as budget_tokens floor with manual thinking).
+            cache_block_ends: Character offsets that split the prompt into content
+                blocks; the last offset gets the 5m cache breakpoint.
 
         Returns:
             Stripped response text (thinking blocks excluded) and token usage.
@@ -121,6 +183,7 @@ class AnthropicClient(BaseLLMClient):
         """
         last_error: Exception | None = None
         create_kwargs = self._thinking_kwargs(temperature, max_tokens)
+        request_content = content_blocks(prompt, cache_block_ends)
         max_attempts = max(1, self.max_retries)
 
         for attempt in range(1, max_attempts + 1):
@@ -128,7 +191,7 @@ class AnthropicClient(BaseLLMClient):
             try:
                 response = await self._client.messages.create(
                     model=model,
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=[{"role": "user", "content": request_content}],
                     **create_kwargs,
                 )
                 text_parts = [
@@ -137,14 +200,14 @@ class AnthropicClient(BaseLLMClient):
                     if getattr(block, "type", None) == "text"
                     and getattr(block, "text", None)
                 ]
-                content = " ".join(text_parts).strip()
+                reply = " ".join(text_parts).strip()
                 usage = usage_from_anthropic(getattr(response, "usage", None))
                 if response.stop_reason == "max_tokens":
                     problem = "reply cut off at max_tokens"
-                elif not content:
+                elif not reply:
                     problem = "empty response"
                 else:
-                    return content, usage
+                    return reply, usage
                 if attempt < max_attempts:
                     delay = persona_backoff_seconds(attempt)
                     log_persona_retry(
@@ -174,22 +237,26 @@ class AnthropicClient(BaseLLMClient):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
+        cacheable_prefix_chars: int = 0,
     ) -> tuple[T, LLMUsage]:
         """Generate structured output via the Messages API's JSON schema output format.
 
         Not a forced tool call: newer models (Claude Opus 5.5) reject ``tool_choice``
         ``tool`` and ``any``. ``temperature`` is ignored (see ``_thinking_kwargs``).
-        Thinking tokens are included in ``usage.output_tokens``.
+        Thinking tokens are included in ``usage.output_tokens``. A cacheable prefix
+        gets the default 5m TTL: synchronous calls of one eval run back to back,
+        and every hit refreshes it.
         """
         last_error: Exception | None = None
         create_kwargs = self._thinking_kwargs(temperature, max_tokens)
+        content = user_content(prompt, cacheable_prefix_chars)
         max_attempts = max(1, self.max_retries)
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
                 response = await self._client.messages.parse(
                     model=model,
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=[{"role": "user", "content": content}],
                     output_format=response_model,
                     **create_kwargs,
                 )
