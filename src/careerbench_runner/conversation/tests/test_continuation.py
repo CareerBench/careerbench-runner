@@ -12,12 +12,13 @@ from asgiref.sync import async_to_sync
 from django.test import TestCase, override_settings
 
 from careerbench_runner.content.models import Persona
+from careerbench_runner.conversation.errors import OrchestrationError
 from careerbench_runner.conversation.runner import ConversationRunner
 from careerbench_runner.jobs.enums import MessageRole, TranscriptStatus
 from careerbench_runner.jobs.models import Message, SyntheticJob, Transcript
 from careerbench_runner.llm.usage import LLMUsage
 from careerbench_runner.targets.models import Target
-from careerbench_runner.targets.protocol import AdvisorTurn, TargetSession
+from careerbench_runner.targets.protocol import AdvisorError, AdvisorTurn, TargetSession
 
 
 class CostReportingSession(TargetSession):
@@ -41,6 +42,13 @@ class CostReportingSession(TargetSession):
 
     async def close(self) -> None:
         return None
+
+
+class FailsOnSecondTurnSession(CostReportingSession):
+    async def send_learner_message(self, learner_message: str) -> AdvisorTurn:
+        if self.prompts:
+            raise AdvisorError("advisor went away")
+        return await super().send_learner_message(learner_message)
 
 
 class NeverSatisfiedPersonaLLM:
@@ -141,3 +149,31 @@ class ContinuationTests(TestCase):
         transcript = self.run_fresh_transcript(self.job, cost_per_turn=None)
 
         self.assertEqual(transcript.total_cost, 0.0)
+
+    def test_a_conversation_that_fails_partway_keeps_its_learner_usage(self) -> None:
+        transcript = Transcript.objects.create(parent_job=self.job, persona=self.persona, status=TranscriptStatus.PENDING)
+        session = FailsOnSecondTurnSession(cost_per_turn=0.5)
+        runner = ConversationRunner(transcript, session=session, llm_client=NeverSatisfiedPersonaLLM())
+
+        with self.assertRaises(OrchestrationError):
+            async_to_sync(runner.run)()
+
+        transcript.refresh_from_db()
+        self.assertEqual(transcript.status, TranscriptStatus.FAILED)
+        # Two learner turns ran before the advisor failed on the second.
+        self.assertEqual(transcript.persona_prompt_tokens, 100)
+        self.assertEqual(transcript.persona_completion_tokens, 20)
+        self.assertIsNotNone(transcript.persona_total_cost)
+
+    def test_continuing_a_transcript_with_unknown_learner_cost_does_not_crash(self) -> None:
+        transcript = self._capped_transcript()
+        Transcript.objects.filter(pk=transcript.pk).update(persona_total_cost=None)
+        transcript.refresh_from_db()
+        session = CostReportingSession(cost_per_turn=0.5)
+        runner = ConversationRunner(transcript, session=session, llm_client=NeverSatisfiedPersonaLLM())
+
+        async_to_sync(runner.run)()
+
+        transcript.refresh_from_db()
+        self.assertEqual(transcript.status, TranscriptStatus.COMPLETED)
+        self.assertIsNotNone(transcript.persona_total_cost)

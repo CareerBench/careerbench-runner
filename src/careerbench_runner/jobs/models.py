@@ -143,7 +143,12 @@ class Transcript(AbstractSubJob, AbstractMetricsModel):
     persona_completion_tokens = models.IntegerField(default=0)
     persona_cached_tokens = models.IntegerField(default=0)
     persona_reasoning_tokens = models.IntegerField(default=0)
-    persona_total_cost = models.FloatField(default=0.0)
+    persona_total_cost = models.FloatField(
+        blank=True,
+        default=0.0,
+        null=True,
+        help_text="Learner spend in USD; null when the learner ran but its usage was never recorded.",
+    )
 
     objects = TranscriptManager()
 

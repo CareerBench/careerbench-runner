@@ -58,7 +58,9 @@ and `persona_total_cost` are recorded on transcripts. The Explorer shows them
 as a split (learner vs AI coach) on dataset cards and conversation pages; the
 public API still omits costs (token counts only). Advisor cost is only what the
 target reported (OpenRouter's figure, Anthropic token price, nothing for
-`echo`); many advisors return none.
+`echo`); many advisors return none. Either cost is null when it was never
+recorded (an advisor that reported nothing, or a learner that ran before
+per-turn learner tracking); the Explorer shows those as "unknown" rather than $0.
 
 ## Retention
 

@@ -120,8 +120,22 @@ class ConversationRunner:
         self.transcript.status = TranscriptStatus.FAILED
         self.transcript.completion_reason = reason
         self.transcript.completed_at = timezone.now()
+        # The turns before the failure were paid for; keep their usage on the row.
         await self._save_transcript(
-            update_fields=["status", "completion_reason", "completed_at", "updated_at"]
+            update_fields=[
+                "status",
+                "completion_reason",
+                "completed_at",
+                "updated_at",
+                "prompt_tokens",
+                "completion_tokens",
+                "cached_tokens",
+                "persona_prompt_tokens",
+                "persona_completion_tokens",
+                "persona_cached_tokens",
+                "persona_reasoning_tokens",
+                "persona_total_cost",
+            ]
         )
 
     async def _load_history(self) -> list[dict[str, Any]]:
@@ -144,12 +158,14 @@ class ConversationRunner:
         self.transcript.persona_completion_tokens += usage.output_tokens
         self.transcript.persona_cached_tokens += usage.cache_read_input_tokens
         self.transcript.persona_reasoning_tokens += usage.reasoning_tokens
-        self.transcript.persona_total_cost += self.cost_calculator.cost_for(
+        turn_cost = self.cost_calculator.cost_for(
             prompt_tokens=usage.input_tokens,
             completion_tokens=usage.output_tokens,
             cached_tokens=usage.cache_read_input_tokens,
             model_identifier=self.persona.persona_llm["model_identifier"],
         )
+        earlier_cost = self.transcript.persona_total_cost or 0.0
+        self.transcript.persona_total_cost = earlier_cost + turn_cost
 
     async def _send_to_advisor(self, learner_message: str) -> AdvisorTurn:
         """Deliver the learner's message; store and re-send on soft errors the session flags as retriable."""

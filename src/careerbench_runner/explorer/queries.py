@@ -931,6 +931,9 @@ class JobSummary(_StatusBadgeMixin):
     advisor_cost: float = 0.0
     advisor_cost_unknown: int = 0
     persona_cost: float = 0.0
+    persona_cost_unknown: int = 0
+    # Conversations missing either side's cost, for the combined total.
+    cost_unknown: int = 0
     target_detail: str = ""
     target_url: str = ""
     target_uuid: uuid.UUID | None = None
@@ -1004,7 +1007,7 @@ class JobSummary(_StatusBadgeMixin):
         """Recorded spend so far plus the learner's estimate for unfinished conversations ("" when unpriced)."""
         if self.learner_estimate_usd is None:
             return ""
-        return format_reported_usd(self.recorded_cost + self.learner_estimate_usd, self.advisor_cost_unknown)
+        return format_reported_usd(self.recorded_cost + self.learner_estimate_usd, self.cost_unknown)
 
     @property
     def failure_note(self) -> str:
@@ -1039,7 +1042,7 @@ class JobSummary(_StatusBadgeMixin):
     @property
     def cost_label(self) -> str:
         """Combined total when a single figure is useful; prefer the split labels on cards."""
-        return format_reported_usd(self.recorded_cost, self.advisor_cost_unknown)
+        return format_reported_usd(self.recorded_cost, self.cost_unknown)
 
     @property
     def advisor_cost_label(self) -> str:
@@ -1047,7 +1050,7 @@ class JobSummary(_StatusBadgeMixin):
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return format_reported_usd(self.persona_cost, self.persona_cost_unknown)
 
     @property
     def recent_meta(self) -> str:
@@ -1059,17 +1062,18 @@ class JobSummary(_StatusBadgeMixin):
         return f"{self.advisor_label} · {self.transcripts_total} {noun} · {created:%b} {created.day}"
 
 
-def coach_cost_label(coach_usd: float | None) -> str:
-    """One conversation's advisor cost; None means the target never reported it."""
-    if coach_usd is None:
+def cost_or_unknown_label(usd: float | None) -> str:
+    """One conversation's advisor or learner cost; None means it was never recorded."""
+    if usd is None:
         return "unknown"
-    return format_usd(coach_usd)
+    return format_usd(usd)
 
 
-def conversation_cost_label(coach_usd: float | None, learner_usd: float) -> str:
-    if coach_usd is None:
-        return format_reported_usd(learner_usd, unknown_count=1)
-    return format_usd(coach_usd + learner_usd)
+def conversation_cost_label(coach_usd: float | None, learner_usd: float | None) -> str:
+    if coach_usd is not None and learner_usd is not None:
+        return format_usd(coach_usd + learner_usd)
+    known_usd = (coach_usd or 0.0) + (learner_usd or 0.0)
+    return format_reported_usd(known_usd, unknown_count=1)
 
 
 def build_job_summary(job: SyntheticJob) -> JobSummary:
@@ -1081,6 +1085,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         advisor_cost=Sum("total_cost"),
         advisor_cost_unknown=Count("id", filter=Q(total_cost__isnull=True)),
         persona_cost=Sum("persona_total_cost"),
+        persona_cost_unknown=Count("id", filter=Q(persona_total_cost__isnull=True)),
+        cost_unknown=Count("id", filter=Q(total_cost__isnull=True) | Q(persona_total_cost__isnull=True)),
     )
     eval_run_count = getattr(job, "n_eval_runs", None)
     if eval_run_count is None:
@@ -1113,6 +1119,8 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         advisor_cost=float(axes["advisor_cost"] or 0.0),
         advisor_cost_unknown=axes["advisor_cost_unknown"],
         persona_cost=float(axes["persona_cost"] or 0.0),
+        persona_cost_unknown=axes["persona_cost_unknown"],
+        cost_unknown=axes["cost_unknown"],
         target_detail=target_detail_label(target),
         target_url=target.url if target is not None else "",
         target_uuid=target.uuid if target is not None else None,
@@ -1158,7 +1166,7 @@ class JobTranscriptRow(_StatusBadgeMixin):
     completion_reason: str
     created_at: object
     advisor_cost: float | None = 0.0
-    persona_cost: float = 0.0
+    persona_cost: float | None = 0.0
     pass_pct: int | None = None
 
     @property
@@ -1167,11 +1175,11 @@ class JobTranscriptRow(_StatusBadgeMixin):
 
     @property
     def advisor_cost_label(self) -> str:
-        return coach_cost_label(self.advisor_cost)
+        return cost_or_unknown_label(self.advisor_cost)
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return cost_or_unknown_label(self.persona_cost)
 
     @property
     def pass_bg(self) -> str:
@@ -1316,7 +1324,7 @@ def build_job_detail(
                 completion_reason=tx.completion_reason or "",
                 created_at=tx.created_at,
                 advisor_cost=tx.total_cost,
-                persona_cost=float(tx.persona_total_cost or 0.0),
+                persona_cost=tx.persona_total_cost,
                 pass_pct=pass_pcts.get(tx.pk),
             )
         )
@@ -1352,7 +1360,7 @@ class JobConversation(_StatusBadgeMixin):
     advisor_label: str
     turns: list[Turn]
     advisor_cost: float | None = 0.0
-    persona_cost: float = 0.0
+    persona_cost: float | None = 0.0
     message_count: int = 0
     graded_in: list[JobEvalRunLink] = field(default_factory=list)
 
@@ -1362,11 +1370,11 @@ class JobConversation(_StatusBadgeMixin):
 
     @property
     def advisor_cost_label(self) -> str:
-        return coach_cost_label(self.advisor_cost)
+        return cost_or_unknown_label(self.advisor_cost)
 
     @property
     def persona_cost_label(self) -> str:
-        return format_usd(self.persona_cost)
+        return cost_or_unknown_label(self.persona_cost)
 
 
 def graded_in_runs(job: SyntheticJob, tx: Transcript) -> list[JobEvalRunLink]:
@@ -1416,7 +1424,7 @@ def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> Job
         advisor_label=_job_advisor_label(job),
         turns=_build_turns(tx),
         advisor_cost=tx.total_cost,
-        persona_cost=float(tx.persona_total_cost or 0.0),
+        persona_cost=tx.persona_total_cost,
         message_count=tx.message_count,
         graded_in=graded_in_runs(job, tx),
     )
@@ -1911,7 +1919,7 @@ class Conversation:
     transcript_status: str = ""
     completion_reason: str = ""
     message_count: int = 0
-    learner_cost: float = 0.0
+    learner_cost: float | None = 0.0
     coach_cost: float | None = 0.0
     grading: GradingCost = field(default_factory=GradingCost)
     target_name: str = ""
@@ -1927,11 +1935,11 @@ class Conversation:
 
     @property
     def learner_cost_label(self) -> str:
-        return format_usd(self.learner_cost)
+        return cost_or_unknown_label(self.learner_cost)
 
     @property
     def coach_cost_label(self) -> str:
-        return coach_cost_label(self.coach_cost)
+        return cost_or_unknown_label(self.coach_cost)
 
     @property
     def gate_cost_label(self) -> str:
@@ -2092,7 +2100,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         transcript_status=tx.status,
         completion_reason=tx.completion_reason or "",
         message_count=tx.message_count,
-        learner_cost=float(tx.persona_total_cost or 0.0),
+        learner_cost=tx.persona_total_cost,
         coach_cost=tx.total_cost,
         grading=run_grading_cost(run, run.results.filter(transcript=tx)),
         target_name=target.name if target is not None else "Advisor",
