@@ -119,6 +119,23 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(counts, {"resume": 2, "general": 1})
         self.assertEqual([group.dimension for group in page.groups][:2], ["content_category", "skill_area"])
 
+    def test_dynamic_evals_have_their_own_catalogue(self) -> None:
+        steps = {"gate": {"type": "llm"}, "match": {"type": "decision"}, "score": {"type": "python"}, "share": {"type": "python"}}
+        make_eval("grounded", labels={"content_category": ["resume"]}, judge_body="", dag={"steps": steps, "verdict": {}})
+        evals = self.client.get("/bench/evals/").content.decode()
+        self.assertEqual(shown_heading(evals), (3, 3))
+        self.assertNotIn("Grounded", evals)
+        dynamic = self.client.get("/bench/dynamic-evals/?content_category=resume").content.decode()
+        self.assertEqual(shown_heading(dynamic), (1, 1))
+        self.assertIn("4 steps: 1 LLM, 1 decision, 2 Python", dynamic)
+        self.assertIn('aria-current="page">Dynamic</a>', dynamic)
+        self.assertIn(">Criteria</span>", dynamic)
+        self.assertIn(">Judge prompts</a>", dynamic)
+        page = self.client.get("/bench/evals/grounded/").content.decode()
+        self.assertIn("All dynamic criteria", page)
+        self.assertIn('aria-current="page">Dynamic</a>', page)
+        self.assertIn('href="/bench/dynamic-evals/?content_category=resume"', page)
+
     def test_goals_filter_by_journey_stage(self) -> None:
         make_goal("explore_career_paths", labels={"content_category": ["career_exploration"], "goal_type": "learn", "journey_stage": "explore"})
         make_goal("negotiate_salary", labels={"content_category": ["job_search"], "goal_type": "decide", "journey_stage": "get_the_job"})

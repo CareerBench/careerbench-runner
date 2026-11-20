@@ -19,7 +19,11 @@
       </div>
       <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
         <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
-        <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Criteria</a>
+        <div class="cb-nav-subgroup" role="group" aria-labelledby="nav-evals">
+          <span id="nav-evals" class="cb-nav-subgroup-label">Criteria</span>
+          <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>Judge prompts</a>
+          <a href="{% url 'explorer:bench_dynamic_evals' %}" class="cb-nav-link" {% if nav_section == "dynamic_evals" %}aria-current="page"{% endif %}>Dynamic</a>
+        </div>
         <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
         <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
         <a href="{% url 'explorer:bench_coverage' %}" class="cb-nav-link" {% if nav_section == "coverage" %}aria-current="page"{% endif %}>Coverage</a>

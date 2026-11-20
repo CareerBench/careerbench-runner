@@ -1,0 +1,99 @@
+{% comment %}
+One step's result for one judge slot: status, timing, tokens, then its output (fields, or the
+decision model's answers), its error, and the tool calls it made.
+Expects: outcome (dag_queries.StepOutcome), anchor; optional: focus (bool).
+{% endcomment %}
+<details id="{{ anchor }}" class="cb-step-card cb-step-{{ outcome.type }} scroll-mt-4 rounded-[12px] border border-line bg-white"
+         {% if focus or outcome.status == "error" %}open{% endif %}{% if focus %} data-focus{% endif %}>
+  <summary class="flex cursor-pointer select-none list-none flex-wrap items-center gap-2 px-4 py-3 marker:content-none [&::-webkit-details-marker]:hidden">
+    <span class="cb-status-sq" data-status="{{ outcome.status }}" title="{{ outcome.status_label }}"></span>
+    <span class="font-mono text-[13.5px] font-semibold text-ink">{{ outcome.id }}</span>
+    <span class="cb-step-badge">{{ outcome.type_label }}</span>
+    <span class="text-[12px] {% if outcome.status == 'error' %}font-semibold text-danger{% else %}text-subtle{% endif %}">{{ outcome.status_label }}</span>
+    <span class="flex-1"></span>
+    <span class="font-mono text-[11.5px] text-subtle">{{ outcome.model }}{% if outcome.duration %} &middot; {{ outcome.duration }}{% endif %}{% if outcome.tokens %} &middot; {{ outcome.tokens }}{% endif %}</span>
+  </summary>
+  <div class="border-t border-divider px-4 pb-4 pt-3">
+    {% if outcome.error %}
+    <p class="m-0 mb-3 whitespace-pre-wrap rounded-[10px] bg-danger-soft px-3 py-2 text-[13px] text-danger">{{ outcome.error }}</p>
+    {% endif %}
+    {% if outcome.status == "skipped" %}
+    <p class="m-0 text-[13px] text-subtle">Skipped: its condition was false, so it produced nothing.</p>
+    {% elif outcome.status == "not_run" %}
+    <p class="m-0 text-[13px] text-subtle">Never ran: an earlier step failed.</p>
+    {% endif %}
+
+    {% if outcome.answers %}
+    <div class="overflow-x-auto">
+      <table class="w-full border-collapse text-left text-[12.5px]">
+        <thead>
+          <tr>
+            <th class="border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">question</th>
+            <th class="border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">answer</th>
+            <th class="w-[150px] border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">confidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for a in outcome.answers %}
+          <tr class="align-top">
+            <td class="border-b border-divider px-2 py-1.5 text-ink-2">
+              <div class="font-mono text-[11px] text-subtle">{{ a.id }}</div>
+              {{ a.instructions|truncatechars:180 }}
+            </td>
+            <td class="border-b border-divider px-2 py-1.5 font-semibold text-ink">
+              {{ a.answer }}
+              {% if a.alternatives %}<div class="mt-0.5 text-[11.5px] font-normal text-subtle">{% for label, pct in a.alternatives %}{{ label|truncatechars:40 }} {{ pct }}%{% if not forloop.last %} · {% endif %}{% endfor %}</div>{% endif %}
+            </td>
+            <td class="border-b border-divider px-2 py-1.5">
+              <div class="flex items-center gap-2">
+                <div class="cb-confidence flex-1{% if a.uncertain %} uncertain{% endif %}"><span style="width: {{ a.confidence_pct }}%;"></span></div>
+                <span class="w-9 text-right font-mono text-[11.5px] text-ink-2">{{ a.confidence_pct }}%</span>
+              </div>
+              {% if a.uncertain %}<div class="mt-0.5 text-[11px] font-semibold text-warn-fg">uncertain</div>{% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% endif %}
+
+    {% if outcome.fields %}
+    <div class="overflow-hidden rounded-[11px] border border-line">
+      {% for f in outcome.fields %}
+      <div class="border-b border-divider px-3.5 py-2.5 last:border-b-0">
+        <div class="font-mono text-[12.5px] font-semibold text-ink">{{ f.name }}</div>
+        {% if f.hint %}<div class="mt-0.5 text-[12px] leading-snug text-subtle">{{ f.hint }}</div>{% endif %}
+        {% if f.columns %}
+        <div class="mt-2 overflow-x-auto">
+          <table class="w-full border-collapse text-left text-[12.5px]">
+            <thead><tr>{% for c in f.columns %}<th class="border-b border-line px-2 py-1 font-mono text-[11px] font-semibold text-subtle">{{ c }}</th>{% endfor %}</tr></thead>
+            <tbody>{% for row in f.rows %}<tr>{% for cell in row %}<td class="border-b border-divider px-2 py-1 align-top text-ink">{{ cell }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="mt-1 whitespace-pre-wrap break-words text-[13px] text-ink">{{ f.value }}</div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
+
+    {% if outcome.output_text %}
+    <pre class="cb-code max-h-[260px]">{{ outcome.output_text }}</pre>
+    {% endif %}
+
+    {% if outcome.tool_calls %}
+    <div class="font-mono mt-3 text-[11px] uppercase tracking-[.06em] text-subtle">{{ outcome.tool_calls|length }} tool call{{ outcome.tool_calls|length|pluralize }}</div>
+    <ul class="mt-1.5 flex flex-col gap-1.5">
+      {% for call in outcome.tool_calls %}
+      <li class="rounded-[10px] border border-line bg-tint px-2.5 py-1.5 font-mono text-[11px] leading-snug {% if call.is_error %}text-danger{% endif %}">
+        <span class="font-semibold">{{ call.tool }}</span>{% if call.is_error %} · error{% endif %}
+        <div class="mt-1 whitespace-pre-wrap break-words text-ink-2">{{ call.input_text }}</div>
+        {% if call.result %}<div class="mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap break-words border-t border-line pt-1 text-ink-2">{{ call.result }}</div>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </div>
+</details>

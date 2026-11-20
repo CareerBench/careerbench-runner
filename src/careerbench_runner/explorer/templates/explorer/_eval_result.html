@@ -1,0 +1,75 @@
+<div class="modal-overlay fixed inset-0 z-[1000] flex items-center justify-center overflow-auto bg-[rgba(31,42,46,.42)] p-6">
+  <div class="relative my-6 flex max-h-[86vh] w-full {% if view.is_dag %}max-w-[980px]{% else %}max-w-[860px]{% endif %} flex-col overflow-hidden rounded-modal bg-white shadow-modal">
+    <div class="sticky top-0 z-10 flex flex-none items-start justify-between gap-4 border-b border-line bg-white px-7 pb-4 pt-[22px]">
+      <div class="min-w-0 pr-2">
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-accent">Criterion result</div>
+        <div class="mt-1.5 text-[22px] font-bold leading-tight text-ink">{{ view.name }}</div>
+        <div class="mt-1 font-mono text-xs text-subtle">{{ view.slug }}</div>
+        <button type="button" class="cb-link mt-1.5 inline-block text-[13px]"
+                hx-get="{% url 'explorer:eval_definition' run.uuid view.content_id %}"
+                hx-target="#modal-root" hx-swap="innerHTML">View the criterion definition &rarr;</button>
+        {% if view.is_dag %}<a href="{% url 'explorer:eval_steps' run.uuid view.content_id %}" class="cb-link ml-3 mt-1.5 inline-block text-[13px]">Step grid for this run &rarr;</a>{% endif %}
+      </div>
+      <button type="button" data-close aria-label="Close"
+              class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-lg bg-track text-[17px] leading-none text-ink hover:opacity-80">&times;</button>
+    </div>
+
+    <div class="min-h-0 flex-1 overflow-auto px-7 pb-6 pt-4">
+      {% for slot in view.slots %}
+      <section class="{% if not forloop.first %}mt-6 border-t border-divider pt-5{% endif %}">
+        <div class="flex items-center gap-3">
+          <span class="flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+            {% if slot.status == 'pass' %}bg-pass-bg text-pass-fg{% elif slot.status == 'fail' %}bg-fail-bg text-fail-fg{% elif slot.status == 'na' %}bg-na-bg text-na-fg{% elif slot.status == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">
+            {% if slot.status == 'pass' %}PASS{% elif slot.status == 'fail' %}FAIL{% elif slot.status == 'na' %}N/A{% elif slot.status == 'pending' %}PENDING{% else %}ERR{% endif %}
+          </span>
+          <span class="font-mono text-xs text-subtle">{{ slot.judge }}</span>
+        </div>
+        {% if slot.reasoning %}
+        <p class="mt-2 whitespace-pre-wrap text-[14px] leading-snug text-ink-2">{{ slot.reasoning }}</p>
+        {% endif %}
+        {% if slot.applicability_reasoning and slot.applicability_reasoning != slot.reasoning %}
+        <p class="mt-2 text-[13px] leading-snug text-subtle"><span class="font-semibold">Applicability:</span> {{ slot.applicability_reasoning }}</p>
+        {% endif %}
+
+        {% if slot.graph %}
+        <div class="font-mono mt-4 text-[11px] uppercase tracking-[.06em] text-subtle">Steps &middot; click one to open it</div>
+        <div class="mt-2">{% include "explorer/_dag_graph.html" with graph=slot.graph legend=True label="The criterion's steps for this judge" %}</div>
+        <div class="mt-3 flex flex-col gap-2">
+          {% for anchor_base, outcome in slot.steps %}
+          {% with anchor=anchor_base|add:"-"|add:outcome.id %}
+          {% if view.focus_step == outcome.id %}
+          {% include "explorer/_dag_step_outcome.html" with outcome=outcome anchor=anchor focus=True %}
+          {% else %}
+          {% include "explorer/_dag_step_outcome.html" with outcome=outcome anchor=anchor %}
+          {% endif %}
+          {% endwith %}
+          {% endfor %}
+        </div>
+        {% endif %}
+      </section>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% if view.is_dag %}
+<script>
+  (function () {
+    // A graph node opens and scrolls to its step's card; a step grid link focuses one on load.
+    var modal = document.currentScript.previousElementSibling;
+    function openStep(id) {
+      var card = document.getElementById(id);
+      if (!card) return;
+      card.open = true;
+      card.scrollIntoView({ block: "start", behavior: "smooth" });
+    }
+    modal.querySelectorAll(".cb-dag-node").forEach(function (node) {
+      node.addEventListener("click", function (event) {
+        event.preventDefault();
+        openStep(node.getAttribute("href").slice(1));
+      });
+    });
+    var focused = modal.querySelector("[data-focus]");
+    if (focused) setTimeout(function () { focused.scrollIntoView({ block: "start" }); }, 50);
+  })();
+</script>
+{% endif %}
