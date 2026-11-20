@@ -99,11 +99,13 @@ def build_eval_run_cost_review(
     evals: list[EvalDefinition],
     judge_source: str,
     panel: list[dict[str, Any]],
+    transcript_tokens: int,
     judge_mode: str = JudgeMode.BATCH,
 ) -> CostReview:
     """The calls an evaluation run will make, by model and the account they bill.
 
     ``panel`` is the override judges, or JUDGE_PANEL for configured runs (it scores evals without a judge_config).
+    ``transcript_tokens`` is the dataset's measured average transcript size (``measure_transcript_tokens``).
     """
     eval_count = len(evals)
     pairs = conversations * eval_count
@@ -121,8 +123,8 @@ def build_eval_run_cost_review(
     lines.append(judges_cost_line(conversations, evals, judge_source, panel))
     batch = judge_mode == JudgeMode.BATCH
     lines.append(CostLine("Judge mode", BATCH_MODE_TEXT if batch else SYNC_MODE_TEXT))
-    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch)
-    other = estimate_eval_run(conversations, evals, judge_source, panel, not batch)
+    estimate = estimate_eval_run(conversations, evals, judge_source, panel, batch, transcript_tokens)
+    other = estimate_eval_run(conversations, evals, judge_source, panel, not batch, transcript_tokens)
     if estimate.is_priced and estimate.total_usd > 0:
         batch_usd, sync_usd = (estimate, other) if batch else (other, estimate)
         lines.append(

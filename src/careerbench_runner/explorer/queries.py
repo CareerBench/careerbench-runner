@@ -49,8 +49,10 @@ from careerbench_runner.explorer.cost_estimate import (
     estimate_persona,
     format_reported_usd,
     format_usd,
+    guess_transcript_tokens,
     judging_amount_text,
     judging_caveats,
+    measure_transcript_tokens,
     unpriced_text,
 )
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
@@ -749,7 +751,8 @@ def run_evals(run: EvalRun) -> list[EvalDefinition]:
 def estimate_run_total(run: EvalRun, conversations: int, evals: list[EvalDefinition]) -> float | None:
     """The whole run's estimated grading spend, for a run still judging; None when it can't be priced."""
     batch = run.judge_mode == JudgeMode.BATCH
-    estimate = estimate_eval_run(conversations, evals, run.judge_source, run.judges or [], batch)
+    transcript_tokens = measure_transcript_tokens(run.synthetic_job)
+    estimate = estimate_eval_run(conversations, evals, run.judge_source, run.judges or [], batch, transcript_tokens)
     if not estimate.is_priced:
         return None
     return estimate.total_usd
@@ -1097,7 +1100,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
     unfinished = by_status.get(TranscriptStatus.PENDING, 0) + by_status.get(TranscriptStatus.IN_PROGRESS, 0)
     learner_estimate = None
     if job.status in ACTIVE_STATUSES:
-        learner_estimate = estimate_persona(unfinished, persona_model_label(job))
+        learner_estimate = estimate_persona(unfinished, persona_model_label(job), job.max_messages)
     return JobSummary(
         uuid=job.uuid,
         name=job.name or str(job.uuid)[:8],
@@ -3220,11 +3223,15 @@ def job_auto_eval_cost_lines(
 
 
 def job_estimate_text(
-    target: Target, conversations: int, persona_llm: dict, judge_estimate: EvalRunEstimate | None
+    target: Target,
+    conversations: int,
+    persona_llm: dict,
+    judge_estimate: EvalRunEstimate | None,
+    max_messages: int,
 ) -> str:
     """The learner side, plus the auto-evaluate run when there is one; the advisor's cost depends on the target."""
     persona_model = persona_llm.get("model_identifier", "")
-    persona_usd = estimate_persona(conversations, persona_model)
+    persona_usd = estimate_persona(conversations, persona_model, max_messages)
     judging_priced = judge_estimate is not None and judge_estimate.is_priced
 
     sentences = []
@@ -3243,7 +3250,7 @@ def job_estimate_text(
     if judge_estimate is None:
         sentences.append("This is a rough estimate based on typical conversation lengths.")
     else:
-        sentences.append("This is a rough estimate based on typical conversation and prompt lengths.")
+        sentences.append("This is a rough estimate based on typical conversation lengths and each criterion's rubric.")
     return " ".join(sentences)
 
 
@@ -3273,6 +3280,8 @@ def build_job_cost_review(
     total. ``judged_conversations`` is None when no auto-eval will run; empty
     ``eval_ids`` means every published eval, as in the API.
     """
+    if max_messages is None:
+        max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     lines = [
         CostLine("Advisor", advisor_cost_text(target)),
         CostLine("Persona", persona_cost_text(persona_llm)),
@@ -3289,7 +3298,12 @@ def build_job_cost_review(
             )
             batch = settings.JUDGE_MODE == JudgeMode.BATCH
             judge_estimate = estimate_eval_run(
-                judged_conversations, judged_evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+                judged_conversations,
+                judged_evals,
+                JUDGE_SOURCE_CONFIGURED,
+                settings.JUDGE_PANEL,
+                batch,
+                guess_transcript_tokens(max_messages),
             )
         else:
             lines.append(
@@ -3298,8 +3312,6 @@ def build_job_cost_review(
                     "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged.",
                 )
             )
-    if max_messages is None:
-        max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:
         count_text = "1 conversation, up to"
     else:
@@ -3311,7 +3323,7 @@ def build_job_cost_review(
             "Retries after empty replies, rate limits or server errors are billed too.",
         )
     )
-    estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate)
+    estimate_text = job_estimate_text(target, conversations, persona_llm, judge_estimate, max_messages)
     caveats = job_estimate_caveats(target, persona_llm, judge_estimate)
     lines.insert(0, CostLine("Estimated cost", estimate_text, notes=caveats))
     lines.append(

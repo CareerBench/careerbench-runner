@@ -5,27 +5,33 @@ from django.conf import settings
 
 from careerbench_runner.jobs.models import Transcript
 
+# The cost estimate counts these too (explorer.cost_estimate.measure_transcript_tokens).
+TRANSCRIPT_HEADER = (
+    "## Conversation for evaluation\n\n"
+    "**Scoring scope:** Judge only messages labeled **Advisor** below. "
+    "Messages labeled **Learner (context only)** show what the learner said; "
+    "use them for context, but apply criteria to the advisor's replies.\n\n"
+    "## Transcript\n\n"
+)
+LEARNER_LABEL = "**Learner (context only):** "
+ADVISOR_LABEL = "**Advisor:** "
+MESSAGE_SEPARATOR = "\n\n"
+
 
 def format_transcript(transcript: Transcript) -> str:
     """Render chat messages into the {{transcript}} string for eval prompts."""
     messages = list(
         transcript.messages.filter(is_error=False).order_by("sequence_number")
     )
-    lines: list[str] = [
-        "## Conversation for evaluation\n\n",
-        "**Scoring scope:** Judge only messages labeled **Advisor** below. "
-        "Messages labeled **Learner (context only)** show what the learner said; "
-        "use them for context, but apply criteria to the advisor's replies.\n\n",
-        "## Transcript\n\n",
-    ]
+    lines: list[str] = [TRANSCRIPT_HEADER]
     for msg in messages:
         text = (msg.text_content or "").strip()
         if not text:
             continue
         if msg.type == "learner":
-            lines.append(f"**Learner (context only):** {text}\n\n")
+            lines.append(f"{LEARNER_LABEL}{text}{MESSAGE_SEPARATOR}")
         elif msg.type == "advisor":
-            lines.append(f"**Advisor:** {text}\n\n")
+            lines.append(f"{ADVISOR_LABEL}{text}{MESSAGE_SEPARATOR}")
     return "".join(lines).rstrip()
 
 
