@@ -7,6 +7,7 @@ from django.test import SimpleTestCase
 
 from careerbench_runner.llm.usage import (
     LLMUsage,
+    add_cache_write_counts,
     stage_token_deltas,
     usage_from_anthropic,
     usage_from_batch_dict,
@@ -65,3 +66,22 @@ class UsageBuilderTests(SimpleTestCase):
         deltas = stage_token_deltas(LLMUsage(input_tokens=100, cache_read_input_tokens=50, cache_write_5m_tokens=20, cache_write_1h_tokens=30))
         self.assertEqual(deltas["prompt_tokens"], 150)
         self.assertEqual(deltas["cached_tokens"], 50)
+
+    def test_openai_usage_maps_cache_writes_to_5m(self) -> None:
+        usage = usage_from_openai(
+            SimpleNamespace(
+                prompt_tokens=100,
+                completion_tokens=10,
+                prompt_tokens_details=SimpleNamespace(cached_tokens=20, cache_write_tokens=30),
+                completion_tokens_details=None,
+            )
+        )
+        self.assertEqual(usage.input_tokens, 50)
+        self.assertEqual(usage.cache_read_input_tokens, 20)
+        self.assertEqual(usage.cache_write_5m_tokens, 30)
+
+    def test_add_cache_write_counts_accumulates_by_stage_and_ttl(self) -> None:
+        store = add_cache_write_counts({}, "persona", 10, 0)
+        store = add_cache_write_counts(store, "persona", 5, 2)
+        store = add_cache_write_counts(store, "advisor", 7, 0)
+        self.assertEqual(store, {"persona": {"5m": 15, "1h": 2}, "advisor": {"5m": 7}})

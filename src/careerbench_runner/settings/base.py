@@ -214,6 +214,7 @@ PERSONA_BACKOFF_INITIAL_SECONDS = CAREERBENCH.persona.backoff_initial_seconds
 PERSONA_BACKOFF_MAX_SECONDS = CAREERBENCH.persona.backoff_max_seconds
 PERSONA_MAX_RETRY_AFTER_SECONDS = CAREERBENCH.persona.max_retry_after_seconds
 MAX_MESSAGES_PER_TRANSCRIPT = CAREERBENCH.persona.max_messages_per_transcript
+GENERATION_PROMPT_CACHE = CAREERBENCH.persona.prompt_cache
 
 JUDGE_MAX_WORKERS_PER_PROVIDER = CAREERBENCH.judge.max_workers_per_provider
 APPLICABILITY_LLM_PROVIDER = CAREERBENCH.judge.applicability_provider

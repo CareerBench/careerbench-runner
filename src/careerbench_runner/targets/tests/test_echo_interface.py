@@ -42,7 +42,7 @@ class RecordingPersonaLLM:
         self.end_token = end_token
         self.prompts: list[str] = []
 
-    async def generate_completion(self, prompt, model, temperature):
+    async def generate_completion(self, prompt, model, temperature, cache_block_ends=None):
         from careerbench_runner.llm.usage import LLMUsage
 
         self.prompts.append(prompt)

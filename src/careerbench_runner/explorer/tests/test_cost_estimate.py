@@ -7,10 +7,12 @@ from careerbench_runner.evals.transcript import format_transcript
 from careerbench_runner.explorer.cost_estimate import (
     APPLICABLE_RATE,
     CHARACTERS_PER_TOKEN,
+    PERSONA_INPUT_TOKENS_PER_TURN,
     estimate_eval_run,
     estimate_persona,
     format_usd,
     measure_transcript_tokens,
+    persona_caching_caveat,
     rubric_tokens,
 )
 from careerbench_runner.jobs.enums import JobStatus, MessageRole, TranscriptStatus
@@ -136,6 +138,16 @@ class MeasureTranscriptTokensTests(TestCase):
 class EstimatePersonaTests(SimpleTestCase):
     def test_unpriced_persona_model(self):
         self.assertIsNone(estimate_persona(10, "anthropic/claude-sonnet-4.6", 40))
+
+    @override_settings(GENERATION_PROMPT_CACHE=True)
+    def test_persona_caching_caveat_names_the_full_price_assumption(self):
+        note = persona_caching_caveat()
+        self.assertIsNotNone(note)
+        self.assertIn(f"{PERSONA_INPUT_TOKENS_PER_TURN:,}", note)
+
+    @override_settings(GENERATION_PROMPT_CACHE=False)
+    def test_persona_caching_caveat_is_off_when_caching_is_off(self):
+        self.assertIsNone(persona_caching_caveat())
 
 
 class FormatUsdTests(SimpleTestCase):

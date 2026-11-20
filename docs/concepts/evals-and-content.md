@@ -122,7 +122,8 @@ new evaluations.
 Every `applicability.md` and `judge.md` puts the rubric first and `{{transcript}}`
 last, so the text before the placeholder is the same for every transcript of an
 eval. The gate and the judges mark that prefix for the provider's prompt cache;
-the prompt text itself is unchanged. Persona generation is not cached.
+the prompt text itself is unchanged. Persona and advisor generation caching is
+separate (see [Conversation architecture](../architecture/conversation.md)).
 
 - Anthropic, sync: the user turn becomes two text blocks, the rubric with
   `cache_control` (5 minute TTL, refreshed by every hit) and the transcript.
@@ -145,7 +146,8 @@ the prompt text itself is unchanged. Persona generation is not cached.
   tokens; rows from before the column price them at the plain input rate. Each
   ingested batch logs its cache read share, overall and per eval.
 
-`JUDGE_PROMPT_CACHE=0` sends prompts without any cache hints.
+`JUDGE_PROMPT_CACHE=0` sends judge prompts without any cache hints.
+`GENERATION_PROMPT_CACHE=0` turns off persona and advisor cache hints.
 
 ## Generate with goals
 

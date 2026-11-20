@@ -49,8 +49,15 @@ class BaseLLMClient(ABC):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
+        cache_block_ends: list[int] | None = None,
     ) -> tuple[str, LLMUsage]:
-        """Generate a free-text completion, plus token usage."""
+        """Generate a free-text completion, plus token usage.
+
+        ``cache_block_ends`` are character offsets into ``prompt`` that split it into
+        cacheable content blocks; the breakpoint sits on the last offset. ``None`` or
+        an empty list sends the prompt with no cache hints. The prompt text itself is
+        never changed.
+        """
 
     @abstractmethod
     async def generate_structured(

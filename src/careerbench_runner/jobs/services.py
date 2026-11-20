@@ -526,5 +526,6 @@ class JobResumeService:
         transcript.persona_cached_tokens = 0
         transcript.persona_reasoning_tokens = 0
         transcript.persona_total_cost = 0.0
+        transcript.cache_write_tokens = {}
         transcript.avg_ttft_ms = None
         transcript.save()

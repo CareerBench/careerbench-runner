@@ -53,6 +53,7 @@ from careerbench_runner.explorer.cost_estimate import (
     judging_amount_text,
     judging_caveats,
     measure_transcript_tokens,
+    persona_caching_caveat,
     unpriced_text,
 )
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
@@ -3258,6 +3259,9 @@ def job_estimate_caveats(target: Target, persona_llm: dict, judge_estimate: Eval
     caveats = []
     if judge_estimate is not None:
         caveats.extend(judging_caveats(judge_estimate))
+    caching_note = persona_caching_caveat()
+    if caching_note is not None:
+        caveats.append(caching_note)
     if (persona_llm.get("effort") or "none") != "none":
         caveats.append("A learner that uses thinking will cost more.")
     if target.interface != "echo":

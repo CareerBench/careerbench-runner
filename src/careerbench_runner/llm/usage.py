@@ -5,6 +5,9 @@ from dataclasses import dataclass
 from typing import Any
 
 
+CacheWriteStore = dict[str, dict[str, int]]
+
+
 @dataclass(frozen=True)
 class LLMUsage:
     """Billable tokens from one structured LLM call.
@@ -72,37 +75,72 @@ def usage_from_anthropic(usage: Any) -> LLMUsage:
     )
 
 
+def openai_cache_write_tokens(prompt_details: Any) -> int:
+    """OpenRouter/Anthropic-compatible ``cache_write_tokens`` when present; else 0."""
+    if prompt_details is None:
+        return 0
+    if isinstance(prompt_details, dict):
+        return int(prompt_details.get("cache_write_tokens") or 0)
+    return int(getattr(prompt_details, "cache_write_tokens", 0) or 0)
+
+
 def usage_from_openai(usage: Any) -> LLMUsage:
-    """Build usage from an OpenAI-style ``usage`` object or dict."""
+    """Build usage from an OpenAI-style ``usage`` object or dict.
+
+    When ``prompt_tokens_details.cache_write_tokens`` is present (OpenRouter Claude),
+    those tokens are excluded from ``input_tokens`` and recorded as 5m writes so the
+    same ``input + writes`` convention as Anthropic applies.
+    """
     if usage is None:
         return LLMUsage()
     if isinstance(usage, dict):
         prompt = int(usage.get("prompt_tokens") or 0)
         details = usage.get("prompt_tokens_details") or {}
         cached = int(details.get("cached_tokens") or 0) if isinstance(details, dict) else 0
+        write = openai_cache_write_tokens(details)
         completion = int(usage.get("completion_tokens") or 0)
         completion_details = usage.get("completion_tokens_details") or {}
         reasoning = 0
         if isinstance(completion_details, dict):
             reasoning = int(completion_details.get("reasoning_tokens") or 0)
         return LLMUsage(
-            input_tokens=max(0, prompt - cached),
+            input_tokens=max(0, prompt - cached - write),
             output_tokens=completion,
             cache_read_input_tokens=cached,
             reasoning_tokens=reasoning,
+            cache_write_5m_tokens=write,
         )
     prompt = int(getattr(usage, "prompt_tokens", 0) or 0)
     prompt_details = getattr(usage, "prompt_tokens_details", None)
     cached = int(getattr(prompt_details, "cached_tokens", 0) or 0) if prompt_details else 0
+    write = openai_cache_write_tokens(prompt_details)
     completion = int(getattr(usage, "completion_tokens", 0) or 0)
     completion_details = getattr(usage, "completion_tokens_details", None)
     reasoning = int(getattr(completion_details, "reasoning_tokens", 0) or 0) if completion_details else 0
     return LLMUsage(
-        input_tokens=max(0, prompt - cached),
+        input_tokens=max(0, prompt - cached - write),
         output_tokens=completion,
         cache_read_input_tokens=cached,
         reasoning_tokens=reasoning,
+        cache_write_5m_tokens=write,
     )
+
+
+def add_cache_write_counts(
+    store: CacheWriteStore,
+    stage: str,
+    write_5m: int,
+    write_1h: int,
+) -> CacheWriteStore:
+    """Add one call's prompt-cache writes into ``store[stage]`` by TTL; returns a new dict."""
+    if write_5m <= 0 and write_1h <= 0:
+        return store
+    stage_counts = dict(store.get(stage) or {})
+    if write_5m > 0:
+        stage_counts["5m"] = int(stage_counts.get("5m") or 0) + write_5m
+    if write_1h > 0:
+        stage_counts["1h"] = int(stage_counts.get("1h") or 0) + write_1h
+    return {**store, stage: stage_counts}
 
 
 def usage_from_batch_dict(usage: dict[str, int] | None) -> LLMUsage:

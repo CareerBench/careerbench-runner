@@ -10,7 +10,12 @@ from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase, override_settings
 from pydantic import BaseModel
 
-from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS, AnthropicClient, user_content
+from careerbench_runner.llm.anthropic_client import (
+    THINKING_MAX_TOKENS,
+    AnthropicClient,
+    content_blocks,
+    user_content,
+)
 from careerbench_runner.llm.errors import AnthropicError
 
 
@@ -96,6 +101,50 @@ class AnthropicKwargsTests(SimpleTestCase):
         self.assertEqual(user_content("RUBRIC\n\n", 8), "RUBRIC\n\n")
         self.assertEqual(user_content("RUBRIC transcript", 7, ttl=None), "RUBRIC transcript")
         self.assertEqual(user_content("RUBRIC transcript", 7, ttl="1h")[0]["cache_control"], {"type": "ephemeral", "ttl": "1h"})
+
+    def test_content_blocks_put_cache_control_on_the_last_offset(self) -> None:
+        prompt = "BASE\n\nhistory1\nhistory2\ninstructions"
+        ends = [len("BASE"), len("BASE\n\nhistory1"), len("BASE\n\nhistory1\nhistory2")]
+        blocks = content_blocks(prompt, ends)
+        self.assertEqual(
+            blocks,
+            [
+                {"type": "text", "text": "BASE"},
+                {"type": "text", "text": "\n\nhistory1"},
+                {"type": "text", "text": "\nhistory2", "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": "\ninstructions"},
+            ],
+        )
+        self.assertEqual("".join(block["text"] for block in blocks), prompt)
+
+    def test_content_blocks_without_ends_is_the_plain_prompt(self) -> None:
+        self.assertEqual(content_blocks("hello", None), "hello")
+        self.assertEqual(content_blocks("hello", []), "hello")
+        self.assertEqual(content_blocks("hello", [0, 5, 99]), "hello")
+
+    def test_generate_completion_sends_content_blocks(self) -> None:
+        client = AnthropicClient(api_key="test", thinking_type="disabled")
+        create = AsyncMock(
+            return_value=SimpleNamespace(
+                content=[SimpleNamespace(type="text", text="hi")],
+                stop_reason="end_turn",
+                usage=SimpleNamespace(input_tokens=10, output_tokens=2, cache_read_input_tokens=0),
+            )
+        )
+        prompt = "BASE\ninstructions"
+        with patch.object(client._client.messages, "create", create):
+            text, _usage = async_to_sync(client.generate_completion)(
+                prompt, "claude-test", cache_block_ends=[len("BASE")]
+            )
+        self.assertEqual(text, "hi")
+        content = create.call_args.kwargs["messages"][0]["content"]
+        self.assertEqual(
+            content,
+            [
+                {"type": "text", "text": "BASE", "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": "\ninstructions"},
+            ],
+        )
 
     def test_a_reply_without_structured_output_is_an_error(self) -> None:
         client = AnthropicClient(api_key="test", thinking_type="disabled", max_retries=1)

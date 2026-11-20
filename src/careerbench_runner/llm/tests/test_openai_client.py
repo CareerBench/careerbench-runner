@@ -96,6 +96,20 @@ class OpenAIStructuredTests(SimpleTestCase):
         with self.settings(OPENAI_PROMPT_CACHE_RETENTION="24h"):
             self.assertEqual(client._cache_kwargs("RUBRIC\n\ntranscript", 8), {})
 
+    def test_openrouter_claude_completion_uses_content_parts(self) -> None:
+        client = OpenRouterClient(rate_limits=make_guard()[0])
+        prompt = "BASE\ninstructions"
+        messages = client.completion_messages(prompt, "anthropic/claude-sonnet-4.6", [len("BASE")])
+        self.assertEqual(
+            messages[0]["content"],
+            [
+                {"type": "text", "text": "BASE", "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": "\ninstructions"},
+            ],
+        )
+        plain = client.completion_messages(prompt, "openai/gpt-4o", [len("BASE")])
+        self.assertEqual(plain[0]["content"], prompt)
+
     def test_openrouter_keeps_its_own_arguments(self) -> None:
         client = OpenRouterClient(reasoning_effort="high", rate_limits=make_guard()[0])
         self.assertEqual(client._instructor.mode, instructor.Mode.TOOLS)

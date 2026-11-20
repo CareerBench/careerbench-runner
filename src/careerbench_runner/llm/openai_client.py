@@ -94,12 +94,26 @@ class OpenAIClient(BaseLLMClient):
         """Sampling arguments of a free-text completion."""
         return {"temperature": temperature, "max_tokens": max_tokens}
 
+    def completion_messages(
+        self,
+        prompt: str,
+        model: str,
+        cache_block_ends: list[int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Chat-completions messages for a free-text persona turn.
+
+        OpenAI caches long repeated prefixes on its own; subclasses may attach
+        provider-specific cache hints (OpenRouter Claude models use content parts).
+        """
+        return [{"role": "user", "content": prompt}]
+
     async def generate_completion(
         self,
         prompt: str,
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
+        cache_block_ends: list[int] | None = None,
     ) -> tuple[str, LLMUsage]:
         """
         Generate a completion from the persona LLM via OpenAI.
@@ -109,6 +123,8 @@ class OpenAIClient(BaseLLMClient):
             model: OpenAI model identifier (e.g. gpt-4o, gpt-4o-mini).
             temperature: Sampling temperature.
             max_tokens: Max response tokens.
+            cache_block_ends: Character offsets for provider cache hints; ignored
+                here (OpenAI caches automatically) and used by OpenRouter Claude.
 
         Returns:
             Stripped response content and token usage.
@@ -120,13 +136,14 @@ class OpenAIClient(BaseLLMClient):
         last_error: Exception | None = None
         current_temp = temperature
         max_attempts = max(1, self.max_retries)
+        messages = self.completion_messages(prompt, model, cache_block_ends)
 
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
                 response = await self._client.chat.completions.create(
                     model=model,
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=messages,
                     **self._completion_kwargs(current_temp, max_tokens),
                 )
                 choices = response.choices or []

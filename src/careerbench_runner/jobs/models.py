@@ -149,6 +149,13 @@ class Transcript(AbstractSubJob, AbstractMetricsModel):
         null=True,
         help_text="Learner spend in USD; null when the learner ran but its usage was never recorded.",
     )
+    # Prompt-cache writes are billed above the input rate (1.25x for 5m, 2x for 1h), so the part of
+    # each side's prompt tokens that were writes is kept here to re-derive exact dollars later.
+    cache_write_tokens = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Prompt-cache writes inside the prompt-token columns: {"persona": {"5m": n, "1h": n}, "advisor": {"5m": n, "1h": n}}.',
+    )
 
     objects = TranscriptManager()
 

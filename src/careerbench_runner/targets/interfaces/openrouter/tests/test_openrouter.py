@@ -89,7 +89,7 @@ class FakePersonaLLM:
         self.end_token = ""
         self.calls = 0
 
-    async def generate_completion(self, prompt, model, temperature):
+    async def generate_completion(self, prompt, model, temperature, cache_block_ends=None):
         from careerbench_runner.llm.usage import LLMUsage
 
         self.calls += 1
@@ -102,7 +102,7 @@ class FakePersonaLLM:
 
 def make_transcript(**advisor) -> Transcript:
     target = Target.objects.create(name=f"or-{uuid.uuid4().hex[:6]}", interface="openrouter", url="https://openrouter.test")
-    OpenRouterAdvisor.objects.create(target=target, model=MODEL, **advisor)
+    OpenRouterAdvisor.objects.create(target=target, model=advisor.pop("model", MODEL), **advisor)
     job = SyntheticJob.objects.create(name="j", target=target)
     persona = Persona.objects.create(user_persona="A learner.", slug=f"p-{uuid.uuid4().hex[:6]}")
     goal = GoalDefinition.objects.create(
@@ -148,6 +148,21 @@ class OpenRouterSessionTests(TestCase):
         transcript.refresh_from_db()
         self.assertEqual(transcript.session_ref["openrouter_model"], MODEL)
 
+    def test_anthropic_models_cache_the_last_user_turn(self) -> None:
+        client = FakeClient(completion("First."), completion("Second."))
+        transcript = make_transcript(model="anthropic/claude-sonnet-4.6")
+        self.run_turns(OpenRouterSession(transcript, client=client, rate_limits=NoLimits()), "one", "two")
+        first, second = client.requests
+        self.assertEqual(
+            first["messages"][-1]["content"],
+            [{"type": "text", "text": "one", "cache_control": {"type": "ephemeral"}}],
+        )
+        self.assertEqual(second["messages"][1]["content"], "one")
+        self.assertEqual(
+            second["messages"][-1]["content"],
+            [{"type": "text", "text": "two", "cache_control": {"type": "ephemeral"}}],
+        )
+
     def test_unset_knobs_are_left_to_the_provider(self) -> None:
         client = FakeClient()
         self.run_turns(OpenRouterSession(make_transcript(), client=client, rate_limits=NoLimits()), "one")
@@ -158,7 +173,16 @@ class OpenRouterSessionTests(TestCase):
     def test_usage_cost_and_stats(self) -> None:
         (turn,) = self.run_turns(OpenRouterSession(make_transcript(), client=FakeClient(), rate_limits=NoLimits()), "one")
         self.assertEqual(turn.advisor_text, "Tell me more.")
-        self.assertEqual(turn.usage_data, {"prompt_tokens": 100, "completion_tokens": 20, "cached_tokens": 40})
+        self.assertEqual(
+            turn.usage_data,
+            {
+                "prompt_tokens": 100,
+                "completion_tokens": 20,
+                "cached_tokens": 40,
+                "cache_write_5m_tokens": 0,
+                "cache_write_1h_tokens": 0,
+            },
+        )
         self.assertEqual(turn.cost_usd, 0.0012)
         stats = turn.latency_data["token_stats"]
         self.assertEqual((stats["generation_id"], stats["provider"], stats["reasoning_tokens"]), ("gen-1", "SomeHost", 5))

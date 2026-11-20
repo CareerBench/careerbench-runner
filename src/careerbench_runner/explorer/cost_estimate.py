@@ -6,7 +6,8 @@ guessed from its message cap (``SyntheticJob.max_messages``), as are the learner
 Characters become tokens at ``CHARACTERS_PER_TOKEN``, so even measured sizes are
 approximate. Prices come from ``llm.pricing.MODEL_PRICING``; a model missing from it
 can't be estimated. Every prompt is priced at the full input rate as if nothing were read
-from the prompt cache, which overstates the input side when ``JUDGE_PROMPT_CACHE`` is on.
+from the prompt cache, which overstates the input side when ``JUDGE_PROMPT_CACHE``
+or ``GENERATION_PROMPT_CACHE`` is on.
 ``JUDGE_OUTPUT_TOKENS`` includes typical thinking, but some conversations or judges
 trigger more.
 """
@@ -228,6 +229,16 @@ def unpriced_text(model_identifiers: list[str]) -> str:
     if len(model_identifiers) == 1:
         return f"{names} has no price on file"
     return f"{names} have no price on file"
+
+
+def persona_caching_caveat() -> str | None:
+    """Note that the learner estimate prices every input token at the full rate when caching is on."""
+    if not settings.GENERATION_PROMPT_CACHE:
+        return None
+    return (
+        "Prompt caching can lower the learner (persona) estimate: "
+        f"it assumes about {PERSONA_INPUT_TOKENS_PER_TURN:,} full-price input tokens per learner turn."
+    )
 
 
 def judging_caveats(estimate: EvalRunEstimate) -> list[str]:

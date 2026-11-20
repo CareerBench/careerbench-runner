@@ -14,6 +14,7 @@ from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
 from careerbench_runner.llm.cost import CostCalculator, pricing_for
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import is_rate_limit_error, log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import usage_from_anthropic
 from careerbench_runner.targets.protocol import AdvisorError, AdvisorTurn, SessionConnectError, TargetSession
 
 if TYPE_CHECKING:
@@ -41,12 +42,40 @@ def reply_text(content: list[Any]) -> str:
     return " ".join(parts).strip()
 
 
-def request_kwargs(advisor: AnthropicAdvisor, messages: list[dict[str, str]]) -> dict[str, Any]:
+def messages_for_request(
+    messages: list[dict[str, str]],
+    *,
+    prompt_cache: bool,
+) -> list[dict[str, Any]]:
+    """Copy the chat history for the API; the last user turn gets a cache breakpoint when caching is on.
+
+    Stored history stays plain strings. The breakpoint caches the system prompt plus
+    everything through this user turn so the next turn's lookback can read it.
+    """
+    if not prompt_cache or not messages:
+        return list(messages)
+    outgoing: list[dict[str, Any]] = [dict(message) for message in messages]
+    last = outgoing[-1]
+    if last.get("role") != "user":
+        return outgoing
+    text = last.get("content") or ""
+    if not isinstance(text, str) or not text.strip():
+        return outgoing
+    last["content"] = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    return outgoing
+
+
+def request_kwargs(
+    advisor: AnthropicAdvisor,
+    messages: list[dict[str, str]],
+    *,
+    prompt_cache: bool = True,
+) -> dict[str, Any]:
     """With thinking on, the ceiling adds the thinking allowance to the reply's ``max_tokens``."""
     kwargs: dict[str, Any] = {
         "model": advisor.model,
         "system": advisor.system_prompt,
-        "messages": messages,
+        "messages": messages_for_request(messages, prompt_cache=prompt_cache),
         "max_tokens": advisor.max_tokens,
     }
     if advisor.effort != "none":
@@ -103,17 +132,16 @@ class AnthropicSession(TargetSession):
             raise AdvisorError(f"Anthropic returned an empty reply (stop_reason={response.stop_reason!r})")
         self.messages += [{"role": "user", "content": learner_message}, {"role": "assistant", "content": text}]
 
-        usage = response.usage
-        input_tokens = getattr(usage, "input_tokens", 0) or 0
-        output_tokens = getattr(usage, "output_tokens", 0) or 0
-        cached_tokens = getattr(usage, "cache_read_input_tokens", 0) or 0
+        usage = usage_from_anthropic(response.usage)
         cost = None
         if pricing_for(self.advisor.model) is not None:
             cost = self.cost_calculator.cost_for(
-                prompt_tokens=input_tokens,
-                completion_tokens=output_tokens,
-                cached_tokens=cached_tokens,
+                prompt_tokens=usage.input_tokens,
+                completion_tokens=usage.output_tokens,
+                cached_tokens=usage.cache_read_input_tokens,
                 model_identifier=self.advisor.model,
+                cache_write_5m_tokens=usage.cache_write_5m_tokens,
+                cache_write_1h_tokens=usage.cache_write_1h_tokens,
             )
         return AdvisorTurn(
             advisor_text=text,
@@ -121,9 +149,12 @@ class AnthropicSession(TargetSession):
             learner_message_uuid=str(uuid.uuid4()),
             advisor_message_uuid=str(uuid.uuid4()),
             usage_data={
-                "prompt_tokens": input_tokens,
-                "completion_tokens": output_tokens,
-                "cached_tokens": cached_tokens,
+                # Cache writes count in prompt tokens; the write fields say how many carry the premium.
+                "prompt_tokens": usage.input_tokens + usage.cache_write_tokens,
+                "completion_tokens": usage.output_tokens,
+                "cached_tokens": usage.cache_read_input_tokens,
+                "cache_write_5m_tokens": usage.cache_write_5m_tokens,
+                "cache_write_1h_tokens": usage.cache_write_1h_tokens,
             },
             latency_data={
                 "ttft_ms": None,
@@ -140,7 +171,11 @@ class AnthropicSession(TargetSession):
         )
 
     def request_kwargs(self, messages: list[dict[str, str]]) -> dict[str, Any]:
-        return request_kwargs(self.advisor, messages)
+        return request_kwargs(
+            self.advisor,
+            messages,
+            prompt_cache=bool(settings.GENERATION_PROMPT_CACHE),
+        )
 
     async def _complete(self, messages: list[dict[str, str]]) -> Any:
         """One Messages API call, retrying what can succeed on a second try.
