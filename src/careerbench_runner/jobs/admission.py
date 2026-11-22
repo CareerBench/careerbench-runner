@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from django.conf import settings
+from django.db.models import Q
 
 from careerbench_runner.core.errors import CareerBenchError
 from careerbench_runner.jobs import queues
-from careerbench_runner.jobs.enums import EvalResultStatus, TranscriptStatus
+from careerbench_runner.jobs.enums import EvalResultStatus, JudgeMode, TranscriptStatus
 
 
 class ConcurrencyLimitReached(CareerBenchError):
@@ -24,7 +25,9 @@ class AdmissionGate:
 
     - generation queues: ``Transcript`` rows whose job targets an interface routed to
       that queue (``jobs.run_transcript``)
-    - ``eval``: ``EvalResult`` rows (``evals.run_pair`` stubs / judges)
+    - ``eval``: ``EvalResult`` rows (``evals.run_pair`` stubs / judges). Of a
+      batch-mode run, only the judge rows on a provider without a batch client
+      (``evals.run_judge_row``): the rest wait on a provider batch that beat polls.
 
     Batch size is not gated; a large batch may enqueue many tasks, but new
     submissions 429 while that queue's pool is saturated. Other queues are
@@ -52,14 +55,21 @@ class AdmissionGate:
 
         Those stuck rows are only failed when ``jobs.sweep_stuck`` next runs (every
         other day); until then they must not hold the queue shut.
+
+        A batch-mode run's rows count only once a Celery task judges them, so a
+        run waiting hours on its provider batches does not block new evaluations.
         """
         from careerbench_runner.jobs.models import EvalResult, Transcript
         from careerbench_runner.jobs.sweeper import stuck_before, stuck_eval_rows, stuck_transcripts
+        from careerbench_runner.llm.batch import batch_providers
 
         cutoff = stuck_before()
         if queue == queues.EVAL:
+            on_workers = Q(eval_run__judge_mode=JudgeMode.SYNC) | (
+                ~Q(judge_provider="") & ~Q(judge_provider__in=batch_providers())
+            )
             return EvalResult.objects.filter(
-                status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS]
+                on_workers, status__in=[EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS]
             ).exclude(stuck_eval_rows(cutoff)).count()
         kinds = self._kinds_for(queue)
         return Transcript.objects.filter(

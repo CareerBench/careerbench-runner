@@ -17,6 +17,7 @@ urlpatterns = [
     path("bench/personas/", bench_views.bench_personas, name="bench_personas"),
     path("bench/personas/<str:slug>/", bench_views.bench_persona, name="bench_persona"),
     path("bench/goals/", bench_views.bench_goals, name="bench_goals"),
+    path("bench/coverage/", bench_views.bench_coverage, name="bench_coverage"),
     path("bench/goals/<str:slug>/", bench_views.bench_goal, name="bench_goal"),
     path("bench/candidates/<str:kind>/", bench_views.bench_candidates, name="bench_candidates"),
     path("bench/candidates/<str:kind>/<str:slug>/", bench_views.bench_candidate, name="bench_candidate"),
@@ -41,6 +42,8 @@ urlpatterns = [
     path("compare/", views.compare, name="compare"),
     path("compare/conversation/", views.compare_conversation, name="compare_conversation"),
     path("runs/<uuid:run_uuid>/", views.run_detail, name="run_detail"),
+    path("runs/<uuid:run_uuid>/overview/", views.run_overview, name="run_overview"),
+    path("runs/<uuid:run_uuid>/export.csv", views.run_export_csv, name="run_export_csv"),
     path(
         "runs/<uuid:run_uuid>/compare-picker/",
         views.compare_picker,

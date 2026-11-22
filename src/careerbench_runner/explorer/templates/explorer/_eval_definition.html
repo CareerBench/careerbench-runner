@@ -3,10 +3,10 @@
   <div class="relative my-6 flex max-h-[86vh] w-full {% if view.graph %}max-w-[920px]{% else %}max-w-[720px]{% endif %} flex-col overflow-hidden rounded-modal bg-white shadow-modal">
     <div class="sticky top-0 z-10 flex flex-none items-start justify-between gap-4 border-b border-line bg-white px-7 pb-4 pt-[22px]">
       <div class="min-w-0 pr-2">
-        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-accent">Eval definition &middot; {{ view.scope }}</div>
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-accent">Criterion definition &middot; {{ view.scope }}</div>
         <div class="mt-1.5 text-[22px] font-bold leading-tight text-ink">{{ view.name }}</div>
         <div class="mt-1 font-mono text-xs text-subtle">{{ view.slug }}</div>
-        {% if view.slug %}<a href="{% url 'explorer:bench_eval' view.slug %}" class="cb-link mt-1.5 inline-block text-[13px]">Open the eval page &rarr;</a>{% endif %}
+        {% if view.slug %}<a href="{% url 'explorer:bench_eval' view.slug %}" class="cb-link mt-1.5 inline-block text-[13px]">Open the criterion page &rarr;</a>{% endif %}
         {% if view.graph %}<a href="{% url 'explorer:eval_steps' run.uuid view.content_id %}" class="cb-link ml-3 mt-1.5 inline-block text-[13px]">Step grid for this run &rarr;</a>{% endif %}
       </div>
       <button type="button" data-close aria-label="Close"
@@ -64,7 +64,7 @@
         {% endfor %}
       </div>
       {% else %}
-      <div class="mt-2 text-xs italic text-subtle">No failing conversations for this eval.</div>
+      <div class="mt-2 text-xs italic text-subtle">No failing conversations for this criterion.</div>
       {% endif %}
     </div>
   </div>

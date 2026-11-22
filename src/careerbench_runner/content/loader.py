@@ -1,4 +1,7 @@
-"""Load content (published, proposed and candidates) from eval-persona-goal-content into Postgres."""
+"""Load content (published, proposed and candidates) from eval-persona-goal-content into Postgres.
+
+Bench items whose folder is gone are marked removed rather than deleted; candidates are deleted.
+"""
 from __future__ import annotations
 
 import logging
@@ -13,6 +16,7 @@ import yaml
 from django.conf import settings
 from django.db import models
 
+from careerbench_runner.content import labels as content_labels
 from careerbench_runner.content.models import (
     Candidate,
     ContentSnapshot,
@@ -51,6 +55,7 @@ class LoadCounts:
     updated: int = 0
     skipped: int = 0
     deleted: int = 0
+    removed: int = 0
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
@@ -163,6 +168,23 @@ def content_status(meta: dict[str, Any]) -> str:
     return ContentStatus.PROPOSED
 
 
+def eval_labels(labels: dict[str, Any], judge_meta: dict[str, Any], applicability_path: Path) -> dict[str, Any]:
+    """The eval's labels from eval_labels.yml, plus its ``confidence`` band.
+
+    The content repo doesn't store confidence. It follows from the ``validation_stats`` of
+    the judge and of the applicability gate. Adding it here lets the Explorer filter and
+    sort by it like any other label.
+    """
+    has_applicability = applicability_path.exists()
+    applicability_stats = None
+    if has_applicability:
+        applicability_stats = frontmatter.load(applicability_path).metadata.get("validation_stats")
+    confidence = content_labels.eval_confidence_band(
+        judge_meta.get("validation_stats"), applicability_stats, has_applicability
+    )
+    return {**labels, "confidence": confidence}
+
+
 def sync_row(
     model: type[models.Model],
     content_id: uuid.UUID,
@@ -191,6 +213,23 @@ def sync_row(
     existing.save(update_fields=[*changed, "source_commit", "updated_at"])
     counts.updated += 1
     return existing
+
+
+def mark_removed(
+    model: type[models.Model], seen_ids: list[uuid.UUID], failed_slugs: list[str], commit: str, counts: LoadCounts
+) -> None:
+    """Mark rows whose folder is gone from the content repo as removed.
+
+    They are kept, not deleted: transcripts and eval results point at them. A folder that
+    failed to load keeps its row as it was. Rows without a content id didn't come from the repo.
+    """
+    stale = (
+        model.objects.exclude(content_id=None)
+        .exclude(content_id__in=seen_ids)
+        .exclude(slug__in=failed_slugs)
+        .exclude(status=ContentStatus.REMOVED)
+    )
+    counts.removed = stale.update(status=ContentStatus.REMOVED, source_commit=commit)
 
 
 def find_unrunnable_goals(goals: list[GoalDefinition]) -> list[str]:
@@ -297,15 +336,22 @@ class ContentLoader:
     def _load_evals(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
         published_evals = []
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("evals"):
             judge_path = item_dir / "judge.md"
             if (item_dir / "eval.yml").exists():
                 eval_definition = self._load_dag_eval(item_dir, commit, labels, counts)
-                if eval_definition is not None and eval_definition.status == ContentStatus.PUBLISHED:
+                if eval_definition is None:
+                    failed_slugs.append(item_dir.name)
+                    continue
+                seen_ids.append(eval_definition.content_id)
+                if eval_definition.status == ContentStatus.PUBLISHED:
                     published_evals.append(eval_definition)
                 continue
             if not judge_path.exists():
                 counts.errors.append(f"evals/{item_dir.name}: missing judge.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(judge_path)
@@ -315,13 +361,14 @@ class ContentLoader:
                 problem = single_prompt_problem(item_dir, meta, applicability_meta)
                 if problem:
                     counts.errors.append(f"evals/{item_dir.name}: {problem}")
+                    failed_slugs.append(item_dir.name)
                     continue
                 fields = {
                     "slug": item_dir.name,
                     "name": str(meta.get("name") or item_dir.name),
                     "description": str(meta.get("description") or ""),
                     "status": content_status(meta),
-                    "labels": labels.get(item_dir.name, {}),
+                    "labels": eval_labels(labels.get(item_dir.name, {}), meta, item_dir / "applicability.md"),
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "judge_body": post.content.strip(),
@@ -331,11 +378,14 @@ class ContentLoader:
                     "content_hash": _tree_hash(self.content_root, f"evals/{item_dir.name}"),
                 }
                 eval_definition = sync_row(EvalDefinition, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
                 if eval_definition.status == ContentStatus.PUBLISHED:
                     published_evals.append(eval_definition)
             except Exception as exc:
                 logger.exception("Failed loading eval %s", item_dir.name)
                 counts.errors.append(f"evals/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(EvalDefinition, seen_ids, failed_slugs, commit, counts)
         counts.warnings.extend(find_unrunnable_evals(published_evals))
         return counts
 
@@ -371,10 +421,13 @@ class ContentLoader:
     ) -> LoadCounts:
         counts = LoadCounts()
         published_goals = []
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("goals"):
             goal_path = item_dir / "goal.md"
             if not goal_path.exists():
                 counts.errors.append(f"goals/{item_dir.name}: missing goal.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(goal_path)
@@ -392,20 +445,26 @@ class ContentLoader:
                     "content_hash": _tree_hash(self.content_root, f"goals/{slug}"),
                 }
                 goal = sync_row(GoalDefinition, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
                 if goal.status == ContentStatus.PUBLISHED:
                     published_goals.append(goal)
             except Exception as exc:
                 logger.exception("Failed loading goal %s", item_dir.name)
                 counts.errors.append(f"goals/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(GoalDefinition, seen_ids, failed_slugs, commit, counts)
         counts.warnings.extend(find_unrunnable_goals(published_goals))
         return counts
 
     def _load_personas(self, commit: str, labels: dict[str, dict[str, Any]]) -> LoadCounts:
         counts = LoadCounts()
+        seen_ids = []
+        failed_slugs = []
         for item_dir in self._iter_item_dirs("personas"):
             persona_path = item_dir / "persona.md"
             if not persona_path.exists():
                 counts.errors.append(f"personas/{item_dir.name}: missing persona.md")
+                failed_slugs.append(item_dir.name)
                 continue
             try:
                 post = frontmatter.load(persona_path)
@@ -423,7 +482,10 @@ class ContentLoader:
                     "content_hash": _tree_hash(self.content_root, f"personas/{item_dir.name}"),
                 }
                 sync_row(Persona, content_id, fields, commit, counts)
+                seen_ids.append(content_id)
             except Exception as exc:
                 logger.exception("Failed loading persona %s", item_dir.name)
                 counts.errors.append(f"personas/{item_dir.name}: {exc}")
+                failed_slugs.append(item_dir.name)
+        mark_removed(Persona, seen_ids, failed_slugs, commit, counts)
         return counts

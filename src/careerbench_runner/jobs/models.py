@@ -138,6 +138,12 @@ class Transcript(AbstractSubJob, AbstractMetricsModel):
         ),
     )
     message_count = models.IntegerField(default=0)
+    # Learner (persona LLM) usage; advisor metrics stay on AbstractMetricsModel fields.
+    persona_prompt_tokens = models.IntegerField(default=0)
+    persona_completion_tokens = models.IntegerField(default=0)
+    persona_cached_tokens = models.IntegerField(default=0)
+    persona_reasoning_tokens = models.IntegerField(default=0)
+    persona_total_cost = models.FloatField(default=0.0)
 
     objects = TranscriptManager()
 
@@ -260,7 +266,8 @@ class EvalRun(AbstractJob):
         blank=True,
         help_text="Judge slots per eval content id, resolved from each eval's judge_config at submission.",
     )
-    eval_gates = models.JSONField(
+    gate_slots = models.JSONField(
+
         default=dict,
         blank=True,
         help_text=(
@@ -268,11 +275,13 @@ class EvalRun(AbstractJob):
             "eval's applicability.md (configured runs only); other gates run on `applicability_model`."
         ),
     )
+
     tool_servers = models.JSONField(
         default=dict,
         blank=True,
         help_text="URL of each tool server the run's evals call, bound at submission ({name: url}; never a token).",
     )
+
 
     objects = EvalRunManager()
 
@@ -353,8 +362,19 @@ class EvalResult(AbstractSubJob):
     details = models.JSONField(
         default=dict, blank=True, help_text="An eval declared as steps: each step's status, output, error and usage."
     )
-    prompt_tokens = models.IntegerField(default=0)
-    completion_tokens = models.IntegerField(default=0)
+    # Prompt columns are non-cached input; cache reads are billed at a lower rate, so they're kept apart.
+    applicability_prompt_tokens = models.IntegerField(default=0)
+    applicability_cached_tokens = models.IntegerField(default=0)
+    applicability_completion_tokens = models.IntegerField(default=0)
+    applicability_reasoning_tokens = models.IntegerField(default=0)
+    judge_prompt_tokens = models.IntegerField(default=0)
+    judge_cached_tokens = models.IntegerField(default=0)
+    judge_completion_tokens = models.IntegerField(default=0)
+    judge_reasoning_tokens = models.IntegerField(default=0)
+    # A panel gate's votes run on different models, so its dollars can't be re-derived from the
+    # summed tokens above; each vote is priced on its own model when it's recorded.
+    applicability_cost = models.FloatField(default=0.0)
+
     total_cost = models.FloatField(default=0.0)
 
     status = models.CharField(

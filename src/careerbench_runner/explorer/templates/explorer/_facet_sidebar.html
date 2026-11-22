@@ -2,9 +2,12 @@
 The browse pages' filter sidebar. Each option is a real checkbox named after its dimension, so the
 form also works as a plain GET; facets.js keeps the counts live and filters without reloading.
 {% endcomment %}
-<aside aria-label="Filter {{ page.noun }}" class="cb-card flex min-w-0 max-w-full flex-[1_1_280px] flex-col gap-5 px-[18px] py-[22px]">
+<aside aria-label="Filter {{ page.plural }}" class="cb-card min-w-0 px-[18px] py-[22px] max-[1023.98px]:py-3">
+  <details class="cb-filter-panel" open data-filter-panel>
+  <summary class="cb-filter-summary"><span>Filters <span class="cb-filter-active" data-filter-active>{% if page.chips %}({{ page.chips|length }} active){% endif %}</span></span></summary>
+  <div class="flex flex-col gap-5">
   <div class="flex min-h-9 items-center justify-between gap-3 px-1">
-    <h2 class="m-0 text-[19px] font-bold">Filter</h2>
+    <h2 class="m-0 text-[19px] font-bold max-[1023.98px]:sr-only">Filter</h2>
     <button type="button" class="cb-chip-remove" data-clear-all{% if not page.chips %} hidden{% endif %}>Clear all</button>
   </div>
   {% for group in page.groups %}
@@ -24,8 +27,10 @@ form also works as a plain GET; facets.js keeps the counts live and filters with
   {% if page.is_candidate %}
   <p class="m-0 px-1 text-[14px] text-ink-2">These candidates have no labels yet.</p>
   {% else %}
-  <p class="m-0 px-1 text-[14px] text-ink-2">These {{ page.noun }} have no labels yet. The content's label file may be missing on this branch.</p>
+  <p class="m-0 px-1 text-[14px] text-ink-2">These {{ page.plural }} have no labels yet. The content's label file may be missing on this branch.</p>
   {% endif %}
   {% endfor %}
   <p class="m-0 px-1 text-[13px] text-subtle">Within a group, any match counts. Across groups, {{ page.with_article }} must match every group you use.{% if page.kind == "personas" %} Personas have no topic: a conversation’s topic comes from its goal.{% endif %}</p>
+  </div>
+  </details>
 </aside>

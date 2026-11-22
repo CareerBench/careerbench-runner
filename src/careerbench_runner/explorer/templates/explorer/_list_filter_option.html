@@ -1,0 +1,9 @@
+<label class="cb-facet" data-option data-search="{{ option.label|lower }} {{ option.detail|lower }}" data-empty="{% if option.count %}false{% else %}true{% endif %}">
+  <input type="checkbox" name="{{ name }}" value="{{ option.value }}" data-kind="{{ kind }}" data-label="{{ option.label }}"{% if option.checked %} checked{% endif %}>
+  <span class="cb-facet-box" aria-hidden="true"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"></path></svg></span>
+  <span class="min-w-0">
+    <span class="block truncate">{{ option.label }}</span>
+    {% if option.detail %}<span class="block truncate text-[12px] font-normal text-subtle">{{ option.detail }}</span>{% endif %}
+  </span>
+  <span class="cb-facet-count">{{ option.count }}</span>
+</label>

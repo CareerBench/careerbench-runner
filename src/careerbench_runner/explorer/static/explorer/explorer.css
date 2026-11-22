@@ -74,6 +74,64 @@ textarea::placeholder { color: var(--faint); }
   }
 }
 
+/* On laptop-width windows the nav gives up some width so the page keeps its two columns. */
+@media (min-width: 768px) and (max-width: 1279.98px) {
+  .cb-sidebar { width: 200px; padding: 22px 10px; }
+}
+
+/* ── Two-column pages ────────────────────────────────────────────────────── */
+
+/* A narrow rail (filters, or a detail page's contents and labels) beside the main column.
+   The columns are fixed from 1024px up, so a 13-inch laptop keeps the side-by-side layout.
+   Below that the page stacks: the browse filters fold into one "Filters" row above the results,
+   and a detail page's rail moves below the main column (.cb-rail-after). */
+.cb-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (min-width: 1024px) {
+  .cb-split { grid-template-columns: 240px minmax(0, 1fr); }
+}
+/* Pages whose rail sits on the right (persona, goal, candidate). */
+@media (min-width: 1024px) {
+  .cb-split.cb-split-end { grid-template-columns: minmax(0, 1fr) 280px; }
+}
+@media (max-width: 1023.98px) {
+  .cb-split > .cb-rail-after { order: 2; }
+  .cb-split .cb-toc { display: none; }
+}
+
+/* Browse filters: a disclosure that is always open from 1024px up (facets.js keeps it open there). */
+.cb-filter-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 36px;
+  padding: 0 4px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+  list-style: none;
+}
+.cb-filter-summary::-webkit-details-marker { display: none; }
+.cb-filter-summary::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--ink-2);
+  border-bottom: 2px solid var(--ink-2);
+  transform: rotate(45deg) translateY(-2px);
+}
+.cb-filter-panel[open] > .cb-filter-summary { margin-bottom: 12px; }
+.cb-filter-panel[open] > .cb-filter-summary::after { transform: rotate(-135deg) translateY(-2px); }
+.cb-filter-active { font-size: 13px; font-weight: 600; color: var(--accent); }
+@media (min-width: 1024px) {
+  .cb-filter-summary { display: none; }
+}
+
 .cb-nav-link {
   display: flex;
   align-items: center;
@@ -458,6 +516,41 @@ input[type="radio"] { accent-color: var(--accent); }
   color: var(--ink);
 }
 
+/* A multi-select filter (runs and datasets lists): a pill that opens a panel of .cb-facet checkbox rows. */
+.cb-dropdown { position: relative; }
+.cb-dropdown > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 46px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(31, 42, 46, 0.05);
+  font-size: 14px;
+  white-space: nowrap;
+  list-style: none;
+  cursor: pointer;
+}
+.cb-dropdown > summary::-webkit-details-marker { display: none; }
+.cb-dropdown > summary:hover { background: var(--tint); }
+.cb-dropdown[open] > summary,
+.cb-dropdown[data-active] > summary { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.cb-dropdown-dot { width: 6px; height: 6px; border-radius: 999px; background: var(--dot); }
+.cb-dropdown[data-active] .cb-dropdown-dot { background: var(--accent); }
+.cb-dropdown-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 40;
+  width: 320px;
+  padding: 10px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(31, 42, 46, 0.16);
+}
+.cb-dropdown .cb-facet[data-empty="true"]:not(:has(> input:checked)) { opacity: 0.55; }
+
 .cb-meter { display: inline-flex; gap: 4px; }
 .cb-meter > span { width: 16px; height: 8px; border-radius: 999px; background: var(--line); }
 .cb-meter > span.on { background: var(--accent); }
@@ -635,8 +728,45 @@ input[type="radio"] { accent-color: var(--accent); }
   outline: 2px solid var(--ink);
   outline-offset: -1px;
 }
+/* Coverage only. The run grid keeps the canvas background and the hatched empty cells. */
+.matrix.cb-matrix-plain,
+.matrix.cb-matrix-plain thead th,
+.matrix.cb-matrix-plain tbody th.rowhead { background: #fff; }
+.matrix.cb-matrix-plain .cell.empty { background: #fff; box-shadow: inset 0 0 0 1px var(--divider); }
+.matrix.cb-matrix-plain .cell.on,
+.matrix.cb-matrix-plain .cell.general {
+  cursor: default;
+  font-family: inherit;
+  font-size: max(14px, calc(var(--cell-size) * 0.62));
+  font-weight: 700;
+}
+.matrix.cb-matrix-plain .cell.on { background: var(--accent-tint); color: var(--accent); }
+.matrix.cb-matrix-plain .cell.general { background: #F8EEF1; color: #B5677E; }
+.cb-matrix-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+}
+.cb-matrix-key.on { background: var(--accent-tint); color: var(--accent); }
+.cb-matrix-key.general { background: #F8EEF1; color: #B5677E; }
+.cb-counts { border-collapse: collapse; font-size: 14px; }
+.cb-counts th,
+.cb-counts td { padding: 6px 10px; border-bottom: 1px solid var(--divider); text-align: left; white-space: nowrap; }
+.cb-counts td { text-align: right; font-variant-numeric: tabular-nums; }
+.cb-counts a { color: inherit; text-decoration: none; border-radius: 6px; }
+.cb-counts th a,
+.cb-counts td a { display: block; margin: -6px -10px; padding: 6px 10px; }
+.cb-counts a:hover { background: var(--tint); }
+.cb-counts a.is-active { background: var(--accent-soft); font-weight: 600; }
+.cb-counts a:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-/* Run header tabs: active state follows aria-current / aria-pressed, which the page script re-syncs after htmx swaps. */
+/* Run page tabs: the server marks the active one with aria-current, re-rendering the bar on every tab swap. */
 [data-view-tab] { border-bottom: 2px solid transparent; color: var(--subtle); }
 [data-view-tab][aria-current="page"] { border-bottom-color: var(--ink); color: var(--ink); font-weight: 600; }
 

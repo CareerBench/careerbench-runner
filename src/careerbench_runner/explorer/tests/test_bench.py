@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import re
+import tempfile
 import uuid
+from pathlib import Path
 
 from django.http import QueryDict
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -15,7 +17,7 @@ from careerbench_runner.explorer.tests.test_explorer_actions import StaffClientM
 EVAL_VOCABULARY = {
     "content_category": {"position": 0, "order": ["resume", "general"], "values": {"resume": "", "general": ""}},
     "skill_area": {"position": 1, "order": ["domain_guidance"], "values": {"domain_guidance": ""}},
-    "confidence": {"position": 2, "order": ["high", "medium", "low", "pending_validation"], "values": {}},
+    "confidence": {"position": 2, "order": ["strong", "moderate", "directional", "pending_validation"], "values": {}},
 }
 
 
@@ -87,6 +89,16 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(shown_heading(html), (4, 4))
         self.assertIn("cb-badge-draft", html)
 
+    def test_items_removed_from_the_content_repo_are_not_listed(self) -> None:
+        make_eval("removed_eval", status="removed")
+        make_persona("removed_persona", status="removed")
+        for url in ("/bench/evals/", "/bench/evals/?drafts=1", "/bench/personas/?drafts=1"):
+            with self.subTest(url=url):
+                html = self.client.get(url).content.decode()
+                self.assertNotIn("Removed Eval", html)
+                self.assertNotIn("Removed Persona", html)
+        self.assertEqual(shown_heading(self.client.get("/bench/evals/?drafts=1").content.decode()), (4, 4))
+
     def test_query_string_filters_the_first_render(self) -> None:
         html = self.client.get("/bench/evals/?content_category=resume").content.decode()
         self.assertEqual(shown_heading(html), (2, 3))
@@ -117,10 +129,10 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         self.assertEqual(shown_heading(dynamic), (1, 1))
         self.assertIn("4 steps: 1 LLM, 1 decision, 2 Python", dynamic)
         self.assertIn('aria-current="page">Dynamic</a>', dynamic)
-        self.assertIn(">Evals</span>", dynamic)
+        self.assertIn(">Criteria</span>", dynamic)
         self.assertIn(">LLM Judges</a>", dynamic)
         page = self.client.get("/bench/evals/grounded/").content.decode()
-        self.assertIn("All dynamic evals", page)
+        self.assertIn("All dynamic criteria", page)
         self.assertIn('aria-current="page">Dynamic</a>', page)
         self.assertIn('href="/bench/dynamic-evals/?content_category=resume"', page)
 
@@ -168,7 +180,7 @@ class BenchDetailTests(StaffClientMixin, TestCase):
     def test_configured_judge_and_validation_stats(self) -> None:
         make_eval(
             "par_star",
-            labels={"confidence": "medium"},
+            labels={"confidence": "moderate"},
             judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-5-5", "effort": "high", "votes": 3},
             validation_stats={"cohens_kappa": 0.83, "ci_low": 0.57, "ci_high": 1.0},
             applicability_body="## Gate\n\nOnly interviews.\n\n{{transcript}}",
@@ -180,6 +192,37 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn("0.57 – 1.00", html)
         self.assertIn("left: 57.0%; width: 43.0%;", html)
         self.assertIn('href="#gate-gate"', html)
+
+    def test_research_grounded_eval_shows_studies_and_mcp_tools(self) -> None:
+        root = Path(tempfile.mkdtemp())
+        schema = root / "evals" / "_schemas" / "content"
+        schema.mkdir(parents=True)
+        (schema / "tool_servers.yml").write_text(
+            "servers:\n"
+            "  career_pathways:\n"
+            "    description: O@W occupation pathways.\n"
+            "    tools:\n"
+            "      lookup_occupation: Public. Search occupation codes.\n"
+            "      eval_recommended_pathways: Public. Reference next-step list.\n",
+            encoding="utf-8",
+        )
+        make_eval(
+            "grounded_next_step_recommendations",
+            judge_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"},
+            judge_body="# Rubric\n\n{{transcript}}\n",
+        )
+        with self.settings(CONTENT_PATH=str(root)):
+            html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
+        self.assertNotIn("Pending validation", html)
+        self.assertIn("Research grounding", html)
+        self.assertIn("STARs studies", html)
+        self.assertIn("/docs/oaw/navigating-with-the-stars.pdf", html)
+        self.assertIn("/docs/oaw/reach-for-the-stars-2026.pdf", html)
+        self.assertIn("MCP tools", html)
+        self.assertIn("career_pathways", html)
+        self.assertIn("lookup_occupation", html)
+        self.assertIn("eval_recommended_pathways", html)
+        self.assertIn("claude-opus-5-5", html)
 
     def test_persona_page_shows_batch_realism(self) -> None:
         persona = make_persona("graded", labels={"realism": "batch_validated_medium"})
@@ -229,6 +272,17 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn('<span class="cb-dim-dot cb-dim-engagement_style" aria-hidden="true"></span>How they engage', html)
         self.assertNotIn("cb-dim-realism", html)
 
+    def test_a_slug_shared_with_a_removed_row_shows_the_current_one(self) -> None:
+        make_eval("facts", status="removed", judge_body="## Criteria\n\nThe old one.\n")
+        make_eval("facts", judge_body="## Criteria\n\nThe current one.\n")
+        html = self.client.get("/bench/evals/facts/").content.decode()
+        self.assertIn("The current one.", html)
+        self.assertNotIn("The old one.", html)
+
+    def test_a_removed_eval_page_still_opens_for_older_results(self) -> None:
+        make_eval("facts", status="removed")
+        self.assertEqual(self.client.get("/bench/evals/facts/").status_code, 200)
+
     def test_unknown_slug_is_404(self) -> None:
         self.assertEqual(self.client.get("/bench/evals/missing/").status_code, 404)
         self.assertEqual(self.client.get("/bench/personas/missing/").status_code, 404)
@@ -264,11 +318,13 @@ class BenchDetailTests(StaffClientMixin, TestCase):
 class ConfidenceBandTests(SimpleTestCase):
     def test_bands_follow_the_content_rule(self) -> None:
         self.assertEqual(bench_queries.confidence_band(None), "pending_validation")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.61, "ci_low": 0.2}), "high")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "medium")
-        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "low")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.9, "ci_low": 0.7}), "strong")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.6, "ci_low": 0.45}), "strong")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.59, "ci_low": 0.2}), "moderate")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.4, "ci_low": 0.1}), "moderate")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": 0.39, "ci_low": 0.3}), "directional")
+        self.assertEqual(bench_queries.confidence_band({"cohens_kappa": -0.1, "ci_low": -0.4}), "directional")
+        self.assertEqual(bench_queries.confidence_band({"ci_low": 0.3}), "pending_validation")
 
     def test_bold_labels_become_headings(self) -> None:
         text = bench_queries.bold_labels_to_headings("**Summary:** Short.\n\n**How she writes**: Briefly.")

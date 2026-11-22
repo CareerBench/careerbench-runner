@@ -12,6 +12,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
+from django.utils import timezone
 
 from careerbench_runner.content.models import EvalDefinition, GoalDefinition, Persona
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
@@ -267,7 +268,8 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertContains(response, "2 conversations")
         self.assertContains(response, "No advisor cost")
         self.assertContains(response, "Persona")
-        self.assertNotContains(response, "Judges")
+        _nav, cost_review = response.content.decode().split("This will incur costs", 1)
+        self.assertNotIn("Judges", cost_review)
         self.assertFalse(SyntheticJob.objects.filter(name="first-job").exists())
 
     def test_review_of_an_anthropic_target_names_its_model_and_account(self) -> None:
@@ -286,6 +288,25 @@ class NewJobTests(StaffClientMixin, TestCase):
         self.assertEqual(job.transcripts.count(), 2)
         self.assertEqual(job.generation_spec, {"max_turns": 6})
         dispatch.assert_called_once()
+
+    def test_an_empty_name_defaults_to_the_target_and_todays_date(self) -> None:
+        target = TargetService().default()
+        today = timezone.localdate()
+        expected = f"{target.name} · {today:%b} {today.day}"
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", self.job_data(target, "start", job_name=""))
+        job = SyntheticJob.objects.get()
+        self.assertEqual(job.name, expected)
+
+    def test_a_taken_default_job_name_gets_a_v2_suffix(self) -> None:
+        target = TargetService().default()
+        today = timezone.localdate()
+        base = f"{target.name} · {today:%b} {today.day}"
+        SyntheticJob.objects.create(name=base, target=target)
+        with patch(DISPATCH):
+            self.client.post("/jobs/new/", self.job_data(target, "start", job_name=""))
+        job = SyntheticJob.objects.exclude(name=base).get()
+        self.assertEqual(job.name, f"{base} · v2")
 
     def test_all_published_uses_every_published_persona_and_skips_drafts(self) -> None:
         Persona.objects.create(user_persona="Another.", slug="another", name="Another learner")
@@ -401,10 +422,13 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.core = self.make_eval("warmth", labels={"priority": "core"}, applicability="Applies when...")
         self.draft = self.make_eval("draft-eval", labels={"priority": "critical"}, status="proposed")
 
-    def make_eval(self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None) -> EvalDefinition:
+    def make_eval(
+        self, slug: str, labels: dict, status: str = "published", applicability: str = "", judge_config=None, gate_config=None
+    ) -> EvalDefinition:
         return EvalDefinition.objects.create(
             content_id=uuid.uuid4(), slug=slug, name=slug, status=status, labels=labels,
             judge_body="Judge it.", applicability_body=applicability, content_hash="h", judge_config=judge_config,
+            applicability_judge_config=gate_config,
         )
 
     def eval_data(self, action: str, **overrides) -> dict:
@@ -414,6 +438,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
             "judge_source": "configured",
             "judge_model": "claude-opus-4-6",
             "judge_effort": "",
+            "judge_mode": "batch",
             "run_name": "",
             "action": action,
         }
@@ -429,37 +454,66 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         SyntheticJob.objects.create(name="still-going", status=JobStatus.IN_PROGRESS, target=TargetService().default())
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, "Evaluate a dataset")
-        self.assertContains(response, f'value="{self.job.uuid}" data-title="coach-baseline" data-conversations="2" checked')
+        self.assertContains(
+            response,
+            f'value="{self.job.uuid}" data-title="coach-baseline" data-target="{self.job.target.name}" data-conversations="2" checked',
+        )
         self.assertContains(response, "Still generating")
         self.assertContains(response, "(1 proposed)")
-        self.assertContains(response, "Evals <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
+        self.assertContains(response, "Criteria <span class=\"text-[15px] font-normal text-subtle\">&middot; <span data-pool-count>2 of 2</span>", html=False)
 
     def test_review_spells_out_the_pairs_and_starts_nothing(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 finished conversations × 2 evals = 4 pairs.")
-        self.assertContains(
-            response,
-            "1 of the 2 evals first asks claude-sonnet-4-6 (Anthropic) whether it applies to each conversation, up to 2 calls.",
-        )
-        self.assertContains(response, "2 evals use the default judges: claude-opus-4-6 (Anthropic)")
         self.assertContains(response, "Estimated cost")
+        self.assertContains(response, "claude-opus-4-6 (Anthropic)")
         self.assertFalse(EvalRun.objects.exists())
 
     def test_an_evals_own_judge_config_is_named_in_the_review(self) -> None:
         self.make_eval("voted", labels={}, judge_config={"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3})
         response = self.client.post("/evaluations/new/", self.eval_data("review"))
-        self.assertContains(response, "1 eval uses its own judges: Majority vote of 3 · claude-opus-4-6")
-        self.assertContains(response, "up to 10 calls")
+        self.assertContains(response, "Majority vote of 3 · claude-opus-4-6")
+
+    def test_a_gates_own_judge_config_is_named_in_the_review(self) -> None:
+        panel = {
+            "type": "panel",
+            "judges": [
+                {"model": "anthropic/claude-opus-5-5", "effort": "high"},
+                {"model": "openai/gpt-6.1-sol", "effort": "medium"},
+                {"model": "openai/gpt-6-astra", "effort": "medium"},
+            ],
+        }
+        self.make_eval("paneled", labels={}, applicability="Applies when...", gate_config=panel)
+        self.make_eval("single", labels={}, applicability="Applies when...", gate_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "high"})
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "Panel of 3")
+        self.assertContains(response, "Single judge · claude-opus-5-5 (high)")
+
+    def test_an_override_gates_every_criterion_on_the_applicability_model(self) -> None:
+        self.make_eval("single", labels={}, applicability="Applies when...", gate_config={"type": "single", "model": "anthropic/claude-opus-5-5"})
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))
+        self.assertContains(response, "claude-sonnet-4-6 (Anthropic)")
+        self.assertNotContains(response, "claude-opus-5-5")
 
     def test_confirming_starts_a_configured_run_over_the_published_evals(self) -> None:
         response, delay = self.start(self.eval_data("start"))
         run = EvalRun.objects.get()
+        today = timezone.localdate()
+        expected = f"coach-baseline · {self.job.target.name} · {today:%b} {today.day}"
         self.assertRedirects(response, f"/runs/{run.uuid}/evals/", fetch_redirect_response=False)
         self.assertEqual(run.judge_source, "configured")
-        self.assertTrue(run.name.startswith("coach-baseline · "))
+        self.assertEqual(run.name, expected)
         eval_ids = set(delay.call_args.args[2])
         self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.core.content_id)})
+
+    def test_a_taken_default_run_name_gets_a_v2_suffix(self) -> None:
+        today = timezone.localdate()
+        base = f"coach-baseline · {self.job.target.name} · {today:%b} {today.day}"
+        EvalRun.objects.create(name=base, synthetic_job=self.job, status=JobStatus.COMPLETED)
+        self.start(self.eval_data("start"))
+        run = EvalRun.objects.exclude(name=base).get()
+        self.assertEqual(run.name, f"{base} · v2")
 
     def test_filter_by_label_and_include_drafts(self) -> None:
         data = self.eval_data("start", eval_mode="label", eval_label=["priority:critical"], include_drafts="on")
@@ -467,10 +521,16 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         eval_ids = set(delay.call_args.args[2])
         self.assertEqual(eval_ids, {str(self.critical.content_id), str(self.draft.content_id)})
 
+    def test_an_eval_removed_from_the_content_repo_is_never_offered_or_run(self) -> None:
+        removed = self.make_eval("removed-eval", labels={"priority": "critical"}, status="removed")
+        self.assertNotContains(self.client.get("/evaluations/new/"), f'value="{removed.uuid}"')
+        _response, delay = self.start(self.eval_data("start", include_drafts="on"))
+        self.assertNotIn(str(removed.content_id), delay.call_args.args[2])
+
     def test_the_page_offers_choosing_evals_one_by_one(self) -> None:
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, 'name="eval_mode" value="pick"')
-        self.assertContains(response, "Pick specific evals")
+        self.assertContains(response, "Pick specific criteria")
         self.assertContains(response, f'name="evals" value="{self.core.uuid}"')
 
     def test_choosing_runs_only_the_ticked_evals(self) -> None:
@@ -487,7 +547,7 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
 
     def test_choosing_nothing_is_a_form_error(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="pick"))
-        self.assertContains(response, "Tick at least one eval.")
+        self.assertContains(response, "Tick at least one criterion.")
         self.assertNotContains(response, "This will incur costs")
 
     def test_an_override_scores_every_eval_with_one_model(self) -> None:
@@ -497,13 +557,32 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
         self.assertEqual(run.judge_source, "override")
         self.assertEqual(run.judges, [{"provider": "anthropic", "model_identifier": "claude-sonnet-4-6", "effort": "low"}])
 
+    def test_batch_is_the_recommended_default_and_sync_can_be_chosen(self) -> None:
+        response = self.client.get("/evaluations/new/")
+        self.assertContains(response, "Batch API (recommended)")
+        self.assertContains(response, 'name="judge_mode" value="batch" checked')
+        self.assertContains(response, "Only choose it when you need the results right away.")
+        self.start(self.eval_data("start", run_name="batched"))
+        self.assertEqual(EvalRun.objects.get(name="batched").judge_mode, "batch")
+        self.start(self.eval_data("start", judge_mode="sync", run_name="right away"))
+        self.assertEqual(EvalRun.objects.get(name="right away").judge_mode, "sync")
+
+    def test_the_review_compares_batch_and_sync_cost_and_warns_about_sync(self) -> None:
+        response = self.client.post("/evaluations/new/", self.eval_data("review"))
+        self.assertContains(response, "Batch API (recommended): every applicability check")
+        self.assertContains(response, "through the Batch API, about")
+        self.assertNotContains(response, "Sync costs twice as much")
+        response = self.client.post("/evaluations/new/", self.eval_data("review", judge_mode="sync"))
+        self.assertContains(response, "twice what the Batch API costs")
+        self.assertContains(response, "Sync costs twice as much as the Batch API. Only choose it when you need the results right away.")
+
     def test_the_override_review_warns_that_validation_does_not_cover_it(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override"))
         self.assertContains(response, "Results from an override aren&#x27;t covered by them.")
 
     def test_an_override_needs_a_model(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", judge_source="override", judge_model=""))
-        self.assertContains(response, "Name the model that judges every eval")
+        self.assertContains(response, "Name the model that judges every criterion")
         self.assertNotContains(response, "This will incur costs")
 
     def test_a_dataset_still_generating_cannot_be_evaluated(self) -> None:
@@ -514,17 +593,17 @@ class EvaluateDatasetTests(StaffClientMixin, TestCase):
 
     def test_labels_that_match_nothing_are_a_form_error(self) -> None:
         response = self.client.post("/evaluations/new/", self.eval_data("review", eval_mode="label", eval_label=["priority:nice_to_have"]))
-        self.assertContains(response, "No published evals match these labels.")
+        self.assertContains(response, "No published criteria match these labels.")
 
     def test_recent_runs_are_listed(self) -> None:
         EvalRun.objects.create(name="first look", synthetic_job=self.job, status=JobStatus.COMPLETED)
         response = self.client.get("/evaluations/new/")
         self.assertContains(response, "first look")
-        self.assertContains(response, "0 evals · 0 judgements")
+        self.assertContains(response, "0 criteria · 0 judgements")
 
     def test_a_finished_dataset_points_to_evaluating_it(self) -> None:
         response = self.client.get(f"/jobs/{self.job.uuid}/")
-        self.assertContains(response, "2 finished conversations are ready to be scored against the evals.")
+        self.assertContains(response, "2 finished conversations are ready to be scored against the quality criteria.")
         self.assertContains(response, f'href="/evaluations/new/?dataset={self.job.uuid}" class="cb-btn-primary"')
 
     def test_a_dataset_still_generating_says_evaluation_comes_later(self) -> None:
@@ -577,7 +656,7 @@ class ResumeAndExportTests(StaffClientMixin, TestCase):
             auto_evaluate=True, eval_spec={"eval_ids": [str(chosen.content_id)]}
         )
         response = self.client.get(f"/jobs/{self.job.uuid}/resume/")
-        self.assertContains(response, "scored against the 1 selected eval (2 × 1 = 2 pairs).")
+        self.assertContains(response, "scored against the 1 selected criterion (2 × 1 = 2 pairs).")
 
     def test_confirming_resets_and_redispatches_the_failed_conversation(self) -> None:
         with patch(DISPATCH) as dispatch:

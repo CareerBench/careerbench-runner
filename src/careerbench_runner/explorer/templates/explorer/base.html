@@ -9,7 +9,7 @@
 <body class="min-h-screen bg-canvas font-sans text-[15px] leading-[1.55] text-ink antialiased">
   <div class="flex min-h-screen flex-col md:flex-row">
   <header class="cb-sidebar">
-    <a href="{% url 'explorer:home' %}" class="flex items-center gap-2.5 px-3 text-ink no-underline">
+    <a href="{% url 'explorer:home' %}" class="flex flex-wrap items-center gap-x-2.5 gap-y-1 px-3 text-ink no-underline">
       <span class="text-[21px] font-bold tracking-[-0.01em]">CareerBench</span>
       <span class="cb-badge bg-ink text-white">Explorer</span>
     </a>
@@ -20,12 +20,13 @@
       <div class="cb-nav-group" role="group" aria-labelledby="nav-bench">
         <span id="nav-bench" class="cb-nav-group-label">Bench content</span>
         <div class="cb-nav-subgroup" role="group" aria-labelledby="nav-evals">
-          <span id="nav-evals" class="cb-nav-subgroup-label">Evals</span>
+          <span id="nav-evals" class="cb-nav-subgroup-label">Criteria</span>
           <a href="{% url 'explorer:bench_evals' %}" class="cb-nav-link" {% if nav_section == "evals" %}aria-current="page"{% endif %}>LLM Judges</a>
           <a href="{% url 'explorer:bench_dynamic_evals' %}" class="cb-nav-link" {% if nav_section == "dynamic_evals" %}aria-current="page"{% endif %}>Dynamic</a>
         </div>
         <a href="{% url 'explorer:bench_personas' %}" class="cb-nav-link" {% if nav_section == "personas" %}aria-current="page"{% endif %}>Personas</a>
         <a href="{% url 'explorer:bench_goals' %}" class="cb-nav-link" {% if nav_section == "goals" %}aria-current="page"{% endif %}>Goals</a>
+        <a href="{% url 'explorer:bench_coverage' %}" class="cb-nav-link" {% if nav_section == "coverage" %}aria-current="page"{% endif %}>Coverage</a>
       </div>
       {% if perms.targets.add_target or perms.jobs.add_syntheticjob or perms.jobs.add_evalrun %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-run">
@@ -37,9 +38,9 @@
       {% endif %}
       <div class="cb-nav-group" role="group" aria-labelledby="nav-results">
         <span id="nav-results" class="cb-nav-group-label">Explore results</span>
-        {% if not perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "synthetic" %}aria-current="page"{% endif %}>Datasets</a>{% endif %}
+        <a href="{% url 'explorer:jobs_list' %}" class="cb-nav-link" {% if nav_section == "datasets" %}aria-current="page"{% endif %}>Datasets</a>
+        <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Evaluation runs</a>
         {% if not perms.targets.add_target %}<a href="{% url 'explorer:targets_list' %}" class="cb-nav-link" {% if nav_section == "targets" %}aria-current="page"{% endif %}>Targets</a>{% endif %}
-        <a href="{% url 'explorer:runs_list' %}" class="cb-nav-link" {% if nav_section == "runs" %}aria-current="page"{% endif %}>Runs</a>
       </div>
       {% if user.is_superuser %}
       <div class="cb-nav-group md:mt-auto">
@@ -79,7 +80,7 @@
       }
     });
 
-    // Grid matrix zoom (buttons live inside the swappable #run-body, so the
+    // Grid matrix zoom (buttons live inside the swappable #run-tabs, so the
     // function must be defined once at page level).
     function matrixZoom(delta) {
       var el = document.getElementById('grid-scroll');
@@ -88,32 +89,6 @@
       var next = Math.max(16, Math.min(96, cur + delta));
       el.style.setProperty('--cell-size', next + 'px');
     }
-
-    // The run nav-header stays put while htmx swaps #run-body / #evals-body, so
-    // active-state styling for the tabs is re-synced here from the request path.
-    document.body.addEventListener('htmx:afterOnLoad', function (evt) {
-      var path = (evt.detail && evt.detail.pathInfo && evt.detail.pathInfo.requestPath) || '';
-      var isGrid = path.indexOf('/grid/') !== -1;
-      var isEvals = path.indexOf('/evals/') !== -1;
-      if (!isGrid && !isEvals) return;
-
-      document.querySelectorAll('[data-view-tab]').forEach(function (el) {
-        var on = el.getAttribute('data-view-tab') === (isEvals ? 'evals' : 'grid');
-        el.setAttribute('aria-current', on ? 'page' : 'false');
-      });
-
-      if (!isEvals) return;
-      var isDet = path.indexOf('tab=deterministic') !== -1;
-      document.querySelectorAll('[data-tab]').forEach(function (el) {
-        var on = el.getAttribute('data-tab') === (isDet ? 'deterministic' : 'llm');
-        el.setAttribute('aria-pressed', on ? 'true' : 'false');
-      });
-      var toolbar = document.getElementById('evals-toolbar');
-      var sort = document.getElementById('evals-sort');
-      // Keep the goal filter visible on both tabs; only hide Sort on det.
-      if (sort) sort.classList.toggle('hidden', isDet);
-      else if (toolbar) toolbar.classList.toggle('hidden', isDet);
-    });
   </script>
   {% block scripts %}{% endblock %}
 </body>

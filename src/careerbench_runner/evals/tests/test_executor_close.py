@@ -8,6 +8,7 @@ from django.test import SimpleTestCase
 
 from careerbench_runner.evals.executor import run_applicability, run_judge
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
+from careerbench_runner.llm.usage import LLMUsage
 
 
 class FakeClient:
@@ -18,10 +19,11 @@ class FakeClient:
 
 class ExecutorCloseTests(SimpleTestCase):
     def test_judge_closes_its_client(self) -> None:
-        client = FakeClient(result=JudgeVerdict(passed=True, reasoning="fine"))
+        client = FakeClient(result=(JudgeVerdict(passed=True, reasoning="fine"), LLMUsage(output_tokens=10)))
         with patch("careerbench_runner.evals.executor.create_llm_client", return_value=client):
-            verdict = async_to_sync(run_judge)("judge {{transcript}}", "hi", "anthropic", "claude-x")
+            verdict, usage = async_to_sync(run_judge)("judge {{transcript}}", "hi", "anthropic", "claude-x")
         self.assertTrue(verdict.passed)
+        self.assertEqual(usage.output_tokens, 10)
         client.aclose.assert_awaited_once()
 
     def test_applicability_closes_its_client_when_the_call_fails(self) -> None:
@@ -33,7 +35,8 @@ class ExecutorCloseTests(SimpleTestCase):
 
     def test_empty_applicability_body_needs_no_client(self) -> None:
         with patch("careerbench_runner.evals.executor.create_llm_client") as factory:
-            verdict = async_to_sync(run_applicability)("   ", "hi", "openai", "gpt-x")
+            verdict, usage = async_to_sync(run_applicability)("   ", "hi", "openai", "gpt-x")
         self.assertIsInstance(verdict, ApplicabilityVerdict)
         self.assertTrue(verdict.applicable)
+        self.assertEqual(usage, LLMUsage())
         factory.assert_not_called()

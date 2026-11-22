@@ -81,7 +81,7 @@ class AnthropicInterface(TargetInterface):
     """A plain Claude model as the advisor, called directly on the Anthropic Messages API
     with ``ANTHROPIC_API_KEY``. Create one target per advisor configuration with
     ``options={"model": "<Anthropic model id>", "effort": "none|low|medium|high"}`` and
-    optionally ``system_prompt`` (a neutral career-advisor prompt when omitted) and
+    optionally ``system_prompt`` (a neutral career-coaching prompt when omitted) and
     ``max_tokens`` (1024 when omitted). Jobs take no ``target_options``; each reply is
     priced from the model's token rates.
     """

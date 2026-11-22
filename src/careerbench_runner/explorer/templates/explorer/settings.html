@@ -18,7 +18,7 @@
   {% if not content_snapshot %}
   <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
     <span class="font-semibold text-ink">No bench content loaded yet.</span>
-    Start with step 1: click <span class="font-semibold text-ink">Load content</span>. Until you do, the Evals,
+    Start with step 1: click <span class="font-semibold text-ink">Load content</span>. Until you do, the Criteria,
     Personas and Goals pages are empty.
   </div>
   {% endif %}
@@ -27,7 +27,7 @@
     <div class="flex flex-col gap-1.5">
       <h2 id="step-content" class="m-0 text-[20px] font-bold">1 &middot; Bench content</h2>
       <p class="m-0 text-[14px] text-ink-2">
-        Loads the personas, goals and evals committed in <span class="cb-mono">{{ content_path }}</span>
+        Loads the personas, goals and quality criteria committed in <span class="cb-mono">{{ content_path }}</span>
         (your bench content checkout: <span class="cb-mono">../eval-persona-goal-content</span> unless
         <span class="cb-mono">CAREERBENCH_CONTENT_DIR</span> in .env names another folder), proposed items included, with their labels.
         Load again after pulling new content, but not while a dataset is still generating.
@@ -59,7 +59,7 @@
     <div class="cb-mono flex flex-col gap-0.5 rounded-tile bg-tint p-4 text-[12px] leading-relaxed" role="status">
       <div>content commit: {{ load_result.commit }}</div>
       {% for label, counts in load_rows %}
-      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }}{% if counts.deleted %} deleted={{ counts.deleted }}{% endif %} errors={{ counts.errors|length }}</div>
+      <div>{{ label }}: created={{ counts.created }} updated={{ counts.updated }} skipped={{ counts.skipped }}{% if counts.removed %} removed={{ counts.removed }}{% endif %}{% if counts.deleted %} deleted={{ counts.deleted }}{% endif %} errors={{ counts.errors|length }}</div>
       {% for error in counts.errors %}<div class="pl-4 text-danger">{{ error }}</div>{% endfor %}
       {% for warning in counts.warnings %}<div class="pl-4 text-warn-fg">{{ warning }}</div>{% endfor %}
       {% endfor %}

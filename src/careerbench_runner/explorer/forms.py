@@ -29,8 +29,8 @@ from careerbench_runner.explorer.pools import (
     build_pool,
     resolve_pool,
 )
-from careerbench_runner.jobs.enums import JobStatus, TranscriptStatus
-from careerbench_runner.jobs.models import SyntheticJob
+from careerbench_runner.jobs.enums import JobStatus, JudgeMode, TranscriptStatus
+from careerbench_runner.jobs.models import EvalRun, SyntheticJob
 from careerbench_runner.jobs.schemas import JobSubmissionSchema
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
@@ -116,7 +116,7 @@ class TargetForm(forms.Form):
     system_prompt = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={"rows": 6}),
-        help_text="Empty: the shipped neutral career-advisor prompt.",
+        help_text="Empty: the shipped neutral career-coaching prompt.",
     )
     max_tokens = forms.IntegerField(required=False, min_value=1, help_text="Ceiling on each advisor reply.")
     effort = forms.ChoiceField(
@@ -248,13 +248,14 @@ PAIR_MODE_CHOICES = [
 LEARNER_PROVIDER_CHOICES = [("anthropic", "Anthropic"), ("openrouter", "OpenRouter")]
 
 
-def empty_pool_error(prefix: str, items_field: str, mode: str, noun: str) -> tuple[str, str]:
+def empty_pool_error(prefix: str, items_field: str, mode: str, noun: str, plural: str = "") -> tuple[str, str]:
     """The field to flag and the message when a pool's mode selects nothing."""
+    plural = plural or f"{noun}s"
     if mode == MODE_PICK:
         return items_field, f"Tick at least one {noun}."
     if mode == MODE_LABEL:
-        return f"{prefix}_label", f"No published {noun}s match these labels."
-    return f"{prefix}_mode", f"No published {noun}s are loaded. Use Load content on the Settings page first."
+        return f"{prefix}_label", f"No published {plural} match these labels."
+    return f"{prefix}_mode", f"No published {plural} are loaded. Use Load content on the Settings page first."
 
 
 def today_seed() -> int:
@@ -271,9 +272,10 @@ class JobForm(forms.Form):
     """
 
     job_name = forms.CharField(
+        required=False,
         max_length=255,
         label="Dataset name",
-        widget=forms.TextInput(attrs={"placeholder": "e.g. Coach November baseline", "autocomplete": "off"}),
+        widget=forms.TextInput(attrs={"autocomplete": "off"}),
     )
     target = TargetChoiceField(
         queryset=Target.objects.none(), empty_label=None, to_field_name="uuid", widget=forms.RadioSelect
@@ -384,6 +386,10 @@ class JobForm(forms.Form):
             return None
         return {"provider": provider, "model_identifier": model, "temperature": settings.PERSONA_TEMPERATURE}
 
+    @property
+    def chosen_job_name(self) -> str:
+        return self.cleaned_data["job_name"].strip() or default_job_name(self.cleaned_data["target"])
+
     def pools(self) -> list[ContentPool]:
         persona_pool = build_pool(
             "personas",
@@ -417,7 +423,7 @@ class JobForm(forms.Form):
             sample_size = data["sample_size"]
             seed = data["seed"]
         return JobSubmissionSchema(
-            job_name=data["job_name"],
+            job_name=self.chosen_job_name,
             persona_ids=persona_ids,
             goal_ids=goal_ids,
             multiplier=data["multiplier"],
@@ -431,7 +437,7 @@ class JobForm(forms.Form):
 
 
 JUDGE_SOURCE_CHOICES = [
-    (JUDGE_SOURCE_CONFIGURED, "Use each eval's configured judge"),
+    (JUDGE_SOURCE_CONFIGURED, "Use each criterion's configured judge (recommended)"),
     (JUDGE_SOURCE_OVERRIDE, "Override with one model"),
 ]
 
@@ -451,10 +457,37 @@ def default_override_model() -> str:
     return ""
 
 
-def default_run_name(job: SyntheticJob) -> str:
-    """"coach-v031-baseline · Nov 3": the dataset and today's date."""
+def next_available_name(base: str, taken: set[str]) -> str:
+    """Return base, or base · v2 / v3 / … when that name is already used."""
+    if base not in taken:
+        return base
+    version = 2
+    while True:
+        candidate = f"{base} · v{version}"
+        if candidate not in taken:
+            return candidate
+        version += 1
+
+
+def today_label() -> str:
     today = timezone.localdate()
-    return f"{job.name or str(job.uuid)[:8]} · {today:%b} {today.day}"
+    return f"{today:%b} {today.day}"
+
+
+def default_job_name(target: Target) -> str:
+    """"echo · Nov 16", or with · v2 when that name is taken."""
+    base = f"{target.name} · {today_label()}"
+    taken = set(SyntheticJob.objects.exclude(name="").values_list("name", flat=True))
+    return next_available_name(base, taken)
+
+
+def default_run_name(job: SyntheticJob) -> str:
+    """"coach-baseline · echo · Nov 16", or with · v2 when that name is taken."""
+    dataset = job.name or str(job.uuid)[:8]
+    target = job.target.name if job.target_id else "Advisor"
+    base = f"{dataset} · {target} · {today_label()}"
+    taken = set(EvalRun.objects.exclude(name="").values_list("name", flat=True))
+    return next_available_name(base, taken)
 
 
 class DatasetChoiceField(forms.ModelChoiceField):
@@ -473,24 +506,29 @@ class EvaluateForm(forms.Form):
     evals = EvalChoiceField(
         queryset=EvalDefinition.objects.none(), to_field_name="uuid", widget=forms.CheckboxSelectMultiple, required=False
     )
-    include_drafts = forms.BooleanField(required=False, label="Include proposed evals")
+    include_drafts = forms.BooleanField(required=False, label="Include proposed criteria")
     judge_source = forms.ChoiceField(
         choices=JUDGE_SOURCE_CHOICES, initial=JUDGE_SOURCE_CONFIGURED, widget=forms.RadioSelect
     )
     judge_model = forms.CharField(
         required=False,
         max_length=255,
-        label="Judge model for every eval",
+        label="Judge model for every criterion",
         widget=forms.TextInput(attrs={"autocomplete": "off"}),
         help_text="An Anthropic model id, such as claude-opus-4-6.",
     )
     judge_effort = forms.ChoiceField(required=False, choices=JUDGE_EFFORT_CHOICES, label="Thinking effort")
+    judge_mode = forms.ChoiceField(
+        choices=[(JudgeMode.BATCH, "Batch API"), (JudgeMode.SYNC, "Sync")],
+        initial=JudgeMode.BATCH,
+        widget=forms.RadioSelect,
+    )
     run_name = forms.CharField(required=False, max_length=255, label="Run name")
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         super().__init__(*args, **kwargs)
         self.fields["dataset"].queryset = SyntheticJob.objects.all()
-        evals = without_demo(EvalDefinition.objects.all())
+        evals = without_demo(EvalDefinition.objects.exclude(status=ContentStatus.REMOVED))
         self.eval_rows = list(evals.order_by("name", "slug"))
         self.fields["evals"].queryset = evals
         self.fields["judge_model"].initial = default_override_model()
@@ -516,10 +554,10 @@ class EvaluateForm(forms.Form):
         mode = cleaned.get("eval_mode", MODE_ALL)
         self.chosen_evals = resolve_pool(mode, candidates, cleaned.get("eval_label", []), picked)
         if not self.chosen_evals:
-            field_name, message = empty_pool_error("eval", "evals", mode, "eval")
+            field_name, message = empty_pool_error("eval", "evals", mode, "criterion", plural="criteria")
             self.add_error(field_name, message)
         if cleaned.get("judge_source") == JUDGE_SOURCE_OVERRIDE and not cleaned.get("judge_model"):
-            self.add_error("judge_model", "Name the model that judges every eval, or use the configured judges.")
+            self.add_error("judge_model", "Name the model that judges every criterion, or use the configured judges.")
         return cleaned
 
     @property
@@ -551,7 +589,7 @@ class EvaluateForm(forms.Form):
         eval_pool = build_pool(
             "evals",
             "eval",
-            "Evals",
+            "Criteria",
             self.eval_rows,
             self["eval_mode"].value() or MODE_ALL,
             self["eval_label"].value() or [],
@@ -575,6 +613,7 @@ class EvaluateForm(forms.Form):
             judges=judges,
             judge_source=data["judge_source"],
             include_drafts=data["include_drafts"],
+            judge_mode=data["judge_mode"],
         )
 
 

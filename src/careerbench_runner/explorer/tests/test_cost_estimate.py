@@ -82,6 +82,47 @@ class EstimateEvalRunTests(SimpleTestCase):
         self.assertIn("Judges that use thinking will cost more.", eval_run_estimate_text(estimate))
 
 
+def stepped_eval() -> EvalDefinition:
+    """A pinned haiku step that calls a tool, then a step on each judge slot, then a python step."""
+    dag = {
+        "steps": {
+            "gate": {"type": "llm", "model": "anthropic/claude-haiku-4-5", "prompt": "Applies? {{transcript}}",
+                     "tools": [{"server": "ref", "allow": ["lookup"]}], "output_schema": {"type": "object"}},
+            "grade": {"type": "llm", "needs": ["gate"], "prompt": "Grade. {{transcript}}", "output_schema": {"type": "object"}},
+            "score": {"type": "python", "needs": ["grade"], "input": {"grade": "steps.grade.output"},
+                      "function": {"file": "f.py", "name": "score", "source": "def score(input):\n    return {}\n"},
+                      "output_schema": {"type": "object"}},
+        },
+        "verdict": {"passed": "steps.score.output.passed", "reasoning": "steps.score.output.rule"},
+    }
+    return EvalDefinition(slug="stepped", judge_body="", applicability_body="", dag=dag)
+
+
+@override_settings(APPLICABILITY_LLM="claude-sonnet-4-6")
+class EstimateDagEvalTests(SimpleTestCase):
+    HAIKU_CALL = 2100 * 1 / 1_000_000 + 400 * 5 / 1_000_000
+    OPUS_CALL = 0.0205
+
+    def test_a_pinned_step_is_priced_once_and_a_slot_step_once_per_slot(self):
+        panel = OPUS_PANEL + [{"provider": "anthropic", "model_identifier": "claude-haiku-4-5"}]
+        estimate = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, panel, batch=False)
+        per_conversation = self.HAIKU_CALL + self.OPUS_CALL + self.HAIKU_CALL
+        self.assertAlmostEqual(estimate.judges_usd, 10 * per_conversation)
+        self.assertEqual(estimate.applicability_usd, 0)
+        self.assertFalse(estimate.has_applicability)
+
+    def test_tool_steps_make_it_a_lower_bound(self):
+        estimate = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, batch=False)
+        self.assertTrue(estimate.has_tool_steps)
+        self.assertIn("treat it as a lower bound", eval_run_estimate_text(estimate))
+
+    def test_steps_get_no_batch_discount(self):
+        sync = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, batch=False)
+        batch = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, batch=True)
+        self.assertAlmostEqual(batch.judges_usd, sync.judges_usd)
+        self.assertIn("always run sync", eval_run_estimate_text(batch))
+
+
 class EstimatePersonaTests(SimpleTestCase):
     def test_spreadsheet_generation_cost(self):
         self.assertAlmostEqual(estimate_persona(2184, "claude-sonnet-4-6"), 102.87, places=2)

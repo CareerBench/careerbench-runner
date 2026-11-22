@@ -29,6 +29,7 @@ from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_OVERRIDE,
     eval_judge_slots,
     gate_slot,
+    gate_slots_for,
     resolve_eval_gates,
     resolve_eval_judges,
     slots_for,
@@ -135,12 +136,9 @@ def split_applicability_model(run: EvalRun) -> tuple[str, str]:
     return default_applicability_provider(), default_applicability_model()
 
 
-def gate_slots_for(run: EvalRun, eval_definition: EvalDefinition) -> list[dict[str, Any]]:
+def run_gate_slots(run: EvalRun, eval_definition: EvalDefinition) -> list[dict[str, Any]]:
     """The applicability calls one pair of this run makes for this eval."""
-    configured = (run.eval_gates or {}).get(str(eval_definition.content_id))
-    if configured:
-        return configured
-    return [gate_slot(*split_applicability_model(run))]
+    return gate_slots_for(run, eval_definition, gate_slot(*split_applicability_model(run)))
 
 
 def most_judge_calls(run: EvalRun, evals: list[EvalDefinition]) -> int:
@@ -187,7 +185,7 @@ class EvalRunSubmissionService:
         )
         evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges)
         eval_judges = resolve_eval_judges(evals, judge_source)
-        eval_gates = resolve_eval_gates(evals, judge_source)
+        gate_slots = resolve_eval_gates(evals, judge_source)
 
         # One pair per transcript×eval: a Celery task each in sync mode, a batch request each in batch mode
         tasks_total = len(transcripts) * len(evals)
@@ -204,7 +202,7 @@ class EvalRunSubmissionService:
                 judge_mode=judge_mode,
                 judge_source=judge_source,
                 eval_judges=eval_judges,
-                eval_gates=eval_gates,
+                gate_slots=gate_slots,
                 tool_servers=tool_servers.endpoints(evals),
                 commit_hash=self._latest_commit(evals),
             )
@@ -232,7 +230,7 @@ class EvalRunSubmissionService:
     @staticmethod
     def _select_evals(payload: EvalRunSubmissionSchema) -> list[EvalDefinition]:
         """The ticked evals, or every published one (proposed ones too with include_drafts) when none are given."""
-        evals_qs = EvalDefinition.objects.all()
+        evals_qs = EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)
         if not payload.include_drafts:
             evals_qs = evals_qs.filter(status=ContentStatus.PUBLISHED)
         if not payload.eval_ids:
@@ -374,7 +372,10 @@ def materialize_judge_rows(
 
 
 def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
-    """Record one judge call's verdict, or its failure, on its row."""
+    """Record one judge call's verdict (and usage), or its failure, on its row."""
+    from careerbench_runner.evals.token_updates import cost_for_usage, stage_usage_updates
+    from careerbench_runner.llm.usage import LLMUsage
+
     now = timezone.now()
     if isinstance(outcome, BaseException):
         logger.error(
@@ -393,19 +394,29 @@ def write_judge_outcome(result: EvalResult, outcome: Any) -> None:
             tool_calls=getattr(outcome, "tool_calls", []),
             completed_at=now,
         )
-    else:
-        EvalResult.objects.filter(pk=result.pk).update(
-            status=EvalResultStatus.COMPLETED,
-            passed=outcome.passed,
-            error=False,
-            reasoning=outcome.reasoning.strip(),
-            completed_at=now,
-        )
+        return
+    verdict, usage = outcome if isinstance(outcome, tuple) else (outcome, LLMUsage())
+    cost = cost_for_usage(usage, result.judge_model or "")
+    EvalResult.objects.filter(pk=result.pk).update(
+        status=EvalResultStatus.COMPLETED,
+        passed=verdict.passed,
+        error=False,
+        reasoning=verdict.reasoning.strip(),
+        completed_at=now,
+        **stage_usage_updates(usage, "judge", cost=cost),
+    )
 
 
-def write_dag_outcome(result: EvalResult, outcome: Any) -> None:
-    """Record one judge slot's run of a DAG eval: its verdict or error, every step, every tool call."""
-    usage = outcome.usage()
+def write_dag_outcome(result: EvalResult, outcome: Any, *, include_shared: bool) -> None:
+    """Record one judge slot's run of a DAG eval: its verdict or error, every step, every tool call.
+
+    The tokens and USD go in the judge columns, each step priced on the model it ran on.
+    ``include_shared`` adds the steps every slot shares; exactly one row of the pair should get them.
+    """
+    from careerbench_runner.evals.token_updates import stage_usage_updates
+
+    usage = outcome.usage(include_shared=include_shared)
+    cost = outcome.cost(include_shared=include_shared)
     EvalResult.objects.filter(pk=result.pk).update(
         status=EvalResultStatus.COMPLETED,
         applicable=outcome.applicable,
@@ -414,9 +425,8 @@ def write_dag_outcome(result: EvalResult, outcome: Any) -> None:
         reasoning=(f"DAG step failed: {outcome.error}" if outcome.error else outcome.reasoning),
         details=outcome.details(),
         tool_calls=outcome.tool_calls(),
-        prompt_tokens=usage["input_tokens"],
-        completion_tokens=usage["output_tokens"],
         completed_at=timezone.now(),
+        **stage_usage_updates(usage, "judge", cost=cost),
     )
 
 
@@ -428,7 +438,7 @@ class EvalPairExecutor:
         judges = slots_for(run, stub.eval_definition)
         if not judges:
             raise ValueError("EvalRun has empty judge panel")
-        gates = gate_slots_for(run, stub.eval_definition)
+        gates = run_gate_slots(run, stub.eval_definition)
 
         EvalResult.objects.filter(pk=stub.pk).update(
             status=EvalResultStatus.IN_PROGRESS, updated_at=timezone.now()  # the sweeper ages rows by it
@@ -439,10 +449,8 @@ class EvalPairExecutor:
         if stub.eval_definition.dag:
             return self._execute_dag(stub, judges, transcript_text)
         try:
-            app = async_to_sync(run_gate)(
-                stub.eval_definition.applicability_body,
-                transcript_text,
-                gates,
+            app, gate_usage, gate_cost = async_to_sync(run_gate)(
+                stub.eval_definition.applicability_body, transcript_text, gates
             )
         except Exception as exc:
             logger.exception(
@@ -464,6 +472,7 @@ class EvalPairExecutor:
             stub.refresh_from_db()
             return stub
 
+        gate_updates = self._applicability_usage_updates(gate_usage, gate_cost)
         if not app.applicable:
             EvalResult.objects.filter(pk=stub.pk).update(
                 applicable=False,
@@ -474,11 +483,15 @@ class EvalPairExecutor:
                 passed=None,
                 error=False,
                 completed_at=timezone.now(),
+                **gate_updates,
             )
             stub.refresh_from_db()
             return stub
 
         app_reasoning = app.reasoning.strip()
+        if gate_updates:
+            EvalResult.objects.filter(pk=stub.pk).update(**gate_updates)
+            stub.refresh_from_db()
         results = materialize_judge_rows(stub, judges, app_reasoning)
         self._run_judges_parallel(results, transcript_text)
         stub.refresh_from_db()
@@ -501,10 +514,26 @@ class EvalPairExecutor:
             for row in rows:
                 write_judge_outcome(row, exc)
         else:
-            for row, outcome in zip(rows, outcomes, strict=True):
-                write_dag_outcome(row, outcome)
+            # Shared steps ran once for the pair: bill them on the first slot's row only, so the
+            # run's totals don't count them once per judge.
+            for index, (row, outcome) in enumerate(zip(rows, outcomes, strict=True)):
+                write_dag_outcome(row, outcome, include_shared=(index == 0))
         stub.refresh_from_db()
         return stub
+
+    @staticmethod
+    def _applicability_usage_updates(usage: Any, cost: float) -> dict:
+        from careerbench_runner.evals.token_updates import stage_usage_updates
+        from careerbench_runner.llm.usage import LLMUsage
+
+        if not isinstance(usage, LLMUsage) or (
+            usage.input_tokens == 0
+            and usage.output_tokens == 0
+            and usage.cache_read_input_tokens == 0
+            and usage.reasoning_tokens == 0
+        ):
+            return {}
+        return stage_usage_updates(usage, "applicability", cost=cost)
 
     @staticmethod
     def _run_judges_parallel(
@@ -512,6 +541,10 @@ class EvalPairExecutor:
         transcript_text: str,
     ) -> None:
         judge_body = results[0].eval_definition.judge_body
+        # A row with no effort of its own loads the parent run. refresh_from_db
+        # dropped that cache, and the load has to happen before the event loop:
+        # inside the gather it raises SynchronousOnlyOperation and fails the pair.
+        efforts = [row_effort(result) for result in results]
 
         async def _gather() -> list[Any]:
             return await asyncio.gather(
@@ -519,11 +552,11 @@ class EvalPairExecutor:
                     run_judge(
                         judge_body,
                         transcript_text,
-                        r.judge_provider,
-                        r.judge_model,
-                        row_effort(r),
+                        result.judge_provider,
+                        result.judge_model,
+                        efforts[index],
                     )
-                    for r in results
+                    for index, result in enumerate(results)
                 ],
                 return_exceptions=True,
             )
@@ -756,8 +789,14 @@ class EvalRunRetrievalService:
             reasoning=result.reasoning or None,
             tool_calls=result.tool_calls,
             details=result.details,
-            prompt_tokens=result.prompt_tokens,
-            completion_tokens=result.completion_tokens,
+            applicability_prompt_tokens=result.applicability_prompt_tokens,
+            applicability_cached_tokens=result.applicability_cached_tokens,
+            applicability_completion_tokens=result.applicability_completion_tokens,
+            applicability_reasoning_tokens=result.applicability_reasoning_tokens,
+            judge_prompt_tokens=result.judge_prompt_tokens,
+            judge_cached_tokens=result.judge_cached_tokens,
+            judge_completion_tokens=result.judge_completion_tokens,
+            judge_reasoning_tokens=result.judge_reasoning_tokens,
             created_at=result.created_at,
             completed_at=result.completed_at,
         )

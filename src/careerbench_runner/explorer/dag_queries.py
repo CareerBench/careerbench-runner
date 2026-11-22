@@ -19,6 +19,7 @@ from django.conf import settings
 from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.dag.spec import ordered_steps
 from careerbench_runner.evals.tool_servers import describe_tools
+from careerbench_runner.explorer.pricing_display import format_precise_usd
 from careerbench_runner.jobs.models import EvalRun
 
 STEP_TYPE_LABELS = {"llm": "LLM call", "decision": "Decision model", "python": "Python function", "tool": "Tool call"}
@@ -429,11 +430,23 @@ def duration_text(ms: Any) -> str:
     return f"{ms / 1000:.1f} s" if ms >= 1000 else f"{int(ms)} ms"
 
 
-def tokens_text(usage: dict[str, Any]) -> str:
-    total_in, total_out = int(usage.get("input_tokens") or 0), int(usage.get("output_tokens") or 0)
-    if not (total_in or total_out):
+def tokens_text(run: dict[str, Any]) -> str:
+    """"1,200 in · 800 cached · 40 out · $0.004" for one stored step run; empty when it used no tokens."""
+    usage = run.get("usage") or {}
+    uncached = int(usage.get("input_tokens") or 0)
+    cached = int(usage.get("cache_read_input_tokens") or 0)
+    output = int(usage.get("output_tokens") or 0)
+    if not (uncached or cached or output):
         return ""
-    return f"{total_in:,} in · {total_out:,} out"
+    parts = [f"{uncached:,} in"]
+    if cached:
+        parts.append(f"{cached:,} cached")
+    parts.append(f"{output:,} out")
+    if run.get("unpriced"):
+        parts.append("no price on file")
+    elif run.get("cost_usd"):
+        parts.append(format_precise_usd(run["cost_usd"]))
+    return " · ".join(parts)
 
 
 def answer_views(output: dict[str, Any], trace: dict[str, Any]) -> list[AnswerView]:
@@ -482,7 +495,7 @@ def step_outcomes(spec: dict[str, Any], details: dict[str, Any], tool_calls: lis
         outcomes.append(StepOutcome(
             id=step_id, type=step.get("type", ""), type_label=STEP_TYPE_LABELS.get(step.get("type", ""), ""),
             status=status, model=run.get("model") or step_model_label(step), duration=duration_text(run.get("duration_ms")),
-            tokens=tokens_text(run.get("usage") or {}), error=run.get("error") or "", fields=fields, answers=answers,
+            tokens=tokens_text(run), error=run.get("error") or "", fields=fields, answers=answers,
             tool_calls=calls, output_text=output_text,
         ))
     return outcomes
@@ -523,10 +536,16 @@ class GridColumn:
     total_ms: int = 0
     timed: int = 0
     tokens: int = 0
+    cached_tokens: int = 0
+    cost_usd: float = 0.0
 
     @property
     def avg_duration(self) -> str:
         return duration_text(self.total_ms / self.timed) if self.timed else ""
+
+    @property
+    def cost_label(self) -> str:
+        return format_precise_usd(self.cost_usd) if self.cost_usd else ""
 
 
 @dataclass
@@ -551,6 +570,8 @@ def build_step_grid(run: EvalRun, eval_id: uuid.UUID, verdict_status: Callable[[
     results = (run.results.filter(eval_definition=definition).exclude(status__in=["pending"])
                .select_related("transcript", "transcript__persona", "transcript__goal")
                .order_by("transcript__persona__slug", "transcript__goal__slug", "transcript__uuid", "vote_index"))
+    # A shared step ran once per conversation but is repeated on every judge's row.
+    billed_shared: set[tuple[int, str]] = set()
     for res in results:
         stored = (res.details or {}).get("steps") or {}
         cells = []
@@ -563,9 +584,16 @@ def build_step_grid(run: EvalRun, eval_id: uuid.UUID, verdict_status: Callable[[
             if isinstance(run_info.get("duration_ms"), (int, float)):
                 column.total_ms += run_info["duration_ms"]
                 column.timed += 1
+            cells.append(GridCell(step=step_id, status=status))
+            if run_info.get("shared"):
+                key = (res.transcript_id, step_id)
+                if key in billed_shared:
+                    continue
+                billed_shared.add(key)
             usage = run_info.get("usage") or {}
             column.tokens += int(usage.get("input_tokens") or 0) + int(usage.get("output_tokens") or 0)
-            cells.append(GridCell(step=step_id, status=status))
+            column.cached_tokens += int(usage.get("cache_read_input_tokens") or 0)
+            column.cost_usd += float(run_info.get("cost_usd") or 0)
         tx = res.transcript
         rows.append(GridRow(
             transcript_uuid=tx.uuid, persona=(tx.persona.slug or str(tx.persona.uuid)[:8]) if tx.persona else "—",

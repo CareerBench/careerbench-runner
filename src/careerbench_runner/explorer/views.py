@@ -45,6 +45,14 @@ from careerbench_runner.explorer.forms import (
 )
 from careerbench_runner.explorer.model_suggestions import model_suggestions
 from careerbench_runner.explorer.pools import ContentPool
+from careerbench_runner.explorer.list_filters import build_datasets_page, build_runs_page
+from careerbench_runner.explorer.run_overview import (
+    OVERVIEW_TABS,
+    build_conversation_rows,
+    build_eval_rows,
+    build_run_overview,
+    run_csv,
+)
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
@@ -62,6 +70,10 @@ class NextStep:
 
 
 def _is_htmx(request: HttpRequest) -> bool:
+    # Going back to a page htmx no longer has cached re-requests it with HX-Request set, but it
+    # needs the whole page, not the fragment a tab or filter swap would get.
+    if request.headers.get("HX-History-Restore-Request") == "true":
+        return False
     return request.headers.get("HX-Request") == "true"
 
 
@@ -73,6 +85,21 @@ def _get_run(run_uuid: uuid.UUID) -> EvalRun:
     return get_object_or_404(
         EvalRun.objects.select_related("synthetic_job"), uuid=run_uuid
     )
+
+
+RUN_TABS_TARGET = "run-tabs"
+
+
+def render_run_page(request: HttpRequest, run: EvalRun, run_tab: str, context: dict) -> HttpResponse:
+    """One tab of a run's page: only the tab bar and its content when htmx switches tabs, else the whole page."""
+    context["run"] = run
+    context["run_tab"] = run_tab
+    if _is_htmx(request) and _hx_target(request) == RUN_TABS_TARGET:
+        return render(request, "explorer/_run_tabs.html", context)
+    overview = build_run_overview(run)
+    context["overview"] = overview
+    context["summary"] = overview.summary
+    return render(request, "explorer/run_overview.html", context)
 
 
 def _parse_run_uuids(raw: str) -> list[uuid.UUID]:
@@ -115,20 +142,55 @@ def home(request: HttpRequest) -> HttpResponse:
 
 @staff_member_required
 def runs_list(request: HttpRequest) -> HttpResponse:
-    summaries = queries.list_run_summaries()
-    active_jobs = SyntheticJob.objects.active().count()
-    return render(
-        request,
-        "explorer/runs_list.html",
-        {"runs": summaries, "active_jobs": active_jobs},
-    )
+    context = {
+        "page": build_runs_page(request.GET),
+        "active_jobs": SyntheticJob.objects.active().count(),
+    }
+    return render(request, "explorer/runs_list.html", context)
+
+
+@dataclass
+class FilterTab:
+    label: str
+    value: str
+    url: str
+    selected: bool
+
+
+def status_filter_tabs(base_url: str, choices: list[tuple[str, str]], current: str, extra_query: str = "") -> list[FilterTab]:
+    """One tab per (label, value); the empty value is "All". ``extra_query`` keeps other filters."""
+    tabs = []
+    for label, value in choices:
+        params = []
+        if extra_query:
+            params.append(extra_query)
+        if value:
+            params.append(f"status={value}")
+        url = base_url
+        if params:
+            url = f"{base_url}?{'&'.join(params)}"
+        tabs.append(FilterTab(label=label, value=value, url=url, selected=value == current))
+    return tabs
+
+
+DATASET_STATUS_CHOICES = [("All", ""), ("Completed", "completed"), ("Generating", "generating"), ("Failed", "failed")]
 
 
 @staff_member_required
 def jobs_list(request: HttpRequest) -> HttpResponse:
-    jobs = queries.list_job_summaries()
+    status = request.GET.get("status", "")
+    if status not in queries.JOB_STATUS_FILTERS:
+        status = ""
+    jobs = queries.list_job_summaries(status=status)
     any_active = any(job.is_active for job in jobs)
-    return render(request, "explorer/jobs_list.html", {"jobs": jobs, "any_active": any_active})
+    context = {
+        "jobs": jobs,
+        "page": build_datasets_page(request.GET, jobs),
+        "any_active": any_active,
+        "status_filter": status,
+        "status_tabs": status_filter_tabs(reverse("explorer:jobs_list"), DATASET_STATUS_CHOICES, status),
+    }
+    return render(request, "explorer/jobs_list.html", context)
 
 
 @staff_member_required
@@ -140,12 +202,31 @@ def job_detail(request: HttpRequest, job_uuid: uuid.UUID) -> HttpResponse:
         page = int(request.GET.get("page", "1"))
     except ValueError:
         page = 1
+    pass_run_uuid = parse_uuid_param(request.GET.get("run", ""))
     detail = queries.build_job_detail(
-        job, status=request.GET.get("status", ""), page=page
+        job, status=request.GET.get("status", ""), page=page, pass_run_uuid=pass_run_uuid
     )
     next_step = evaluate_next_step(detail.summary) if request.user.has_perm("jobs.add_evalrun") else None
-    context = {"detail": detail, "next_step": next_step, "can_resume": can_resume(request.user, job)}
+    context = {
+        "detail": detail,
+        "next_step": next_step,
+        "can_resume": can_resume(request.user, job),
+        "status_choices": [
+            ("All", ""),
+            ("Completed", "completed"),
+            ("In progress", "in_progress"),
+            ("Pending", "pending"),
+            ("Failed", "failed"),
+        ],
+    }
     return render(request, "explorer/job_detail.html", context)
+
+
+def parse_uuid_param(raw: str) -> uuid.UUID | None:
+    try:
+        return uuid.UUID(raw.strip())
+    except ValueError:
+        return None
 
 
 @staff_member_required
@@ -167,7 +248,7 @@ def evaluate_next_step(summary: queries.JobSummary) -> NextStep | None:
     if summary.is_active:
         return NextStep(
             title="Evaluate this dataset",
-            text="Once every conversation finishes, you can score the dataset against the evals. Reload this page to check progress.",
+            text="Once every conversation finishes, you can score the dataset against the quality criteria. Reload this page to check progress.",
         )
     finished = summary.transcripts_completed
     if finished == 0:
@@ -175,7 +256,7 @@ def evaluate_next_step(summary: queries.JobSummary) -> NextStep | None:
     noun = "conversation is" if finished == 1 else "conversations are"
     return NextStep(
         title="Evaluate this dataset",
-        text=f"{finished:,} finished {noun} ready to be scored against the evals.",
+        text=f"{finished:,} finished {noun} ready to be scored against the quality criteria.",
         url=f"{reverse('explorer:evaluation_new')}?dataset={summary.uuid}",
         label="Set up an evaluation",
     )
@@ -200,9 +281,35 @@ def run_detail(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
     """The Run details modal (htmx). A plain visit goes to the run's page, which can open it."""
     run = _get_run(run_uuid)
     if not _is_htmx(request):
-        return redirect("explorer:evals", run.uuid)
+        return redirect("explorer:run_overview", run.uuid)
     detail = queries.build_run_detail(run)
     return render(request, "explorer/_run_detail.html", {"detail": detail})
+
+
+@staff_member_required
+def run_overview(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
+    run = _get_run(run_uuid)
+    tab = request.GET.get("tab", "evals")
+    if tab not in OVERVIEW_TABS:
+        tab = "evals"
+    if tab == "conversations":
+        context = {"conversation_rows": build_conversation_rows(run)}
+    else:
+        context = {"eval_rows": build_eval_rows(run)}
+    return render_run_page(request, run, tab, context)
+
+
+@staff_member_required
+def run_export_csv(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
+    """Per-eval (default) or per-conversation (``?by=conversation``) tokens and derived grading dollars."""
+    run = _get_run(run_uuid)
+    by = request.GET.get("by", "eval")
+    if by not in ("eval", "conversation"):
+        by = "eval"
+    response = HttpResponse(run_csv(run, by), content_type="text/csv")
+    filename = f"eval_run_{str(run.uuid)[:8]}_by_{by}.csv"
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
+    return response
 
 
 @staff_member_required
@@ -222,13 +329,9 @@ def grid(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
     run = _get_run(run_uuid)
     sort = request.GET.get("sort", "catalog")
     grid_vm = queries.build_grid(run, sort=sort)
-    if not _is_htmx(request):
-        template = "explorer/grid.html"
-    elif _hx_target(request) == "run-body":
-        template = "explorer/_grid_view.html"
-    else:
-        template = "explorer/_grid_body.html"
-    return render(request, template, {"grid": grid_vm})
+    if _is_htmx(request) and _hx_target(request) != RUN_TABS_TARGET:
+        return render(request, "explorer/_grid_body.html", {"grid": grid_vm})
+    return render_run_page(request, run, "grid", {"grid": grid_vm})
 
 
 @staff_member_required
@@ -266,11 +369,9 @@ def evals(request: HttpRequest, run_uuid: uuid.UUID) -> HttpResponse:
         "goal_summary": page.goal_summary,
         "filter_qs": page.filter_qs,
     }
-    if not _is_htmx(request):
-        template = "explorer/evals.html"
-    elif _hx_target(request) == "run-body":
-        template = "explorer/_evals_view.html"
-    elif _hx_target(request) == "evals-panel":
+    if not _is_htmx(request) or _hx_target(request) == RUN_TABS_TARGET:
+        return render_run_page(request, run, "criteria", context)
+    if _hx_target(request) == "evals-panel":
         template = "explorer/_evals_panel.html"
     elif tab == "deterministic":
         template = "explorer/_deterministic_body.html"
@@ -567,18 +668,19 @@ def generate_summary(form: JobForm, pools: list[ContentPool], target_rows: list[
     for row in target_rows:
         if str(row.uuid) == chosen_target:
             target_name = row.name
-    slug = slugify(form["job_name"].value() or "")
+    typed_name = (form["job_name"].value() or "").strip()
+    dataset_label = typed_name or "—"
 
-    if slug and conversations:
+    if conversations and (typed_name or target_name != "—"):
         note = "Conversations save as they finish. You can evaluate the dataset once it completes."
     else:
-        note = "Name the dataset and choose at least one persona and goal."
+        note = "Choose a target and at least one persona and goal."
     return {
         "total": f"{conversations:,}",
         "every_pair": f"{every_pair:,}",
         "caption": f"conversations, up to {conversations * turns:,} advisor turns",
         "rows": [
-            {"key": "dataset", "label": "Dataset", "value": slug or "—"},
+            {"key": "dataset", "label": "Dataset", "value": dataset_label},
             {"key": "target", "label": "Target", "value": target_name},
             {"key": "personas", "label": "Personas", "value": f"{persona_count:,}"},
             {"key": "goals", "label": "Goals", "value": f"{goal_count:,}"},
@@ -596,9 +698,11 @@ def render_job_new(request: HttpRequest, form: JobForm) -> HttpResponse:
         if row.is_ready:
             target_rows.append(row)
     snapshot = latest_snapshot()
+    taken_job_names = list(SyntheticJob.objects.exclude(name="").values_list("name", flat=True))
     taken_slugs = set()
-    for name in SyntheticJob.objects.exclude(name="").values_list("name", flat=True):
+    for name in taken_job_names:
         taken_slugs.add(slugify(name))
+    today = timezone.localdate()
     context = {
         "form": form,
         "pools": pools,
@@ -608,6 +712,8 @@ def render_job_new(request: HttpRequest, form: JobForm) -> HttpResponse:
         "content_version": snapshot.version_label if snapshot else "",
         "recent_jobs": queries.list_job_summaries(limit=4),
         "taken_slugs": sorted(taken_slugs),
+        "taken_job_names": taken_job_names,
+        "today_label": f"{today:%b} {today.day}",
         "model_suggestions": model_suggestions(),
     }
     return render(request, "explorer/job_new.html", context)
@@ -690,13 +796,13 @@ def evaluate_summary(form: EvaluateForm, eval_pool: ContentPool, tiles: list[Dat
     if conversations and eval_count:
         note = "Judge calls depend on how many pairs each applicability gate lets through, so the final count is usually lower."
     else:
-        note = "Choose a finished dataset and at least one eval."
+        note = "Choose a finished dataset and at least one criterion."
     return {
         "total": f"{conversations * eval_count:,}",
-        "caption": f"conversation × eval pairs ({conversations:,} conversations × {eval_count} evals)",
+        "caption": f"conversation × criterion pairs ({conversations:,} conversations × {eval_count} criteria)",
         "rows": [
             {"key": "dataset", "label": "Dataset", "value": dataset_name},
-            {"key": "evals", "label": "Evals", "value": evals_text},
+            {"key": "evals", "label": "Criteria", "value": evals_text},
             {"key": "judges", "label": "Judges", "value": "Override" if override else "As configured"},
             {"key": "calls", "label": "Upper bound on judge calls", "value": f"{conversations * slots_per_pair:,}"},
         ],
@@ -713,6 +819,7 @@ def render_evaluation_new(request: HttpRequest, form: EvaluateForm) -> HttpRespo
         if eval_definition.status != "published":
             draft_count += 1
     today = timezone.localdate()
+    taken_run_names = list(EvalRun.objects.exclude(name="").values_list("name", flat=True))
     context = {
         "form": form,
         "pool": eval_pool,
@@ -723,6 +830,7 @@ def render_evaluation_new(request: HttpRequest, form: EvaluateForm) -> HttpRespo
         "content_version": snapshot.version_label if snapshot else "",
         "recent_runs": list_recent_eval_runs(),
         "today_label": f"{today:%b} {today.day}",
+        "taken_run_names": taken_run_names,
     }
     return render(request, "explorer/evaluation_new.html", context)
 
@@ -758,6 +866,7 @@ def evaluation_new(request: HttpRequest) -> HttpResponse:
             form.chosen_evals,
             form.cleaned_data["judge_source"],
             form.judge_panel(),
+            form.cleaned_data["judge_mode"],
         )
         return render(request, "explorer/evaluation_review.html", {"form": form, "review": review})
 

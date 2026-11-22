@@ -134,6 +134,13 @@ class LayoutTests(SimpleTestCase):
         self.assertEqual(len(by_id["gate"].tool_calls), 1)
         self.assertEqual([(f.name, f.value) for f in by_id["score"].fields], [("passed", "true"), ("rule", "1/2 supported")])
 
+    def test_step_tokens_show_cache_reads_and_the_steps_cost(self) -> None:
+        priced = {"usage": {"input_tokens": 1200, "cache_read_input_tokens": 800, "output_tokens": 40}, "cost_usd": 0.0042}
+        self.assertEqual(dag_queries.tokens_text(priced), "1,200 in · 800 cached · 40 out · $0.004")
+        unpriced = {"usage": {"input_tokens": 1500}, "unpriced": True}
+        self.assertEqual(dag_queries.tokens_text(unpriced), "1,500 in · 0 out · no price on file")
+        self.assertEqual(dag_queries.tokens_text({"usage": {}}), "")
+
     def test_a_tool_steps_definition_names_its_call_and_arguments(self) -> None:
         lookups = dag_queries.step_definitions(TOOL_SPEC)[-1]
         self.assertEqual((lookups.type_label, lookups.model, lookups.server, lookups.tool), ("Tool call", "ref/lookup", "ref", "lookup"))

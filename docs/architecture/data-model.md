@@ -24,14 +24,14 @@ JudgeBatch ──> EvalRun (batch-mode runs)
 |---|---|---|
 | `User` | `core` | The project's own user model (Django `AbstractUser`); staff users see the Explorer, the docs and the admin, and launch from the Explorer only with the matching `add_` permission (superusers always) |
 | `ToolServerToken` | `core` | The current OAuth access and refresh token of a tool server bound with `oauth` in `JUDGE_TOOL_SERVERS`, and the hash of the refresh token configured in the environment. Refreshes lock the row, because such servers spend a refresh token on use. Secrets: not in the admin |
-| `Persona`, `GoalDefinition`, `EvalDefinition` | `content` | The bench content, upserted from the content repository by `content_id`; each row keeps `content_hash` (git tree hash) and `source_commit`. Goals also carry `external_refs`, advisor-side ids from the goal refs map, keyed the way the interface that reads them documents. Evals also carry `judge_config`, the gate's own `applicability_judge_config` and `validation_stats`; an eval declared as steps stores its `eval.yml`, with every file it names inlined, as `dag` |
+| `Persona`, `GoalDefinition`, `EvalDefinition` | `content` | The bench content, upserted from the content repository by `content_id`; each row keeps `content_hash` (git tree hash) and `source_commit`. Goals also carry `external_refs`, advisor-side ids from the goal refs map, keyed the way the interface that reads them documents. Evals also carry `judge_config`, `validation_stats` and the gate's own `applicability_judge_config`; an eval declared as steps stores its `eval.yml`, with every file it names inlined, as `dag` |
 | `Target` | `targets` | An advisor: `interface` (a registered `TargetInterface` key), `status`, `url`. A static target is only this row; an interface that provisions keeps its runtime in a model of its own, one-to-one with this row, and returns it as the target's `details` |
 | `SyntheticJob` | `jobs` | One generation request: name, status, the target, `target_options` (per-job knobs the interface validated), the persona LLM snapshot, aggregated metrics |
 | `Transcript` | `jobs` | One conversation: persona, goal, status and completion reason, `session_ref` (what the session recorded: advisor-side user, chat or agent session ids), token and cost totals, and the `persona_tree` / `goal_tree` hashes of the content loaded when the job was submitted. The persona and goal text itself is read when the conversation runs, so a `load-content` between submission and run makes the conversation use the new text under the old hashes (don't reload content while a job has queued or running conversations) |
 | `Message` | `jobs` | Learner (`learner`) and advisor (`advisor`) turns in sequence |
 | `TranscriptEvent` | `jobs` | What the advisor did between turns, when the interface reports it: tool use, tool results, thinking; never mixed into `Message` |
 | `TranscriptMetadata` | `jobs` | Per advisor message timing: `ttft_ms`, `total_duration_ms`, `content_chunks`, token detail |
-| `EvalRun` | `jobs` | One judging pass over a job: the judge panel snapshot, the applicability model, the judges of each eval and gate that brings its own (`eval_judges`, `eval_gates`), `judge_mode` (`sync` or `batch`), status, and the URL of each tool server its evals call (`tool_servers`, never a token) |
+| `EvalRun` | `jobs` | One judging pass over a job: the judge panel snapshot, the applicability model, the judges of each eval and gate that brings its own (`eval_judges`, `gate_slots`), `judge_mode` (`sync` or `batch`), status, and the URL of each tool server its evals call (`tool_servers`, never a token) |
 | `JudgeBatch` | `jobs` | One provider batch of a batch-mode run: provider, model, stage (`applicability` or `judge`), attempt, the provider's batch id, request counts |
 | `EvalResult` | `jobs` | One transcript × eval × judge: applicability verdict, `passed`, reasoning, error flag, and the `eval_tree` hash judged with. For an eval declared as steps, `details` (each step's status, output, error and usage) and `tool_calls` (its steps' MCP tool calls) |
 
@@ -50,13 +50,16 @@ A transcript also records a `completion_reason` (`persona_satisfied`, `max_messa
 ## Metrics semantics
 
 Aggregated job metrics sum **completed** transcripts only: `message_count`,
-`prompt_tokens`, `completion_tokens`, and `avg_ttft_ms` as the mean of
-per-transcript means. They reflect the **advisor's** usage as reported by the
-target, never the persona LLM's. `total_cost` is recorded on transcripts and eval
-results but shown only in the Django admin, not in the Explorer or the API. On a
-transcript it is the advisor's cost only: what OpenRouter reported for an
-`openrouter` target, the token price for an `anthropic` one, nothing for `echo`.
-The persona's calls are not counted anywhere; your provider's console has them.
+advisor `prompt_tokens` / `completion_tokens`, persona `persona_*_tokens`, and
+`avg_ttft_ms` as the mean of per-transcript means. Unprefixed token fields are
+the **advisor's** usage as reported by the target. `persona_prompt_tokens`,
+`persona_completion_tokens`, `persona_cached_tokens`, and
+`persona_reasoning_tokens` are the learner (persona) LLM. `total_cost` (advisor)
+and `persona_total_cost` are recorded on transcripts. The Explorer shows them
+as a split (learner vs AI coach) on dataset cards and conversation pages; the
+public API still omits costs (token counts only). Advisor cost is only what the
+target reported (OpenRouter's figure, Anthropic token price, nothing for
+`echo`); many advisors return none.
 
 ## Retention
 

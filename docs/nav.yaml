@@ -13,6 +13,7 @@ sections:
       - {slug: concepts/targets, title: Targets, file: concepts/targets.md}
       - {slug: concepts/evals-and-content, title: Bench content and evals, file: concepts/evals-and-content.md}
       - {slug: concepts/personas, title: Personas, file: concepts/personas.md}
+      - {slug: concepts/opportunity-at-work, title: Opportunity@Work, file: concepts/opportunity-at-work.md}
   - title: Dynamic evals
     pages:
       - {slug: dynamic-evals/overview, title: Dynamic evals, file: dynamic-evals/overview.md}

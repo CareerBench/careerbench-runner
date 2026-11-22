@@ -46,7 +46,7 @@ def parse_options(options: dict[str, Any]) -> OpenRouterOptions:
 class OpenRouterInterface(TargetInterface):
     """A plain LLM as the advisor, called through OpenRouter's chat completions API. Create
     one target per advisor configuration with ``options={"model": "<openrouter model id>"}``
-    and optionally ``system_prompt`` (a neutral career-advisor prompt when omitted),
+    and optionally ``system_prompt`` (a neutral career-coaching prompt when omitted),
     ``temperature`` and ``max_tokens``. Needs ``OPENROUTER_API_KEY``. Jobs take no
     ``target_options``; the cost each reply reports is the transcript's cost.
     """

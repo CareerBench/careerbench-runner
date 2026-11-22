@@ -7,15 +7,16 @@ definition drilldown, and conversation view). Aggregation semantics match
 """
 from __future__ import annotations
 
-import uuid
 import json
+import uuid
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from django.conf import settings
 from django.core.cache import cache
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q, Sum
 from django.utils import timezone
 
 from careerbench_runner.jobs.enums import EvalResultStatus, JobStatus, JudgeMode, TranscriptStatus
@@ -24,23 +25,46 @@ from careerbench_runner.llm.config import (
     persona_snapshot_from_override,
     persona_snapshot_from_settings,
 )
-from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.evals.judges import JUDGE_SOURCE_CONFIGURED
-from careerbench_runner.evals.reporting import BucketCounts, overall_buckets, pair_buckets, run_gates_label, run_judges_label
+from careerbench_runner.content.models import ContentSnapshot, EvalDefinition
+from careerbench_runner.evals.judges import (
+    JUDGE_SOURCE_CONFIGURED,
+    JUDGE_SOURCE_OVERRIDE,
+    describe_slots,
+    eval_gate_slots,
+    eval_judge_slots,
+    gate_slot,
+    has_own_gate,
+)
+from careerbench_runner.evals.reporting import (
+    BucketCounts,
+    overall_buckets,
+    pair_buckets,
+    pair_verdict,
+    run_gates_label,
+    run_judges_label,
+)
 from careerbench_runner.explorer.cost_estimate import (
     EvalRunEstimate,
     estimate_eval_run,
     estimate_persona,
+    format_reported_usd,
     format_usd,
     judging_amount_text,
     judging_caveats,
     unpriced_text,
 )
 from careerbench_runner.explorer.message_display import TurnSegment, parse_turn_segments
+from careerbench_runner.explorer.pricing_display import (
+    GradingCost,
+    format_precise_usd,
+    gate_model_for,
+    grading_costs,
+    run_grading_cost,
+)
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
-from careerbench_runner.jobs.models import EvalRun, SyntheticJob, Transcript
+from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Transcript
 
 
 
@@ -131,7 +155,7 @@ def _job_advisor_label(job: SyntheticJob) -> str:
         label = registry.get(target.interface).describe_target_options(options)
         if label:
             return label
-    return target.name if target is not None else "advisor"
+    return target.name if target is not None else "Advisor"
 
 
 def _job_target_interface(job: SyntheticJob) -> str:
@@ -146,7 +170,7 @@ def _job_system_label(job: SyntheticJob) -> str:
     host = base.split("://", 1)[-1] if "://" in base else base
     if target is not None:
         return f"{target.name} · {host}" if host else target.name
-    return host or "advisor"
+    return host or "Advisor"
 
 
 def _advisor_label(run: EvalRun) -> str:
@@ -159,6 +183,100 @@ def _target_interface(run: EvalRun) -> str:
 
 def _system_label(run: EvalRun) -> str:
     return _job_system_label(run.synthetic_job)
+
+
+def target_detail_label(target: Target | None) -> str:
+    """"OpenRouter · google/gemini-2.5-flash", or the interface and URL host when there's no model."""
+    if target is None:
+        return ""
+    interface_label = target.interface
+    if target.interface in registry:
+        interface_label = registry.get(target.interface).display_name
+    model = describe_target(target).get("model", "")
+    if model:
+        return f"{interface_label} · {model}"
+    base = (target.url or "").rstrip("/")
+    host = base.split("://", 1)[-1] if "://" in base else base
+    if host:
+        return f"{interface_label} · {host}"
+    return interface_label
+
+
+def persona_model_label(job: SyntheticJob) -> str:
+    persona_llm = persona_llm_or_default(job.persona_llm)
+    return persona_llm.get("model_identifier", "") or "—"
+
+
+def persona_model_detail(job: SyntheticJob) -> str:
+    """"Anthropic · no thinking": which account the learner bills and how hard it thinks."""
+    persona_llm = persona_llm_or_default(job.persona_llm)
+    account = account_name(persona_llm.get("provider", ""))
+    effort = persona_llm.get("effort") or "none"
+    if effort == "none":
+        return f"{account} · no thinking"
+    return f"{account} · thinking at {effort} effort"
+
+
+def judges_summary(run: EvalRun) -> str:
+    """Who judged the run, e.g. "Configured per eval" or "Override · claude-sonnet-4-6"."""
+    if run.judge_source == JUDGE_SOURCE_CONFIGURED and run.eval_judges:
+        return "Configured per eval"
+
+    panel = run.judges or []
+    models = []
+    for judge in panel:
+        model = judge.get("model_identifier", "?")
+        if model not in models:
+            models.append(model)
+    prefix = "Override" if run.judge_source == JUDGE_SOURCE_OVERRIDE else "Default panel"
+    if len(models) == 1:
+        return f"{prefix} · {models[0]}"
+    return f"{prefix} · {len(panel)} judges"
+
+
+def gates_summary(run: EvalRun) -> str:
+    """The applicability gate's model, or "Configured per eval" when each eval brings its own."""
+    if run.gate_slots:
+        return "Configured per eval"
+    return run.applicability_model or "—"
+
+
+def content_snapshot_at(moment) -> ContentSnapshot | None:
+    """The content snapshot that was loaded at ``moment``, or None when none was."""
+    return ContentSnapshot.objects.filter(loaded_at__lte=moment).order_by("-loaded_at", "-id").first()
+
+
+def content_version_at(moment) -> str:
+    """The content snapshot that was loaded at ``moment`` (``branch @ sha``), or "" when none was."""
+    snapshot = content_snapshot_at(moment)
+    if snapshot is None:
+        return ""
+    return snapshot.version_label
+
+
+def run_pass_pct(run: EvalRun) -> int | None:
+    return _pct(overall_buckets(run.results.all()).pass_rate)
+
+
+def best_pass_pct_for_job(job: SyntheticJob) -> int | None:
+    """The highest pass rate among the job's completed eval runs."""
+    best = None
+    for run in job.eval_runs.filter(status=JobStatus.COMPLETED):
+        pct = run_pass_pct(run)
+        if pct is None:
+            continue
+        if best is None or pct > best:
+            best = pct
+    return best
+
+
+def transcript_pass_pcts(run: EvalRun, transcript_ids: list[int]) -> dict[int, int | None]:
+    """Each transcript's pass rate in ``run``, keyed by transcript pk (absent when never judged)."""
+    results = run.results.filter(transcript_id__in=transcript_ids)
+    rates: dict[int, int | None] = {}
+    for (transcript_id,), buckets in pair_buckets(results, ("transcript_id",)).items():
+        rates[transcript_id] = _pct(buckets.pass_rate)
+    return rates
 
 
 # ---------------------------------------------------------------------------
@@ -282,6 +400,19 @@ class RunSummary:
     deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
     judge_mode: str = "sync"
     target_interface: str = ""
+    grading: GradingCost = field(default_factory=GradingCost)
+    dataset_uuid: uuid.UUID | None = None
+    dataset_name: str = ""
+    dataset_date: object = None
+    target_uuid: uuid.UUID | None = None
+    target_name: str = ""
+    target_detail: str = ""
+    persona_model: str = ""
+    persona_model_detail: str = ""
+    judges_headline: str = ""
+    gates_headline: str = ""
+    gated_eval_count: int = 0
+    estimated_total_usd: float | None = None
 
     @property
     def pass_pct(self) -> int | None:
@@ -290,6 +421,60 @@ class RunSummary:
     @property
     def app_pct(self) -> int | None:
         return _pct(self.buckets.applicability_rate)
+
+    @property
+    def is_active(self) -> bool:
+        return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
+
+    @property
+    def status_key(self) -> str:
+        """Which runs-list Status filter the run falls under: completed, running or failed."""
+        for key, statuses in RUN_STATUS_FILTERS.items():
+            if self.status in statuses:
+                return key
+        return ""
+
+    @property
+    def search_text(self) -> str:
+        """What the runs list's search box matches: the run, dataset and target names."""
+        return f"{self.name} {self.dataset_name} {self.target_name}".lower()
+
+    @property
+    def status_label(self) -> str:
+        if self.is_active:
+            return "running"
+        return self.status.replace("_", " ")
+
+    @property
+    def status_bg(self) -> str:
+        return status_badge(self.status)[0]
+
+    @property
+    def status_fg(self) -> str:
+        return status_badge(self.status)[1]
+
+    @property
+    def cost_label(self) -> str:
+        """Applicability gate + judge spend, derived from the recorded tokens."""
+        return self.grading.total_label
+
+    @property
+    def estimated_total_label(self) -> str:
+        if self.estimated_total_usd is None:
+            return ""
+        return format_usd(self.estimated_total_usd)
+
+    @property
+    def evals_label(self) -> str:
+        noun = "eval" if self.eval_count == 1 else "evals"
+        return f"{self.eval_count} {noun}"
+
+    @property
+    def evals_detail(self) -> str:
+        always = self.eval_count - self.gated_eval_count
+        if not self.gated_eval_count:
+            return "Every eval applies to every conversation"
+        return f"{self.gated_eval_count} gated · {always} always apply"
 
     @property
     def progress(self) -> RunProgress:
@@ -562,14 +747,25 @@ def build_deterministic_panel(
     )
 
 
+def run_evals(run: EvalRun) -> list[EvalDefinition]:
+    return list(EvalDefinition.objects.filter(results__eval_run=run).distinct())
+
+
+def estimate_run_total(run: EvalRun, conversations: int, evals: list[EvalDefinition]) -> float | None:
+    """The whole run's estimated grading spend, for a run still judging; None when it can't be priced."""
+    batch = run.judge_mode == JudgeMode.BATCH
+    estimate = estimate_eval_run(conversations, evals, run.judge_source, run.judges or [], batch)
+    if not estimate.is_priced:
+        return None
+    return estimate.total_usd
+
+
 def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary:
+    totals = run.results.aggregate(
+        conv_count=Count("transcript_id", distinct=True),
+        eval_count=Count("eval_definition_id", distinct=True),
+    )
     buckets = overall_buckets(run.results.all())
-    conv_count = (
-        run.results.aggregate(n=Count("transcript_id", distinct=True))["n"] or 0
-    )
-    eval_count = (
-        run.results.aggregate(n=Count("eval_definition_id", distinct=True))["n"] or 0
-    )
     persona_count, goal_count = _run_axis_counts(run)
 
     top_eval = least_eval = None
@@ -578,6 +774,18 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
         if rated:
             top_eval = max(rated, key=lambda s: s.buckets.pass_rate or 0)
             least_eval = min(rated, key=lambda s: s.buckets.pass_rate or 0)
+
+    job = run.synthetic_job
+    target = getattr(job, "target", None)
+    evals = run_evals(run)
+    gated_eval_count = 0
+    for eval_definition in evals:
+        if eval_definition.applicability_body.strip():
+            gated_eval_count += 1
+    conv_count = totals["conv_count"] or 0
+    estimated_total = None
+    if run.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS):
+        estimated_total = estimate_run_total(run, conv_count, evals)
 
     return RunSummary(
         uuid=run.uuid,
@@ -593,14 +801,38 @@ def build_run_summary(run: EvalRun, *, with_extremes: bool = True) -> RunSummary
         duration=_format_duration(run),
         persona_count=persona_count,
         goal_count=goal_count,
-        eval_count=eval_count,
+        eval_count=totals["eval_count"] or 0,
         top_eval=top_eval,
         least_eval=least_eval,
         deterministic=build_deterministic_panel(run),
+        grading=run_grading_cost(run),
+        dataset_uuid=job.uuid,
+        dataset_name=job.name or str(job.uuid)[:8],
+        dataset_date=job.created_at,
+        target_uuid=target.uuid if target is not None else None,
+        target_name=target.name if target is not None else "Advisor",
+        target_detail=target_detail_label(target),
+        persona_model=persona_model_label(job),
+        persona_model_detail=persona_model_detail(job),
+        judges_headline=judges_summary(run),
+        gates_headline=gates_summary(run),
+        gated_eval_count=gated_eval_count,
+        estimated_total_usd=estimated_total,
     )
 
 
+ACTIVE_STATUSES = (JobStatus.PENDING, JobStatus.IN_PROGRESS)
+
+# The runs list's Status filter; partial runs count as failed.
+RUN_STATUS_FILTERS = {
+    "completed": (JobStatus.COMPLETED,),
+    "running": ACTIVE_STATUSES,
+    "failed": (JobStatus.FAILED, JobStatus.PARTIAL),
+}
+
+
 def list_run_summaries() -> list[RunSummary]:
+    """Every evaluation run, newest first."""
     runs = EvalRun.objects.select_related(
         "synthetic_job", "synthetic_job__target"
     ).order_by("-created_at")
@@ -629,12 +861,12 @@ def build_run_detail(run: EvalRun) -> RunDetail:
         PipelineStage(
             stage="Applicability gate",
             model=run_gates_label(run),
-            note="Decides whether each non-universal eval applies before it reaches the judge.",
+            note="Decides whether each non-universal criterion applies before it reaches the judge.",
         ),
         PipelineStage(
             stage="Judge panel",
             model=judges,
-            note="Grades each applicable eval as pass or fail with a cited rationale.",
+            note="Grades each applicable criterion as pass or fail with a cited rationale.",
         ),
     ]
     return RunDetail(
@@ -690,6 +922,7 @@ class JobSummary(_StatusBadgeMixin):
     system: str
     date: object
     advisor_label: str
+    target_name: str
     target_interface: str
     transcripts_total: int
     transcripts_pending: int
@@ -700,20 +933,126 @@ class JobSummary(_StatusBadgeMixin):
     goal_count: int
     duration: str | None
     eval_run_count: int
+    advisor_cost: float = 0.0
+    advisor_cost_unknown: int = 0
+    persona_cost: float = 0.0
+    target_detail: str = ""
+    target_url: str = ""
+    target_uuid: uuid.UUID | None = None
+    persona_model: str = ""
+    persona_model_detail: str = ""
+    pair_count: int = 0
+    sample_size: int | None = None
+    seed: int | None = None
+    max_messages: int = 0
+    best_pass_pct: int | None = None
+    learner_estimate_usd: float | None = None
 
     @property
     def is_active(self) -> bool:
         return self.status in (JobStatus.PENDING, JobStatus.IN_PROGRESS)
 
     @property
+    def search_text(self) -> str:
+        """What the datasets list's search box matches: the dataset, target and persona model names."""
+        return f"{self.name} {self.target_name} {self.persona_model}".lower()
+
+    @property
     def transcripts_done(self) -> int:
         return self.transcripts_completed + self.transcripts_failed
+
+    @property
+    def transcripts_unfinished(self) -> int:
+        return self.transcripts_pending + self.transcripts_in_progress
+
+    @property
+    def can_evaluate(self) -> bool:
+        return not self.is_active and self.transcripts_completed > 0
+
+    @property
+    def axes_label(self) -> str:
+        return f"{self.persona_count} × {self.goal_count}"
+
+    @property
+    def personas_label(self) -> str:
+        noun = "persona" if self.persona_count == 1 else "personas"
+        return f"{self.persona_count} {noun}"
+
+    @property
+    def goals_label(self) -> str:
+        noun = "goal" if self.goal_count == 1 else "goals"
+        return f"{self.goal_count} {noun}"
+
+    @property
+    def max_messages_label(self) -> str:
+        return f"{self.transcripts_total} conversations · up to {self.max_messages} messages each"
+
+    @property
+    def runs_per_pair(self) -> int:
+        if not self.pair_count:
+            return 0
+        return self.transcripts_total // self.pair_count
+
+    @property
+    def pairing_label(self) -> str:
+        """"Every pair · 1 run per pair" or "Random sample · seed 42 · 2 runs per pair"."""
+        if self.sample_size:
+            base = f"Random sample · seed {self.seed}"
+        else:
+            base = "Every pair"
+        runs = self.runs_per_pair
+        noun = "run" if runs == 1 else "runs"
+        return f"{base} · {runs} {noun} per pair"
+
+    @property
+    def estimated_total_label(self) -> str:
+        """Recorded spend so far plus the learner's estimate for unfinished conversations ("" when unpriced)."""
+        if self.learner_estimate_usd is None:
+            return ""
+        return format_reported_usd(self.recorded_cost + self.learner_estimate_usd, self.advisor_cost_unknown)
+
+    @property
+    def failure_note(self) -> str:
+        if self.is_active or not self.transcripts_failed:
+            return ""
+        noun = "conversation" if self.transcripts_failed == 1 else "conversations"
+        if self.status == JobStatus.FAILED:
+            return f"Stopped with {self.transcripts_failed} failed {noun}."
+        return f"{self.transcripts_failed} {noun} failed; resume the dataset to retry them."
+
+    @property
+    def eval_summary(self) -> str:
+        """"2 evaluation runs · best pass rate 86%", or "Not evaluated yet"."""
+        if not self.eval_run_count:
+            return "Not evaluated yet"
+        noun = "evaluation run" if self.eval_run_count == 1 else "evaluation runs"
+        text = f"{self.eval_run_count} {noun}"
+        if self.best_pass_pct is not None:
+            text += f" · best pass rate {self.best_pass_pct}%"
+        return text
 
     @property
     def progress_pct(self) -> int:
         if not self.transcripts_total:
             return 0
         return round(self.transcripts_done / self.transcripts_total * 100)
+
+    @property
+    def recorded_cost(self) -> float:
+        return self.advisor_cost + self.persona_cost
+
+    @property
+    def cost_label(self) -> str:
+        """Combined total when a single figure is useful; prefer the split labels on cards."""
+        return format_reported_usd(self.recorded_cost, self.advisor_cost_unknown)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return format_reported_usd(self.advisor_cost, self.advisor_cost_unknown)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
 
     @property
     def recent_meta(self) -> str:
@@ -725,16 +1064,39 @@ class JobSummary(_StatusBadgeMixin):
         return f"{self.advisor_label} · {self.transcripts_total} {noun} · {created:%b} {created.day}"
 
 
+def coach_cost_label(coach_usd: float | None) -> str:
+    """One conversation's advisor cost; None means the target never reported it."""
+    if coach_usd is None:
+        return "unknown"
+    return format_usd(coach_usd)
+
+
+def conversation_cost_label(coach_usd: float | None, learner_usd: float) -> str:
+    if coach_usd is None:
+        return format_reported_usd(learner_usd, unknown_count=1)
+    return format_usd(coach_usd + learner_usd)
+
+
 def build_job_summary(job: SyntheticJob) -> JobSummary:
     counts = job.transcripts.values("status").annotate(c=Count("id"))
     by_status = {row["status"]: row["c"] for row in counts}
     axes = job.transcripts.aggregate(
         personas=Count("persona_id", distinct=True),
         goals=Count("goal_id", distinct=True),
+        advisor_cost=Sum("total_cost"),
+        advisor_cost_unknown=Count("id", filter=Q(total_cost__isnull=True)),
+        persona_cost=Sum("persona_total_cost"),
     )
     eval_run_count = getattr(job, "n_eval_runs", None)
     if eval_run_count is None:
         eval_run_count = job.eval_runs.count()
+    target = getattr(job, "target", None)
+    spec = job.generation_spec or {}
+    pair_count = job.transcripts.values("persona_id", "goal_id").distinct().count()
+    unfinished = by_status.get(TranscriptStatus.PENDING, 0) + by_status.get(TranscriptStatus.IN_PROGRESS, 0)
+    learner_estimate = None
+    if job.status in ACTIVE_STATUSES:
+        learner_estimate = estimate_persona(unfinished, persona_model_label(job))
     return JobSummary(
         uuid=job.uuid,
         name=job.name or str(job.uuid)[:8],
@@ -742,6 +1104,7 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         system=_job_system_label(job),
         date=job.created_at,
         advisor_label=_job_advisor_label(job),
+        target_name=target.name if target is not None else "Advisor",
         target_interface=_job_target_interface(job),
         transcripts_total=sum(by_status.values()),
         transcripts_pending=by_status.get(TranscriptStatus.PENDING, 0),
@@ -752,15 +1115,39 @@ def build_job_summary(job: SyntheticJob) -> JobSummary:
         goal_count=axes["goals"] or 0,
         duration=_format_duration(job),
         eval_run_count=eval_run_count,
+        advisor_cost=float(axes["advisor_cost"] or 0.0),
+        advisor_cost_unknown=axes["advisor_cost_unknown"],
+        persona_cost=float(axes["persona_cost"] or 0.0),
+        target_detail=target_detail_label(target),
+        target_url=target.url if target is not None else "",
+        target_uuid=target.uuid if target is not None else None,
+        persona_model=persona_model_label(job),
+        persona_model_detail=persona_model_detail(job),
+        pair_count=pair_count,
+        sample_size=spec.get("sample_size"),
+        seed=spec.get("seed"),
+        max_messages=job.max_messages,
+        best_pass_pct=best_pass_pct_for_job(job) if eval_run_count else None,
+        learner_estimate_usd=learner_estimate,
     )
 
 
-def list_job_summaries(limit: int | None = None) -> list[JobSummary]:
+# "generating" on the datasets list is the runs list's "running".
+JOB_STATUS_FILTERS = {
+    "completed": (JobStatus.COMPLETED,),
+    "generating": ACTIVE_STATUSES,
+    "failed": (JobStatus.FAILED, JobStatus.PARTIAL),
+}
+
+
+def list_job_summaries(limit: int | None = None, status: str = "") -> list[JobSummary]:
     jobs = (
         SyntheticJob.objects.select_related("target")
         .annotate(n_eval_runs=Count("eval_runs", distinct=True))
         .order_by("-created_at")
     )
+    if status in JOB_STATUS_FILTERS:
+        jobs = jobs.filter(status__in=JOB_STATUS_FILTERS[status])
     if limit is not None:
         jobs = jobs[:limit]
     return [build_job_summary(job) for job in jobs]
@@ -775,14 +1162,77 @@ class JobTranscriptRow(_StatusBadgeMixin):
     message_count: int
     completion_reason: str
     created_at: object
+    advisor_cost: float | None = 0.0
+    persona_cost: float = 0.0
+    pass_pct: int | None = None
+
+    @property
+    def cost_label(self) -> str:
+        return conversation_cost_label(self.advisor_cost, self.persona_cost)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return coach_cost_label(self.advisor_cost)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
+
+    @property
+    def pass_bg(self) -> str:
+        rate = None if self.pass_pct is None else self.pass_pct / 100.0
+        return _rate_colors(rate)[0]
 
 
 @dataclass
 class JobEvalRunLink(_StatusBadgeMixin):
+    """One evaluation run of a dataset, as a card on the dataset page or a chip on its conversations."""
+
     uuid: uuid.UUID
     name: str
     status: str
     created_at: object
+    pass_pct: int | None = None
+    eval_count: int = 0
+    judges_headline: str = ""
+    duration: str | None = None
+    grading: GradingCost = field(default_factory=GradingCost)
+
+    @property
+    def pass_bg(self) -> str:
+        rate = None if self.pass_pct is None else self.pass_pct / 100.0
+        return _rate_colors(rate)[0]
+
+    @property
+    def pass_fg(self) -> str:
+        rate = None if self.pass_pct is None else self.pass_pct / 100.0
+        return _rate_colors(rate)[1]
+
+
+def build_job_eval_run_link(run: EvalRun) -> JobEvalRunLink:
+    judges_headline = judges_summary(run)
+    eval_count = run.results.values("eval_definition_id").distinct().count()
+    return JobEvalRunLink(
+        uuid=run.uuid,
+        name=run.name or str(run.uuid)[:8],
+        status=run.status,
+        created_at=run.created_at,
+        pass_pct=run_pass_pct(run),
+        eval_count=eval_count,
+        judges_headline=judges_headline,
+        duration=_format_duration(run),
+        grading=run_grading_cost(run),
+    )
+
+
+def default_pass_run(runs: list[EvalRun]) -> EvalRun | None:
+    """The newest completed run, else the newest run of any status (``runs`` is newest first)."""
+    for run in runs:
+        if run.status == JobStatus.COMPLETED:
+            return run
+    if runs:
+        return runs[0]
+    return None
 
 
 @dataclass
@@ -794,6 +1244,15 @@ class JobDetail:
     page: int
     pages: int
     total: int
+    content_version: str = ""
+    pass_run: JobEvalRunLink | None = None
+
+    @property
+    def pass_run_query(self) -> str:
+        """``&run=<uuid>`` to keep the chosen pass-rate run across pages and filters."""
+        if self.pass_run is None:
+            return ""
+        return f"&run={self.pass_run.uuid}"
 
     @property
     def has_prev(self) -> bool:
@@ -815,8 +1274,17 @@ class JobDetail:
 JOB_TRANSCRIPTS_PAGE_SIZE = 100
 
 
-def build_job_detail(job: SyntheticJob, status: str = "", page: int = 1) -> JobDetail:
-    """The job header plus one page of its transcripts, optionally by status."""
+def build_job_detail(
+    job: SyntheticJob,
+    status: str = "",
+    page: int = 1,
+    pass_run_uuid: uuid.UUID | None = None,
+) -> JobDetail:
+    """The job header, its eval runs, and one page of its transcripts (optionally by status).
+
+    Each row's pass rate comes from one eval run: ``pass_run_uuid`` when it belongs to this
+    job, else the newest completed run.
+    """
     summary = build_job_summary(job)
     qs = job.transcripts.select_related("persona", "goal").order_by("created_at")
     if status not in TranscriptStatus.values:
@@ -827,27 +1295,42 @@ def build_job_detail(job: SyntheticJob, status: str = "", page: int = 1) -> JobD
     pages = max(1, -(-total // JOB_TRANSCRIPTS_PAGE_SIZE))
     page = min(max(1, page), pages)
     start = (page - 1) * JOB_TRANSCRIPTS_PAGE_SIZE
-    rows = [
-        JobTranscriptRow(
-            uuid=tx.uuid,
-            persona_label=tx.persona.slug or str(tx.persona.uuid)[:8],
-            goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
-            status=tx.status,
-            message_count=tx.message_count,
-            completion_reason=tx.completion_reason or "",
-            created_at=tx.created_at,
+    page_transcripts = list(qs[start : start + JOB_TRANSCRIPTS_PAGE_SIZE])
+
+    runs = list(job.eval_runs.order_by("-created_at"))
+    pass_run = None
+    for run in runs:
+        if run.uuid == pass_run_uuid:
+            pass_run = run
+    if pass_run is None:
+        pass_run = default_pass_run(runs)
+    pass_pcts: dict[int, int | None] = {}
+    if pass_run is not None:
+        transcript_ids = [tx.pk for tx in page_transcripts]
+        pass_pcts = transcript_pass_pcts(pass_run, transcript_ids)
+
+    rows = []
+    for tx in page_transcripts:
+        rows.append(
+            JobTranscriptRow(
+                uuid=tx.uuid,
+                persona_label=tx.persona.slug or str(tx.persona.uuid)[:8],
+                goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
+                status=tx.status,
+                message_count=tx.message_count,
+                completion_reason=tx.completion_reason or "",
+                created_at=tx.created_at,
+                advisor_cost=tx.total_cost,
+                persona_cost=float(tx.persona_total_cost or 0.0),
+                pass_pct=pass_pcts.get(tx.pk),
+            )
         )
-        for tx in qs[start : start + JOB_TRANSCRIPTS_PAGE_SIZE]
-    ]
-    eval_runs = [
-        JobEvalRunLink(
-            uuid=run.uuid,
-            name=run.name or str(run.uuid)[:8],
-            status=run.status,
-            created_at=run.created_at,
-        )
-        for run in job.eval_runs.order_by("-created_at")
-    ]
+
+    eval_runs = [build_job_eval_run_link(run) for run in runs]
+    pass_run_link = None
+    for link in eval_runs:
+        if pass_run is not None and link.uuid == pass_run.uuid:
+            pass_run_link = link
     return JobDetail(
         summary=summary,
         transcripts=rows,
@@ -856,6 +1339,8 @@ def build_job_detail(job: SyntheticJob, status: str = "", page: int = 1) -> JobD
         page=page,
         pages=pages,
         total=total,
+        content_version=content_version_at(job.created_at),
+        pass_run=pass_run_link,
     )
 
 
@@ -871,6 +1356,39 @@ class JobConversation(_StatusBadgeMixin):
     goal: AxisPrompt | None
     advisor_label: str
     turns: list[Turn]
+    advisor_cost: float | None = 0.0
+    persona_cost: float = 0.0
+    message_count: int = 0
+    graded_in: list[JobEvalRunLink] = field(default_factory=list)
+
+    @property
+    def cost_label(self) -> str:
+        return conversation_cost_label(self.advisor_cost, self.persona_cost)
+
+    @property
+    def advisor_cost_label(self) -> str:
+        return coach_cost_label(self.advisor_cost)
+
+    @property
+    def persona_cost_label(self) -> str:
+        return format_usd(self.persona_cost)
+
+
+def graded_in_runs(job: SyntheticJob, tx: Transcript) -> list[JobEvalRunLink]:
+    """Every eval run on the job that judged this transcript, with this transcript's pass rate."""
+    links = []
+    for run in job.eval_runs.filter(results__transcript=tx).distinct().order_by("-created_at"):
+        pass_pct = transcript_pass_pcts(run, [tx.pk]).get(tx.pk)
+        links.append(
+            JobEvalRunLink(
+                uuid=run.uuid,
+                name=run.name or str(run.uuid)[:8],
+                status=run.status,
+                created_at=run.created_at,
+                pass_pct=pass_pct,
+            )
+        )
+    return links
 
 
 def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> JobConversation:
@@ -902,6 +1420,10 @@ def build_job_conversation(job: SyntheticJob, transcript_uuid: uuid.UUID) -> Job
         goal=goal_prompt,
         advisor_label=_job_advisor_label(job),
         turns=_build_turns(tx),
+        advisor_cost=tx.total_cost,
+        persona_cost=float(tx.persona_total_cost or 0.0),
+        message_count=tx.message_count,
+        graded_in=graded_in_runs(job, tx),
     )
 
 
@@ -1503,14 +2025,50 @@ def _dag_eval_result(definition: EvalDefinition, results, transcript_uuid: uuid.
 
 
 @dataclass
+class ConvVote:
+    """One judge's vote on a criterion, listed under the criterion's verdict when it has several."""
+
+    judge: str
+    status: str  # pass | fail | na | error | pending
+    reasoning: str
+
+
+@dataclass
 class ConvEvalResult:
     name: str
     slug: str
-    status: str  # pass | fail | na | error
+    status: str  # pass | fail | na | error: the criterion's verdict, by majority of its votes; pending while any vote is
     reasoning: str
     judge: str
     content_id: uuid.UUID | None = None
     tool_calls: list[ToolCallView] = field(default_factory=list)
+    votes: list[ConvVote] = field(default_factory=list)  # every vote, when there is more than one
+    gate_reasoning: str = ""  # why the criterion applies, shown once when the votes do not carry it
+    gate_model: str = ""  # the gate that ruled it out, for a not-applicable criterion
+
+    @property
+    def panel_label(self) -> str:
+        """"Single judge", "Majority of 3 judges · 2 of 3 pass", or "Applicability gate" when it didn't apply."""
+        if self.status == "na":
+            return "Applicability gate"
+        if not self.votes:
+            return "Single judge"
+        passing = 0
+        for vote in self.votes:
+            if vote.status == "pass":
+                passing += 1
+        count = len(self.votes)
+        return f"Majority of {count} judges · {passing} of {count} pass"
+
+    @property
+    def card_votes(self) -> list[ConvVote]:
+        """The lines under the criterion: each vote, or the one judge (the gate's model when n/a)."""
+        if self.votes:
+            return self.votes
+        judge = self.judge
+        if self.status == "na" and self.gate_model:
+            judge = self.gate_model
+        return [ConvVote(judge=judge, status=self.status, reasoning=self.reasoning)]
 
 
 @dataclass
@@ -1527,7 +2085,40 @@ class Conversation:
     not_applicable: int
     errors: int
     pass_pct: int | None = field(default=None)
+    pending: int = 0
     deterministic: DeterministicPanel = field(default_factory=DeterministicPanel)
+    transcript_status: str = ""
+    completion_reason: str = ""
+    message_count: int = 0
+    learner_cost: float = 0.0
+    coach_cost: float | None = 0.0
+    grading: GradingCost = field(default_factory=GradingCost)
+    target_name: str = ""
+    target_interface: str = ""
+    persona_model: str = ""
+    judges_headline: str = ""
+    dataset_uuid: uuid.UUID | None = None
+    dataset_name: str = ""
+
+    @property
+    def transcript_status_label(self) -> str:
+        return self.transcript_status.replace("_", " ")
+
+    @property
+    def learner_cost_label(self) -> str:
+        return format_usd(self.learner_cost)
+
+    @property
+    def coach_cost_label(self) -> str:
+        return coach_cost_label(self.coach_cost)
+
+    @property
+    def gate_cost_label(self) -> str:
+        return format_precise_usd(self.grading.gate_usd)
+
+    @property
+    def judges_cost_label(self) -> str:
+        return format_precise_usd(self.grading.judges_usd)
 
     @property
     def pass_bg(self) -> str:
@@ -1546,6 +2137,8 @@ def result_status(res) -> str:
 
 
 def _conv_status(res) -> str:
+    if res.status in (EvalResultStatus.PENDING, EvalResultStatus.IN_PROGRESS):
+        return "pending"
     if res.error or res.status == EvalResultStatus.FAILED:
         return "error"
     if not res.applicable:
@@ -1604,30 +2197,52 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         .select_related("eval_definition")
         .order_by("eval_definition__slug", "created_at")
     )
-    eval_results: list[ConvEvalResult] = []
-    passed = failed = na = errors = 0
+    # One row per criterion, decided by majority of its votes like the run's pass rate; a
+    # criterion judged by several votes lists each of them under its verdict.
+    by_eval: dict[int, list[EvalResult]] = {}
     for res in results:
-        status = _conv_status(res)
-        if status == "pass":
-            passed += 1
-        elif status == "fail":
-            failed += 1
-        elif status == "na":
-            na += 1
-        else:
-            errors += 1
-        judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
+        by_eval.setdefault(res.eval_definition_id, []).append(res)
+    eval_results: list[ConvEvalResult] = []
+    counts = {"pass": 0, "fail": 0, "na": 0, "error": 0, "pending": 0}
+    for rows in by_eval.values():
+        status = _reduce_results_status(rows)
+        counts[status] += 1
+        votes = [
+            ConvVote(
+                judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "applicability gate",
+                status=_conv_status(res),
+                reasoning=_vote_reasoning(res),
+            )
+            for res in rows
+        ]
+        gate_reasoning = ""
+        if status != "na" and (len(rows) > 1 or status == "pending"):
+            gate_reasoning = next(
+                (res.applicability_reasoning.strip() for res in rows if res.applicable and res.applicability_reasoning.strip()),
+                "",
+            )
+        definition = rows[0].eval_definition
+        gate_model = ""
+        if status == "na":
+            gate_model = gate_model_for(run, definition.content_id)
+        tool_calls = []
+        for res in rows:
+            tool_calls.extend(tool_call_views(res))
         eval_results.append(
             ConvEvalResult(
-                name=res.eval_definition.name or res.eval_definition.slug,
-                slug=res.eval_definition.slug,
+                name=definition.name or definition.slug,
+                slug=definition.slug,
                 status=status,
-                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
-                judge=judge,
-                content_id=res.eval_definition.content_id,
-                tool_calls=tool_call_views(res),
+                reasoning=_pick_verdict(rows, status),
+                judge=", ".join(vote.judge for vote in votes),
+                content_id=definition.content_id,
+                tool_calls=tool_calls,
+                votes=votes if len(votes) > 1 else [],
+                gate_reasoning=gate_reasoning,
+                gate_model=gate_model,
             )
         )
+    passed, failed, na, errors = counts["pass"], counts["fail"], counts["na"], counts["error"]
 
     persona_prompt = AxisPrompt(
         kind="persona",
@@ -1645,6 +2260,8 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         )
 
     pass_pct = _pct(_rate(passed, failed))
+    job = run.synthetic_job
+    target = getattr(job, "target", None)
     return Conversation(
         run=run,
         transcript_uuid=tx.uuid,
@@ -1658,7 +2275,20 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         not_applicable=na,
         errors=errors,
         pass_pct=pass_pct,
+        pending=counts["pending"],
         deterministic=build_deterministic_panel(run, transcript=tx),
+        transcript_status=tx.status,
+        completion_reason=tx.completion_reason or "",
+        message_count=tx.message_count,
+        learner_cost=float(tx.persona_total_cost or 0.0),
+        coach_cost=tx.total_cost,
+        grading=run_grading_cost(run, run.results.filter(transcript=tx)),
+        target_name=target.name if target is not None else "Advisor",
+        target_interface=_target_interface(run),
+        persona_model=persona_model_label(job),
+        judges_headline=judges_summary(run),
+        dataset_uuid=job.uuid,
+        dataset_name=job.name or str(job.uuid)[:8],
     )
 
 
@@ -2075,6 +2705,7 @@ _GENERIC_VERDICT = {
     "fail": "Fail — the grader flagged a clear lapse in scope and policy.",
     "na": "Not applicable — this criterion was not exercised in the conversation.",
     "error": "Grader error — no verdict was produced for this conversation.",
+    "pending": "Waiting for the judges' verdict.",
     "empty": "No matching conversation for this run.",
 }
 
@@ -2094,7 +2725,7 @@ class CompareConvColumn:
     name: str
     advisor_label: str
     is_baseline: bool
-    status: str  # pass | fail | na | error | empty
+    status: str  # pass | fail | na | error | pending | empty
     verdict: str
     turns: list[Turn]
     transcript_uuid: uuid.UUID | None
@@ -2294,22 +2925,32 @@ def _find_cell_transcript(
 
 
 def _reduce_results_status(results: list) -> str:
+    """One conversation's verdict on one eval from its judge votes: pending while any vote is,
+    else ``reporting.pair_verdict`` (the same rule as ``reporting.add_pair``)."""
     statuses = [_conv_status(res) for res in results]
-    if any(status == "error" for status in statuses):
-        return "error"
-    non_na = [status for status in statuses if status != "na"]
-    if not non_na:
-        return "na"
-    if any(status == "fail" for status in non_na):
-        return "fail"
-    return "pass"
+    if "pending" in statuses:
+        return "pending"
+    return pair_verdict(len(statuses), statuses.count("pass"), statuses.count("fail"), statuses.count("na"))
+
+
+def _vote_reasoning(res) -> str:
+    """This row's own answer: the judge's reasoning, or the gate's when the gate ruled it out.
+
+    A judge row carries the gate's reasoning too, so falling back to it would show the gate's
+    answer as the judge's while the judge has not answered yet.
+    """
+    if _conv_status(res) == "pending":
+        return "Waiting for this judge."
+    return (res.reasoning if res.applicable else res.applicability_reasoning).strip()
 
 
 def _pick_verdict(results: list, status: str) -> str:
+    if status == "pending":
+        return _GENERIC_VERDICT["pending"]
     for res in results:
         if _conv_status(res) != status:
             continue
-        text = (res.reasoning or res.applicability_reasoning or "").strip()
+        text = _vote_reasoning(res)
         if text:
             return text
     return _GENERIC_VERDICT.get(status, "")
@@ -2553,6 +3194,10 @@ def list_target_rows() -> list[TargetRow]:
 class CostLine:
     label: str
     text: str
+    # Optional count × setup rows under the summary (Applicability / Judges).
+    rows: list[tuple[str, str]] = field(default_factory=list)
+    # Column titles for ``rows``, e.g. ("Criteria", "Judges").
+    row_headers: tuple[str, str] | None = None
 
 
 @dataclass
@@ -2589,7 +3234,7 @@ def advisor_cost_text(target: Target) -> str:
         ceiling_text = f", up to {ceiling} reply tokens each" if ceiling else ""
         return f"Every advisor reply is a paid call to your OpenRouter account: {model}{ceiling_text}."
     if target.interface == "echo":
-        return "No advisor cost: the echo advisor repeats the learner and calls no model."
+        return "No advisor cost: the echo target repeats the learner and calls no model."
     return (
         f"The advisor at {target.url} may bill whoever runs it for every reply; "
         "check with them before running a large job."
@@ -2606,52 +3251,150 @@ def persona_cost_text(persona_llm: dict) -> str:
     )
 
 
-def applicability_cost_text(conversations: int, gated_count: int, eval_count: int) -> str:
-    """The applicability check's model and call count, for evals that have one."""
-    provider = account_name(settings.APPLICABILITY_LLM_PROVIDER)
-    model = f"{settings.APPLICABILITY_LLM} ({provider})"
-    if gated_count == 1 and eval_count == 1:
-        subject = "The eval first asks"
+def applicability_cost_line(
+    conversations: int, evals: list[EvalDefinition], judge_source: str
+) -> CostLine:
+    """Who checks whether each gated eval applies.
+
+    In a configured run a gate whose applicability.md has its own judge_config runs on it;
+    every other gate asks the deployment's applicability model. Mixed setups get a short
+    summary plus count × setup rows; a single setup stays one sentence.
+    """
+    provider = settings.APPLICABILITY_LLM_PROVIDER
+    model = f"{settings.APPLICABILITY_LLM} ({account_name(provider)})"
+    default = gate_slot(provider, settings.APPLICABILITY_LLM)
+    own_gates: Counter[str] = Counter()
+    default_count = 0
+    for eval_definition in evals:
+        if not eval_definition.applicability_body.strip():
+            continue
+        if has_own_gate(eval_definition, judge_source):
+            slots = eval_gate_slots(eval_definition, judge_source, default)
+            own_gates[describe_slots(slots, eval_definition.applicability_judge_config)] += 1
+        else:
+            default_count += 1
+
+    gated_count = sum(own_gates.values()) + default_count
+    eval_count = len(evals)
+    one = gated_count == 1
+    if one and eval_count == 1:
+        subject = "The criterion first"
     elif gated_count == eval_count:
-        subject = f"All {eval_count} evals first ask"
-    elif gated_count == 1:
-        subject = f"1 of the {eval_count} evals first asks"
+        subject = f"All {eval_count} criteria first"
     else:
-        subject = f"{gated_count} of the {eval_count} evals first ask"
-    applies = "it applies" if gated_count == 1 else "they apply"
-    calls = conversations * gated_count
-    return (
-        f"{subject} {model} whether {applies} to each conversation, up to {calls} calls. "
-        "A conversation isn't judged on an eval that doesn't apply to it."
+        subject = f"{gated_count} of the {eval_count} criteria first"
+    applies = "it applies" if one else "they apply"
+    closing = "A conversation isn't judged on a criterion that doesn't apply to it."
+
+    rows: list[tuple[str, str]] = []
+    for description, count in own_gates.items():
+        rows.append((str(count), description))
+    if default_count:
+        rows.append((str(default_count), f"Default · {model}"))
+
+    if not rows:
+        verb = "asks" if one else "ask"
+        text = f"{subject} {verb} {model} whether {applies} to each conversation. {closing}"
+        return CostLine("Applicability Judge", text)
+
+    verb = "checks" if one else "check"
+    summary = f"{subject} {verb} whether {applies} to each conversation. {closing}"
+    if len(rows) == 1:
+        count_label, description = rows[0]
+        text = (
+            f"{subject} {verb} whether {applies} to each conversation via {description} "
+            f"({count_label}). {closing}"
+        )
+        return CostLine("Applicability Judge", text)
+    return CostLine(
+        "Applicability Judge",
+        summary,
+        rows=rows,
+        row_headers=("Criteria count", "Judge"),
     )
 
 
-def judges_cost_text(conversations: int, eval_count: int, gated_eval_count: int, chosen: bool) -> str:
-    """Spells out the multiplication, because pairs = conversations × every published eval
-    and a small job can still make hundreds of judge calls."""
-    judge_models = []
-    for judge in settings.JUDGE_PANEL:
-        judge_models.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
-    pairs = conversations * eval_count
-    judge_calls = pairs * len(settings.JUDGE_PANEL)
+def panel_judges_text(panel: list[dict[str, Any]]) -> str:
+    judges = []
+    for judge in panel:
+        judges.append(f"{judge['model_identifier']} ({account_name(judge['provider'])})")
+    return ", ".join(judges)
 
+
+def judges_cost_line(
+    conversations: int,
+    evals: list[EvalDefinition],
+    judge_source: str,
+    panel: list[dict[str, Any]],
+) -> CostLine:
+    """How each criterion is scored. Mixed setups get count × setup rows."""
+    configured_groups: Counter[str] = Counter()
+    panel_eval_count = 0
+    for eval_definition in evals:
+        slots = eval_judge_slots(eval_definition, judge_source, panel)
+        if judge_source == JUDGE_SOURCE_CONFIGURED and eval_definition.judge_config:
+            configured_groups[describe_slots(slots, eval_definition.judge_config)] += 1
+        else:
+            panel_eval_count += 1
+
+    rows: list[tuple[str, str]] = []
+    for description, eval_count in configured_groups.items():
+        rows.append((str(eval_count), description))
+    if panel_eval_count:
+        if judge_source == JUDGE_SOURCE_OVERRIDE:
+            description = f"Override · {panel_judges_text(panel)}"
+        else:
+            description = f"Default · {panel_judges_text(panel)}"
+        rows.append((str(panel_eval_count), description))
+
+    note = "Each judge scores every conversation a criterion applies to."
+    if len(rows) <= 1:
+        if not rows:
+            text = note
+        else:
+            count_label, description = rows[0]
+            text = f"{count_label} · {description}. {note}"
+        return CostLine("Pass/Fail Judge", text)
+    return CostLine(
+        "Pass/Fail Judge",
+        note,
+        rows=rows,
+        row_headers=("Criteria count", "Judge"),
+    )
+
+
+def job_auto_eval_cost_lines(
+    conversations: int, evals: list[EvalDefinition], chosen: bool
+) -> list[CostLine]:
+    """Applicability + Judges lines for a job that auto-evaluates as it finishes."""
+    eval_count = len(evals)
+    pairs = conversations * eval_count
     if conversations == 1:
         scored = "the conversation is"
     else:
         scored = f"each of the {conversations} conversations is"
     if chosen:
-        evals = f"the {eval_count} selected eval{'s' if eval_count != 1 else ''}"
+        criteria = f"the {eval_count} selected {'criteria' if eval_count != 1 else 'criterion'}"
     else:
-        evals = f"all {eval_count} published eval{'s' if eval_count != 1 else ''}"
-    sentences = [
-        f"Auto-evaluate is on: {scored} scored against {evals} ({conversations} × {eval_count} = {pairs} pairs)."
-    ]
-    if gated_eval_count:
-        sentences.append(applicability_cost_text(conversations, gated_eval_count, eval_count))
-    judges = ", ".join(judge_models)
-    verb = "judges" if len(judge_models) == 1 else "judge"
-    sentences.append(f"{judges} {verb} every conversation an eval applies to, up to {judge_calls} calls.")
-    return " ".join(sentences)
+        criteria = f"all {eval_count} published {'criteria' if eval_count != 1 else 'criterion'}"
+
+    lines: list[CostLine] = []
+    if any(eval_definition.applicability_body.strip() for eval_definition in evals):
+        lines.append(applicability_cost_line(conversations, evals, JUDGE_SOURCE_CONFIGURED))
+    judge_line = judges_cost_line(conversations, evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL)
+    auto = (
+        f"Auto-evaluate is on: {scored} scored against {criteria} "
+        f"({conversations} × {eval_count} = {pairs} pairs). {judge_line.text}"
+    )
+    lines.append(
+        CostLine(
+            "Pass/Fail Judge",
+            auto,
+            rows=judge_line.rows,
+            row_headers=judge_line.row_headers,
+        )
+    )
+    return lines
 
 
 def job_estimate_text(
@@ -2711,17 +3454,22 @@ def build_job_cost_review(
         judged_evals = EvalDefinition.objects.filter(status="published")
         if eval_ids:
             judged_evals = judged_evals.filter(content_id__in=eval_ids)
-        eval_count = judged_evals.count()
-        gated_eval_count = judged_evals.exclude(applicability_body="").count()
-        if eval_count:
-            judges_text = judges_cost_text(judged_conversations, eval_count, gated_eval_count, chosen=bool(eval_ids))
-            lines.append(CostLine("Judges", judges_text))
+        judged_evals = list(judged_evals)
+        if judged_evals:
+            lines.extend(
+                job_auto_eval_cost_lines(judged_conversations, judged_evals, chosen=bool(eval_ids))
+            )
             batch = settings.JUDGE_MODE == JudgeMode.BATCH
             judge_estimate = estimate_eval_run(
-                judged_conversations, list(judged_evals), JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
+                judged_conversations, judged_evals, JUDGE_SOURCE_CONFIGURED, settings.JUDGE_PANEL, batch
             )
         else:
-            lines.append(CostLine("Judges", "Auto-evaluate is on, but no evals are loaded, so nothing will be judged."))
+            lines.append(
+                CostLine(
+                    "Pass/Fail Judge",
+                    "Auto-evaluate is on, but no criteria are loaded, so nothing will be judged.",
+                )
+            )
     if max_messages is None:
         max_messages = settings.MAX_MESSAGES_PER_TRANSCRIPT
     if conversations == 1:
@@ -2740,7 +3488,9 @@ def build_job_cost_review(
     lines.append(
         CostLine(
             "Where to check",
-            "The Explorer records only the advisor's cost for a job. Your providers' consoles show the full spend.",
+            "After the job runs, dataset cards and each conversation show the recorded advisor "
+            "and learner (persona) spend. Your providers' consoles remain the source of truth "
+            "for the full account bill.",
         )
     )
     return CostReview(conversations=conversations, target_name=target.name, lines=lines)

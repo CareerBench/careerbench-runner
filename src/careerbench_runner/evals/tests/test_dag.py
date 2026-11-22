@@ -23,9 +23,11 @@ from careerbench_runner.evals.dag.refs import fill_template, holds, render, reso
 from careerbench_runner.evals.dag.spec import SpecError, parse_spec, read_spec
 from careerbench_runner.evals.dag.steps import Slot, StepError, StepResult, build_questions
 from careerbench_runner.evals.services import EvalPairExecutor, EvalRunBuilder
+from careerbench_runner.evals.token_updates import cost_for_usage
 from careerbench_runner.jobs.enums import JobStatus, JudgeMode, TranscriptStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Transcript
 from careerbench_runner.llm.fastino_client import DecisionModelError, FastinoClient, normalize_answer
+from careerbench_runner.llm.usage import LLMUsage
 from careerbench_runner.targets.models import Target
 
 OBJECT = {"type": "object"}
@@ -407,7 +409,7 @@ class ToolStepTests(SimpleTestCase):
             self.run_step(FakeToolClient(fail_on_welder))
         self.assertEqual([call["is_error"] for call in raised.exception.tool_calls], [False, True])
 
-    @override_settings(DAG_TOOL_TIMEOUT_S=0.05, DAG_TOOL_MAX_ATTEMPTS=1)
+    @override_settings(DAG_TOOL_TIMEOUT_S=0.05, DAG_TOOL_MAX_ATTEMPTS=1, DAG_TOOL_CALL_PACE_S=0)
     def test_a_slow_server_is_a_step_error(self) -> None:
         async def slow(tool, arguments):
             await asyncio.sleep(1)
@@ -470,13 +472,13 @@ class FakeStep(dag_steps.StepType):
 
 
 class ExecutorTests(SimpleTestCase):
-    def run_with(self, table, slots=(SLOT_A, SLOT_B)):
+    def run_with(self, table, slots=(SLOT_A, SLOT_B), spec=None):
         calls: list = []
         fake = FakeStep(table, calls)
         types = dict(dag_steps.registry._types)
         try:
             dag_steps.registry._types.update(llm=fake, decision=fake)
-            outcomes = async_to_sync(run_pair)(parse_spec(stored_spec()), "T", list(slots), "v1")
+            outcomes = async_to_sync(run_pair)(parse_spec(spec or stored_spec()), "T", list(slots), "v1")
         finally:
             dag_steps.registry._types.clear()
             dag_steps.registry._types.update(types)
@@ -491,8 +493,36 @@ class ExecutorTests(SimpleTestCase):
         for outcome in outcomes:
             self.assertEqual((outcome.applicable, outcome.passed, outcome.reasoning, outcome.error), (True, True, "1/1 tied", ""))
         self.assertEqual(outcomes[0].tool_calls()[0]["step"], "gate")
-        self.assertEqual(outcomes[0].usage(), {"input_tokens": 30, "output_tokens": 3})
+        self.assertEqual(outcomes[0].usage(include_shared=True), LLMUsage(input_tokens=30, output_tokens=3))
+        self.assertEqual(outcomes[1].usage(include_shared=False), LLMUsage(input_tokens=20, output_tokens=2))
         self.assertEqual(outcomes[0].details()["steps"]["score"]["status"], RAN)
+        self.assertTrue(outcomes[1].details()["steps"]["gate"]["shared"])
+        self.assertNotIn("shared", outcomes[1].details()["steps"]["extract"])
+
+    def test_each_step_is_priced_on_the_model_it_ran_on(self) -> None:
+        spec = stored_spec(**{"steps.gate.model": "anthropic/claude-haiku-4-5"})
+        slot = Slot(provider="anthropic", model="claude-sonnet-4-6")
+        outcomes, _calls = self.run_with(
+            {"gate": {"applicable": True}, "extract": {"advice": [{"id": 1}]}, "tied": self.TIED}, slots=(slot,), spec=spec
+        )
+        steps = outcomes[0].steps
+        one_call = LLMUsage(input_tokens=10, output_tokens=1)
+        self.assertAlmostEqual(steps["gate"].cost_usd, cost_for_usage(one_call, "claude-haiku-4-5"))
+        self.assertAlmostEqual(steps["extract"].cost_usd, cost_for_usage(one_call, "claude-sonnet-4-6"))
+        self.assertNotAlmostEqual(steps["gate"].cost_usd, steps["extract"].cost_usd)
+        self.assertFalse(steps["gate"].unpriced)
+        self.assertEqual(steps["score"].cost_usd, 0.0)
+        shared_cost = outcomes[0].cost(include_shared=True) - outcomes[0].cost(include_shared=False)
+        self.assertAlmostEqual(shared_cost, steps["gate"].cost_usd)
+
+    def test_a_model_without_a_price_is_flagged_unpriced(self) -> None:
+        spec = stored_spec(**{"steps.tied.model": "fastino/gliner-x"})
+        outcomes, _calls = self.run_with(
+            {"gate": {"applicable": True}, "extract": {"advice": [{"id": 1}]}, "tied": self.TIED}, slots=(SLOT_A,), spec=spec
+        )
+        tied = outcomes[0].steps["tied"]
+        self.assertEqual((tied.cost_usd, tied.unpriced), (0.0, True))
+        self.assertTrue(outcomes[0].details()["steps"]["tied"]["unpriced"])
 
     def test_a_skipped_branch_is_not_applicable_with_the_gates_reasoning(self) -> None:
         outcomes, calls = self.run_with({"gate": {"applicable": False, "reasoning": "No job named"}})
@@ -550,10 +580,15 @@ class PairExecutionTests(DagEvalFixture, TestCase):
 
     def outcome(self, **fields):
         from careerbench_runner.evals.dag.executor import DagOutcome, StepRun
-        steps = {"gate": StepRun(type="llm", status=RAN, output={"applicable": True},
-                                 tool_calls=[{"server": "ref", "tool": "lookup", "input": {}, "result": "r", "is_error": False}],
-                                 usage={"input_tokens": 50, "output_tokens": 5})}
-        return DagOutcome(**{"applicable": True, "passed": True, "reasoning": "2/3 tied", "steps": steps, **fields})
+        steps = {
+            "gate": StepRun(type="llm", status=RAN, output={"applicable": True},
+                            tool_calls=[{"server": "ref", "tool": "lookup", "input": {}, "result": "r", "is_error": False}],
+                            usage={"input_tokens": 50, "cache_read_input_tokens": 30, "output_tokens": 5}, cost_usd=0.01),
+            "extract": StepRun(type="llm", status=RAN, output={"advice": []},
+                               usage={"input_tokens": 20, "output_tokens": 2}, cost_usd=0.002),
+        }
+        defaults = {"applicable": True, "passed": True, "reasoning": "2/3 tied", "steps": steps, "shared": frozenset({"gate"})}
+        return DagOutcome(**{**defaults, **fields})
 
     def test_one_row_per_slot_with_the_steps_and_tokens(self) -> None:
         mock, rows = self.execute([self.outcome(), self.outcome(passed=False, reasoning="1/3 tied")])
@@ -563,7 +598,20 @@ class PairExecutionTests(DagEvalFixture, TestCase):
         self.assertEqual([(r.vote_index, r.passed, r.reasoning) for r in rows], [(0, True, "2/3 tied"), (1, False, "1/3 tied")])
         self.assertEqual(rows[0].details["steps"]["gate"]["output"], {"applicable": True})
         self.assertEqual(rows[0].tool_calls[0]["step"], "gate")
-        self.assertEqual((rows[0].prompt_tokens, rows[0].completion_tokens), (50, 5))
+        self.assertEqual((rows[0].judge_prompt_tokens, rows[0].judge_completion_tokens), (70, 7))
+
+    def test_shared_steps_are_billed_only_on_the_first_slots_row(self) -> None:
+        _mock, rows = self.execute([self.outcome(), self.outcome()])
+        first, second = rows
+        self.assertEqual(
+            (first.judge_prompt_tokens, first.judge_cached_tokens, first.judge_completion_tokens), (70, 30, 7)
+        )
+        self.assertEqual(
+            (second.judge_prompt_tokens, second.judge_cached_tokens, second.judge_completion_tokens), (20, 0, 2)
+        )
+        self.assertAlmostEqual(first.total_cost, 0.012)
+        self.assertAlmostEqual(second.total_cost, 0.002)
+        self.assertEqual((first.applicability_cost, second.applicability_cost), (0, 0))
 
     def test_not_applicable_and_errors(self) -> None:
         _mock, rows = self.execute([self.outcome(applicable=False, passed=None, reasoning="No job named"),

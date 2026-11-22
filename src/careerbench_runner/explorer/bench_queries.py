@@ -8,14 +8,17 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import re
 import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import markdown
+import yaml
 from django.conf import settings
 from django.db.models import Model
 from django.http import Http404, QueryDict
@@ -31,6 +34,8 @@ from careerbench_runner.content.models import (
     Persona,
     without_demo,
 )
+
+logger = logging.getLogger(__name__)
 
 KIND_EVALS = "evals"
 KIND_DYNAMIC_EVALS = "dynamic_evals"  # evals declared as steps: their own catalogue, with the evals' labels
@@ -64,26 +69,26 @@ CARD_DIMENSIONS = {
 
 BROWSE_COPY = {
     KIND_EVALS: {
-        "title": "Explore the evals",
+        "title": "Explore the quality criteria",
         "lede": (
-            "Each eval judges one behavior of an AI advisor across a whole conversation with a single LLM "
-            "judge. Filter by career topic, the skill being judged, or how far to trust the judge. Evals that "
-            "judge in steps are under Dynamic."
+            "Each quality criterion judges one behavior of an advisor across a whole conversation with a single "
+            "LLM judge. Filter by career topic, the skill being judged, or how far to trust the judge. Criteria "
+            "that judge in steps are under Dynamic."
         ),
-        "singular": "eval",
-        "with_article": "an eval",
-        "noun": "evals",
+        "singular": "criterion",
+        "plural": "criteria",
+        "with_article": "a criterion",
     },
     KIND_DYNAMIC_EVALS: {
-        "title": "Explore the dynamic evals",
+        "title": "Explore the dynamic criteria",
         "lede": (
-            "Each dynamic eval judges a conversation in steps: model calls that read it and may look things "
+            "Each dynamic criterion judges a conversation in steps: model calls that read it and may look things "
             "up, decision models that classify with a confidence, and Python that does the arithmetic. Filter "
             "by career topic, the skill being judged, or how far to trust the judge."
         ),
-        "singular": "dynamic eval",
-        "with_article": "a dynamic eval",
-        "noun": "dynamic evals",
+        "singular": "dynamic criterion",
+        "plural": "dynamic criteria",
+        "with_article": "a dynamic criterion",
     },
     KIND_PERSONAS: {
         "title": "Explore the personas",
@@ -93,8 +98,8 @@ BROWSE_COPY = {
             "engage or how realistic they've been rated."
         ),
         "singular": "persona",
+        "plural": "personas",
         "with_article": "a persona",
-        "noun": "personas",
     },
     KIND_GOALS: {
         "title": "Explore the goals",
@@ -103,14 +108,14 @@ BROWSE_COPY = {
             "the kind of goal, or where the learner is in their career journey."
         ),
         "singular": "goal",
+        "plural": "goals",
         "with_article": "a goal",
-        "noun": "goals",
     },
 }
 
 # The bench tab's label on each browse page; the other tab is "Candidates".
 BENCH_TAB_LABELS = {
-    KIND_EVALS: "Benchmark evals",
+    KIND_EVALS: "Benchmark criteria",
     KIND_PERSONAS: "Personas",
     KIND_GOALS: "Goals",
 }
@@ -118,23 +123,24 @@ BENCH_TAB_LABELS = {
 EVAL_SORTS = [("confidence", "Confidence"), ("name", "A–Z")]
 EVAL_DEFAULT_SORT = "confidence"
 
-CONFIDENCE_LEVELS = {"pending_validation": 0, "low": 1, "medium": 2, "high": 3}
+CONFIDENCE_LEVELS = {"pending_validation": 0, "directional": 1, "moderate": 2, "strong": 3}
 
-# The explainer's judge tiers (the content repo's evals/README.md#labels): Gold (high) is
-# Cohen's kappa above 0.6, Silver (medium) 0.4 to 0.6, Bronze (low) below 0.4. The confidence
-# card's tick marks the Gold line.
-KAPPA_HIGH_ABOVE = 0.6
-KAPPA_MEDIUM_MIN = 0.4
+# The bands follow the content repo's rule (see content_labels.confidence_band). The
+# confidence card's tick marks where strong starts.
+KAPPA_STRONG_MIN = content_labels.KAPPA_STRONG_MIN
 
 CONFIDENCE_EXPLANATIONS = {
-    "high": "Gold tier: the judge's agreement with expert labels (κ) is above 0.6. The tick marks 0.6.",
-    "medium": (
-        "Silver tier: the judge's agreement with expert labels (κ) is between 0.4 and 0.6. "
-        "The tick marks 0.6, the Gold line."
+    "strong": (
+        "The judge's agreement with expert labels (κ) is 0.6 or above, so it closely tracks the experts. "
+        "The tick marks 0.6."
     ),
-    "low": (
-        "Bronze tier: the judge was compared with expert labels, but its agreement (κ) is below 0.4. "
-        "Read its verdicts with care."
+    "moderate": (
+        "The judge's agreement with expert labels (κ) is from 0.4 up to 0.6, so it tracks the experts "
+        "reasonably well. Review a sample of its verdicts. The tick marks 0.6, where strong starts."
+    ),
+    "directional": (
+        "The judge was compared with expert labels, but its agreement (κ) is below 0.4. Its verdicts "
+        "show the general pattern across many conversations. Check individual verdicts with a person."
     ),
     "pending_validation": (
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
@@ -151,6 +157,35 @@ AVATAR_TINTS = 5
 SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
+
+# Evals grounded in partner research instead of Cohen's kappa. The detail page
+# shows study PDFs and MCP tool signatures from the content repo's tool_servers.yml.
+RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
+    "grounded_next_step_recommendations": {
+        "tool_servers": ["career_pathways"],
+        "studies": [
+            {
+                "title": "Navigating with the STARs",
+                "subtitle": "Reimagining Equitable Pathways to Mobility",
+                "href": "/docs/oaw/navigating-with-the-stars.pdf",
+            },
+            {
+                "title": "Reach for the STARs (2026)",
+                "subtitle": "Skills and Economic Mobility in the AI Economy",
+                "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
+            },
+            {
+                "title": "Skills, degrees, and labor market inequality",
+                "subtitle": "Blair, Debroy, and Heck",
+                "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
+            },
+        ],
+        "grounding_note": (
+            "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
+            "Cohen's κ judge validation. The studies below support the framework and scoring rules."
+        ),
+    },
+}
 
 
 # ── Cards ─────────────────────────────────────────────────────────────────────
@@ -224,18 +259,11 @@ def humanized_list(labels: Mapping[str, list[str]], dimension: str) -> list[str]
 
 def confidence_band(stats: Mapping[str, Any] | None) -> str:
     """The content repo's rule (evals/README.md#labels) applied to one validation_stats block."""
-    if not stats:
-        return "pending_validation"
-    kappa = float(stats.get("cohens_kappa") or 0)
-    if kappa > KAPPA_HIGH_ABOVE:
-        return "high"
-    if kappa >= KAPPA_MEDIUM_MIN:
-        return "medium"
-    return "low"
+    return content_labels.confidence_band(stats)
 
 
 def eval_confidence(eval_definition: EvalDefinition) -> str:
-    """The label CI checks (it also folds in the applicability gate); computed from the stats if missing."""
+    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing."""
     labelled = content_labels.label_values(eval_definition.labels or {}, "confidence")
     if labelled:
         return labelled[0]
@@ -368,15 +396,15 @@ def all_cards(kind: str) -> list[BenchCard]:
     cards = []
     if kind in (KIND_EVALS, KIND_DYNAMIC_EVALS):
         # Demo items are dropped across all evals first, so loading only dynamic evals still hides them.
-        for eval_definition in without_demo(EvalDefinition.objects.all()):
+        for eval_definition in without_demo(EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)):
             if eval_kind(eval_definition) == kind:
                 cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
-        for persona in without_demo(Persona.objects.exclude(slug="")):
+        for persona in without_demo(Persona.objects.exclude(slug="").exclude(status=ContentStatus.REMOVED)):
             cards.append(persona_card(persona))
     else:
-        for goal in without_demo(GoalDefinition.objects.all()):
+        for goal in without_demo(GoalDefinition.objects.exclude(status=ContentStatus.REMOVED)):
             cards.append(goal_card(goal))
     return cards
 
@@ -428,8 +456,8 @@ class BrowsePage:
     title: str
     lede: str
     singular: str
+    plural: str
     with_article: str
-    noun: str
     cards: list[BenchCard]
     groups: list[content_labels.FacetGroup]
     chips: list[ActiveChip]
@@ -575,8 +603,8 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         title=copy["title"],
         lede=copy["lede"],
         singular=copy["singular"],
+        plural=copy["plural"],
         with_article=copy["with_article"],
-        noun=copy["noun"],
         cards=cards,
         groups=groups,
         chips=active_chips(selection),
@@ -734,7 +762,7 @@ class ConfidenceCard:
     ci_high: float | None = None
     bar_left: float = 0
     bar_width: float = 0
-    tick: float = KAPPA_HIGH_ABOVE * 100
+    tick: float = KAPPA_STRONG_MIN * 100
     explanation: str = ""
 
 
@@ -754,6 +782,33 @@ class JudgesCard:
 
 
 @dataclass
+class StudyLink:
+    title: str
+    subtitle: str
+    href: str
+
+
+@dataclass
+class McpTool:
+    name: str
+    description: str
+
+
+@dataclass
+class McpServer:
+    name: str
+    description: str
+    tools: list[McpTool]
+
+
+@dataclass
+class ResearchGrounding:
+    note: str
+    studies: list[StudyLink]
+    tool_servers: list[McpServer]
+
+
+@dataclass
 class EvalPage:
     eval_definition: EvalDefinition
     card: BenchCard
@@ -762,7 +817,12 @@ class EvalPage:
     prompt: RenderedPrompt
     gate: RenderedPrompt | None
     labels: list[LabelLink]
-    catalogue_url: str = ""  # the browse page the eval is listed on: evals or dynamic evals
+    goals: list[BenchCard]
+    goal_count: int
+    goals_url: str
+    coverage_url: str
+    research: ResearchGrounding | None = None
+    catalogue_url: str = ""  # the browse page the eval is listed on: criteria or dynamic criteria
     catalogue_name: str = ""
     graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
     steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
@@ -810,6 +870,7 @@ class GoalPage:
     evals: list[BenchCard]
     eval_count: int
     evals_url: str
+    coverage_url: str
 
 
 def browse_url(kind: str, filters: Mapping[str, Iterable[str]]) -> str:
@@ -836,8 +897,12 @@ def label_links(kind: str, labels: Mapping[str, list[str]]) -> list[LabelLink]:
 
 
 def find_by_slug(model: type[Model], slug: str) -> Any:
-    """Published first when a draft shares the slug."""
-    row = model.objects.filter(slug=slug).order_by("-status").first()
+    """Published first when a draft shares the slug, then proposed; a removed row only when nothing else has it.
+
+    A removed row still opens so pages for older results can link to it.
+    """
+    rows = model.objects.filter(slug=slug)
+    row = rows.exclude(status=ContentStatus.REMOVED).order_by("-status").first() or rows.first()
     if row is None:
         raise Http404(f"No {model._meta.verbose_name} {slug!r}")
     return row
@@ -915,8 +980,61 @@ def deployment_judges_card() -> JudgesCard:
     return JudgesCard(
         title="This deployment's judge panel",
         rows=rows,
-        note="This eval has no judge_config of its own, so evaluation runs use the JUDGE_PANEL setting.",
+        note="This criterion has no judge_config of its own, so evaluation runs use the JUDGE_PANEL setting.",
         configured=False,
+    )
+
+
+def load_tool_servers_catalog() -> dict[str, Any]:
+    """Servers and tools from the content repo's ``evals/_schemas/content/tool_servers.yml``."""
+    path = Path(settings.CONTENT_PATH) / "evals" / "_schemas" / "content" / "tool_servers.yml"
+    if not path.is_file():
+        return {}
+    try:
+        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    except (OSError, yaml.YAMLError):
+        logger.exception("Failed reading tool servers catalog at %s", path)
+        return {}
+    servers = payload.get("servers") or {}
+    if not isinstance(servers, dict):
+        return {}
+    return servers
+
+
+def research_grounding_for(slug: str) -> ResearchGrounding | None:
+    spec = RESEARCH_GROUNDED_EVALS.get(slug)
+    if not spec:
+        return None
+
+    studies = []
+    for study in spec.get("studies") or []:
+        studies.append(
+            StudyLink(
+                title=str(study["title"]),
+                subtitle=str(study.get("subtitle") or ""),
+                href=str(study["href"]),
+            )
+        )
+
+    catalog = load_tool_servers_catalog()
+    servers: list[McpServer] = []
+    for server_name in spec.get("tool_servers") or []:
+        entry = catalog.get(server_name) or {}
+        tools = []
+        for tool_name, description in (entry.get("tools") or {}).items():
+            tools.append(McpTool(name=str(tool_name), description=str(description).strip()))
+        servers.append(
+            McpServer(
+                name=str(server_name),
+                description=str(entry.get("description") or "").strip(),
+                tools=tools,
+            )
+        )
+
+    return ResearchGrounding(
+        note=str(spec.get("grounding_note") or ""),
+        studies=studies,
+        tool_servers=servers,
     )
 
 
@@ -937,6 +1055,15 @@ def eval_page(slug: str) -> EvalPage:
         graph = dag_queries.layout(eval_definition.dag, judge_config=eval_definition.judge_config)
         steps = dag_queries.step_definitions(eval_definition.dag, render_prompt,
                                             judge_config=eval_definition.judge_config)
+    research = research_grounding_for(slug)
+    labels_for_page = dict(card.labels)
+    if research:
+        # Research-grounded evals skip kappa; don't show Pending validation in Labels.
+        labels_for_page.pop("confidence", None)
+    goals = goals_for_eval(card)
+    topics = topics_of(card)
+    # A general eval applies to every goal, so its list is the whole Goals page.
+    goal_filter = {} if "general" in topics else {"content_category": sorted(topics)}
     return EvalPage(
         graph=graph,
         steps=steps,
@@ -946,9 +1073,14 @@ def eval_page(slug: str) -> EvalPage:
         judges=judges,
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
-        labels=label_links(eval_kind(eval_definition), card.labels),
+        labels=label_links(eval_kind(eval_definition), labels_for_page),
+        goals=goals[:RELATED_LIST_LIMIT],
+        goal_count=len(goals),
+        goals_url=browse_url(KIND_GOALS, goal_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
+        research=research,
         catalogue_url=reverse(f"explorer:bench_{eval_kind(eval_definition)}"),
-        catalogue_name=BROWSE_COPY[eval_kind(eval_definition)]["noun"],
+        catalogue_name=BROWSE_COPY[eval_kind(eval_definition)]["plural"],
     )
 
 
@@ -1054,6 +1186,21 @@ def persona_page(slug: str) -> PersonaPage:
     )
 
 
+def topics_of(card: BenchCard) -> set[str]:
+    return set(card.labels.get("content_category") or [])
+
+
+def eval_applies_to_goal(eval_topics: set[str], goal_topics: set[str]) -> bool:
+    """An eval applies when it shares a content category with the goal, or the eval is general.
+
+    A ``general`` eval applies to every goal, including one with no topic of its own. The goal
+    page, the eval page and the coverage matrix all use this, so the three can't drift apart.
+    """
+    if "general" in eval_topics:
+        return True
+    return bool(eval_topics & goal_topics)
+
+
 def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     """Evals on any of the topics first, then ``general`` evals, which apply to every conversation."""
     specific = []
@@ -1061,14 +1208,26 @@ def evals_for_topics(topics: set[str]) -> list[BenchCard]:
     for card in all_cards(KIND_EVALS):
         if card.is_draft:
             continue
-        eval_topics = set(card.labels.get("content_category") or [])
-        if topics & eval_topics:
-            specific.append(card)
-        elif "general" in eval_topics:
+        eval_topics = topics_of(card)
+        if not eval_applies_to_goal(eval_topics, topics):
+            continue
+        if "general" in eval_topics and topics.isdisjoint(eval_topics):
             general.append(card)
-    specific = sort_cards(specific, "confidence")
-    general = sort_cards(general, "confidence")
-    return specific + general
+        else:
+            specific.append(card)
+    return sort_cards(specific, "confidence") + sort_cards(general, "confidence")
+
+
+def goals_for_eval(card: BenchCard) -> list[BenchCard]:
+    """Published goals this eval applies to, by name. Proposed goals stay off this list."""
+    eval_topics = topics_of(card)
+    matched = []
+    for goal in all_cards(KIND_GOALS):
+        if goal.is_draft:
+            continue
+        if eval_applies_to_goal(eval_topics, topics_of(goal)):
+            matched.append(goal)
+    return sort_cards(matched, "name")
 
 
 def goal_page(slug: str) -> GoalPage:
@@ -1086,4 +1245,5 @@ def goal_page(slug: str) -> GoalPage:
         evals=evals[:RELATED_LIST_LIMIT],
         eval_count=len(evals),
         evals_url=browse_url(KIND_EVALS, eval_filter),
+        coverage_url=f"{reverse('explorer:bench_coverage')}?goal={card.slug}",
     )

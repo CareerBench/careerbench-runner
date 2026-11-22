@@ -153,7 +153,8 @@ class AbstractMetricsModel(TimestampedModel):
     prompt_tokens = models.IntegerField(default=0)
     completion_tokens = models.IntegerField(default=0)
     cached_tokens = models.IntegerField(default=0)
-    total_cost = models.FloatField(default=0.0)
+    # Null once a finished conversation's target never reported its cost: unknown, not free.
+    total_cost = models.FloatField(null=True, blank=True, default=0.0)
     avg_ttft_ms = models.FloatField(null=True, blank=True)
 
     class Meta:

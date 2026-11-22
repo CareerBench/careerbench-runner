@@ -86,7 +86,7 @@ def run_judges_label(run: EvalRun) -> str:
 
 def run_gates_label(run: EvalRun) -> str:
     model = run.applicability_model or "—"
-    if run.eval_gates:
+    if run.gate_slots:
         return f"each eval's own gate judges (others: {model})"
     return model
 
@@ -128,30 +128,34 @@ PAIR_VOTE_ANNOTATIONS = dict(
 )
 
 
-def add_pair(buckets: BucketCounts, votes: dict) -> None:
-    """Count one pair into ``buckets`` by majority vote.
+def pair_verdict(votes: int, passes: int, fails: int, not_applicable: int) -> str:
+    """One finished pair's verdict from its votes: ``na``, ``error``, ``pass`` or ``fail``.
 
-    A pair still waiting on any vote is pending. Every row not applicable: not applicable.
-    Otherwise more passing than failing votes is a pass, anything else (ties included) a fail,
-    and a pair with no valid vote at all (every judge errored) is an error.
+    Every row not applicable: na. Otherwise more passing than failing votes is a pass, anything
+    else (ties included) a fail, and a pair with no valid vote at all (every judge errored) an
+    error. The one rule behind the pass rates, the report and every Explorer page.
     """
+    if not_applicable == votes:
+        return "na"
+    if passes + fails == 0:
+        return "error"
+    return "pass" if passes > fails else "fail"
+
+
+VERDICT_BUCKET = {"na": "not_applicable", "error": "errors", "pass": "passed", "fail": "failed"}
+
+
+def add_pair(buckets: BucketCounts, votes: dict) -> None:
+    """Count one pair into ``buckets``: pending while any vote is, else by ``pair_verdict``."""
     buckets.tasks_total += 1
     if votes["vote_pending"]:
         buckets.tasks_pending += 1
         return
     if votes["vote_completed"]:
         buckets.tasks_completed += 1
-    if votes["vote_not_applicable"] == votes["vote_rows"]:
-        buckets.not_applicable += 1
-        return
-    passes = votes["vote_pass"]
-    fails = votes["vote_fail"]
-    if passes + fails == 0:
-        buckets.errors += 1
-    elif passes > fails:
-        buckets.passed += 1
-    else:
-        buckets.failed += 1
+    verdict = pair_verdict(votes["vote_rows"], votes["vote_pass"], votes["vote_fail"], votes["vote_not_applicable"])
+    field = VERDICT_BUCKET[verdict]
+    setattr(buckets, field, getattr(buckets, field) + 1)
 
 
 def pair_buckets(qs: QuerySet[EvalResult], group_fields: tuple[str, ...] = ()) -> dict[tuple, BucketCounts]:

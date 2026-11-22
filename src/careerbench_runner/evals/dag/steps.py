@@ -36,12 +36,20 @@ DECISION_VENDOR = "fastino"
 
 
 class StepError(Exception):
-    """A step failed; carries what it had done (tool calls, output) for the row."""
+    """A step failed; carries what it had done (tool calls, output, tokens spent) for the row."""
 
-    def __init__(self, message: str, *, tool_calls: list[dict] | None = None, output: Any = None) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        tool_calls: list[dict] | None = None,
+        output: Any = None,
+        usage: dict[str, int] | None = None,
+    ) -> None:
         super().__init__(message)
         self.tool_calls = tool_calls or []
         self.output = output
+        self.usage = usage or {}
 
 
 @dataclass
@@ -139,11 +147,12 @@ class LlmStep(StepType):
                 prompt, model, step.output_schema, servers, max_tokens=4000, result_max_chars=None, usage=usage
             )
         except Exception as exc:
-            raise StepError(f"step {step.id!r}: {exc}", tool_calls=stored_calls(getattr(exc, "tool_calls", []))) from exc
+            calls_so_far = stored_calls(getattr(exc, "tool_calls", []))
+            raise StepError(f"step {step.id!r}: {exc}", tool_calls=calls_so_far, usage=usage) from exc
         finally:
             await client.aclose()
         stored = stored_calls(calls)
-        check_output(step, output, tool_calls=stored)
+        check_output(step, output, tool_calls=stored, usage=usage)
         results: dict[str, list[Any]] = {}
         for call in calls:
             if not call["is_error"]:

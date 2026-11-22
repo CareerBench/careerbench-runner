@@ -128,9 +128,9 @@ class ContentCount:
 
 def loaded_content_counts() -> list[ContentCount]:
     counts = []
-    for label, model in (("Personas", Persona), ("Goals", GoalDefinition), ("Evals", EvalDefinition)):
+    for label, model in (("Personas", Persona), ("Goals", GoalDefinition), ("Criteria", EvalDefinition)):
         published = model.objects.filter(status=ContentStatus.PUBLISHED).count()
-        drafts = model.objects.exclude(status=ContentStatus.PUBLISHED).count()
+        drafts = model.objects.filter(status=ContentStatus.PROPOSED).count()
         counts.append(ContentCount(label, published, drafts))
     return counts
 

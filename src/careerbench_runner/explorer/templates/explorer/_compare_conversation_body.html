@@ -6,7 +6,7 @@ Expects: conv (a queries.CompareConversation).
 <div class="rounded-card border border-line bg-white px-6 py-16 text-center">
   <div class="text-[18px] font-semibold text-ink">No divergences to show</div>
   <p class="mx-auto mt-2 max-w-md text-sm text-ink-2">
-    These runs agree on every shared eval across every shared persona &times; goal conversation,
+    These runs agree on every shared criterion across every shared persona &times; goal conversation,
     so there are no side-by-side differences to inspect.
   </p>
 </div>
@@ -16,11 +16,11 @@ Expects: conv (a queries.CompareConversation).
 <div class="flex flex-wrap items-center justify-between gap-4 rounded-t-card border border-line bg-white px-5 py-3.5">
   <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
     <div>
-      <div class="font-mono text-[9px] uppercase tracking-[.08em] text-subtle">Eval</div>
+      <div class="font-mono text-[9px] uppercase tracking-[.08em] text-subtle">Criterion</div>
       <button type="button"
               class="mt-0.5 text-[20px] font-bold leading-tight text-ink hover:underline"
               hx-get="{% url 'explorer:eval_definition' conv.baseline_uuid conv.eval_content_id %}"
-              hx-target="#modal-root" hx-swap="innerHTML" title="View eval definition">{{ conv.eval_name }}</button>
+              hx-target="#modal-root" hx-swap="innerHTML" title="View criterion definition">{{ conv.eval_name }}</button>
     </div>
 
     <div class="hidden h-9 w-px self-center bg-line sm:block" aria-hidden="true"></div>
@@ -40,15 +40,15 @@ Expects: conv (a queries.CompareConversation).
     {% if conv.prev_eval %}
     <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-ink hover:bg-tint"
        hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.prev_eval }}&amp;cell=0{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
-       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Previous eval">&lsaquo;</a>
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Previous criterion">&lsaquo;</a>
     {% else %}
     <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-tint text-[15px] text-line">&lsaquo;</span>
     {% endif %}
-    <span class="px-1 text-[12px] text-subtle">Divergent eval <strong class="font-semibold text-ink">{{ conv.eval_index|add:1 }}</strong> of <strong class="font-semibold text-ink">{{ conv.eval_total }}</strong></span>
+    <span class="px-1 text-[12px] text-subtle">Divergent criterion <strong class="font-semibold text-ink">{{ conv.eval_index|add:1 }}</strong> of <strong class="font-semibold text-ink">{{ conv.eval_total }}</strong></span>
     {% if conv.next_eval %}
     <a class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-white text-[15px] text-ink hover:bg-tint"
        hx-get="{% url 'explorer:compare_conversation' %}?runs={{ conv.runs_param }}&amp;baseline={{ conv.baseline_uuid }}&amp;eval={{ conv.next_eval }}&amp;cell=0{% if conv.filter_qs %}&amp;{{ conv.filter_qs }}{% endif %}"
-       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Next eval">&rsaquo;</a>
+       hx-target="#compare-conv" hx-swap="innerHTML" hx-push-url="true" href="#" aria-label="Next criterion">&rsaquo;</a>
     {% else %}
     <span class="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-line bg-tint text-[15px] text-line">&rsaquo;</span>
     {% endif %}
@@ -108,7 +108,7 @@ Expects: conv (a queries.CompareConversation).
       <div class="mt-1.5 flex items-center gap-2">
         <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
           {% if col.status == 'pass' %}bg-pass-bg text-pass-fg{% elif col.status == 'fail' %}bg-fail-bg text-fail-fg{% elif col.status == 'na' %}bg-na-bg text-na-fg{% elif col.status == 'error' %}bg-warn-bg text-warn-fg{% else %}bg-track text-subtle{% endif %}">
-          {% if col.status == 'pass' %}PASS{% elif col.status == 'fail' %}FAIL{% elif col.status == 'na' %}N/A{% elif col.status == 'error' %}ERR{% else %}NONE{% endif %}
+          {% if col.status == 'pass' %}PASS{% elif col.status == 'fail' %}FAIL{% elif col.status == 'na' %}N/A{% elif col.status == 'error' %}ERR{% elif col.status == 'pending' %}PENDING{% else %}NONE{% endif %}
         </span>
         <span class="truncate font-mono text-[10px] text-subtle">{{ col.advisor_label }}</span>
       </div>

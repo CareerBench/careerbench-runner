@@ -7,34 +7,36 @@ This repository is in very active development, with several commits a day, so it
 pages and commands may change.
 
 **CareerBench** is an open benchmark for the quality of AI career coaching: realistic personas
-and goals, and rubric-based evals graded by LLM judges validated against expert human graders.
-More than 25 organizations contributed to it. The bench itself (every persona, goal and eval,
-with how far each has been validated) lives in the sibling repository
+and goals, and rubric-based quality criteria graded by LLM judges validated against expert human graders.
+More than 30 organizations contributed to it. The bench itself (every persona, goal and quality
+criterion, with how far each has been validated) lives in the sibling repository
 [careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
 
+In web addresses and in file and folder names, a quality criterion is called an **eval**.
+
 ## This repository: CareerBench Runner
 
-**CareerBench Runner** is a software package for running the bench against an advisor. A
-persona (a scripted learner played by an LLM) talks to an **advisor target** for a few turns
-towards a goal; every conversation is judged against the evals by a panel of LLM judges, one
+**CareerBench Runner** is a software package for running the bench against an AI career coaching agent (an AI coach, for short). A
+persona (a scripted learner played by an LLM) talks to the AI coach, set up as a **target**, for a few turns
+towards a goal; every conversation is judged against the quality criteria by a panel of LLM judges, one
 call per pair or through the providers' Batch API. Run the same bench against two versions of
-an advisor and `GET /api/compare` says whether the change made coaching better, with the n
+an AI coach and `GET /api/compare` says whether the change made coaching better, with the n
 behind every rate. Its **Explorer** is a web UI for browsing the bench, starting jobs and
 exploring the results.
 
-The Runner reports a pass rate for each eval. CareerBench doesn't have an overall score yet;
+The Runner reports a pass rate for each criterion. CareerBench doesn't have an overall score yet;
 the scoring approach is planned for the first quarter of 2027 (see the content README).
 
-Advisors are plugins: a target interface is one Django app implementing one session class and
+AI coaches are plugins: a target interface is one Django app implementing one session class and
 a few optional hooks. CareerBench Runner ships a reference interface, `echo`, so a fresh checkout runs
 end to end; `openrouter`, which benches any model OpenRouter serves with a system prompt; and
-`anthropic`, which benches a Claude model directly on the Anthropic API. Your advisor is one app of your own
+`anthropic`, which benches a Claude model directly on the Anthropic API. Your AI coach is one app of your own
 ([Writing a target interface](./docs/architecture/target-contract.md)).
 
 The bench content lives in its own repository, and the Runner reads it from there. Load
 content copies the personas,
-goals and evals (published and proposed) into the Runner's database, records the content
+goals and criteria (published and proposed) into the Runner's database, records the content
 commit it loaded, and takes the label filters from the content's label schemas.
 
 **Documentation** lives in [`docs/`](./docs/index.md) and is served by the app at `/docs/`.
@@ -76,7 +78,7 @@ docker compose up -d --build
 `just` command is a one-line `docker compose` command; see the [`justfile`](./justfile).)
 
 **3. Load the bench content.** Open http://127.0.0.1:1080/settings/ and click **Load content**.
-This copies the personas, goals and evals into the Runner's database; until you do it, the
+This copies the personas, goals and criteria into the Runner's database; until you do it, the
 **Bench content** pages are empty. No account or password is needed while the Runner only
 listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
 
@@ -99,6 +101,7 @@ change the ports in `.env` (`CAREERBENCH_PORT` and friends), because both use po
 stand-in for the bench content: two personas and three goals, enough to try a job, and one eval: a
 dynamic eval declared as steps, whose llm step calls an MCP tool server and whose decision step needs
 `FASTINO_API_KEY`, so it runs only where both are set ([Dynamic evals](./docs/dynamic-evals/overview.md)).
+
 Any repository in the bench content layout (published `personas/`, `goals/` and `evals/`, see
 [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in for the bench
 content.
@@ -111,13 +114,13 @@ over `.env`.
 
 | Key | Needed for |
 |---|---|
-| none | Starting the Runner, loading content and browsing personas, goals and evals |
+| none | Starting the Runner, loading content and browsing personas, goals and criteria |
 | `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
-| `OPENAI_API_KEY` | Evals whose judges include OpenAI models. Each eval's page in the Explorer lists its judges under **Judged by**. Without the key, those evals' judge calls fail |
+| `OPENAI_API_KEY` | Criteria whose LLM judges include OpenAI models. Each criterion's page in the Explorer lists its judges under **Judged by**. Without the key, those judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
 | `JUDGE_TOOL_SERVERS` | Evals whose steps call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. Without a binding those evals are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
 
-**Judges from other vendors.** An eval's judge can be any `vendor/model`. `anthropic/…` and
+**Judges from other vendors.** A criterion's LLM judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes
 through [OpenRouter](https://openrouter.ai/models) and needs only `OPENROUTER_API_KEY`. No code
 change is needed.
@@ -125,19 +128,19 @@ change is needed.
 Two single-key setups:
 
 - **Anthropic only:** `ANTHROPIC_API_KEY` runs the persona (the default provider), an
-  `anthropic` target and the judges, so it covers generation and evaluation.
+  `anthropic` target and the judges, so it covers generation and judging.
 - **OpenRouter only, synthetic data:** set `PERSONA_LLM_PROVIDER=openrouter` with an
   OpenRouter model id in `PERSONA_ROLEPLAYING_LLM` and use an `openrouter` target. Judging
   still needs `ANTHROPIC_API_KEY`, so leave Auto-evaluate off.
 
 See [Targets](./docs/concepts/targets.md). Every job makes paid calls (the persona always, the
-advisor unless it is `echo`, the judges when auto-evaluating); the Explorer shows which
+AI coach unless it is `echo`, the judges when auto-evaluating); the Explorer shows which
 before a job starts.
 
 | Surface | URL |
 |---|---|
 | API and Swagger | http://127.0.0.1:1080/api/docs |
-| Eval Explorer (targets, new jobs, results) | http://127.0.0.1:1080/ |
+| Explorer (targets, new jobs, results) | http://127.0.0.1:1080/ |
 | Settings (load content, provider keys) | http://127.0.0.1:1080/settings/ |
 | Documentation | http://127.0.0.1:1080/docs/ |
 | Admin | http://127.0.0.1:1080/admin/ |
@@ -162,7 +165,7 @@ Python 3.14+, Django 5, Django Ninja, Celery with Redis, Postgres, uvicorn.
 
 CareerBench v1.0, including this Runner, is released on December 7, 2026, and new versions
 will follow throughout 2027. Contributions to the Runner are welcome after the release, for
-example new target interfaces for other kinds of advisors. Ways to contribute to the bench
+example new target interfaces for other kinds of AI coaches. Ways to contribute to the bench
 itself are listed in the content README's
 [Roadmap and how to get involved](https://github.com/CareerBench/careerbench-content#roadmap-and-how-to-get-involved).
 
@@ -170,7 +173,6 @@ itself are listed in the content README's
 
 CareerBench Runner is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). The names are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
-The bench (personas, goals, and evals) is a separate repository,
+The bench (personas, goals, and quality criteria) is a separate repository,
 [careerbench-content](https://github.com/CareerBench/careerbench-content). It is not
 covered by this license; its content is licensed under CC BY 4.0.
-

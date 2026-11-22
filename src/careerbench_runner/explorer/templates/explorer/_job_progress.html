@@ -14,6 +14,9 @@
     {% if summary.transcripts_in_progress %}<span>{{ summary.transcripts_in_progress }} generating</span>{% endif %}
     {% if summary.transcripts_pending %}<span>{{ summary.transcripts_pending }} pending</span>{% endif %}
     {% if summary.transcripts_failed %}<span class="text-fail-fg">{{ summary.transcripts_failed }} failed</span>{% endif %}
+    <span title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
+      Learner {{ summary.persona_cost_label }} · Advisor {{ summary.advisor_cost_label }}
+    </span>
     {% if summary.is_active %}<span>Updates every 10 seconds</span>{% endif %}
   </div>
 </div>

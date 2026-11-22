@@ -65,27 +65,43 @@ VOCABULARY_KEYS = {
 CANDIDATE_TITLE = "Candidates for future inclusion in the bench"
 CANDIDATE_CARD_FOOTER = "Awaiting validation · not used in benchmark runs"
 
+# Where every candidate came from, and how to help. Shared by the three candidate banners.
+CANDIDATE_SOURCE = (
+    "They come from a community elicitation, run by the Collective Intelligence Project and the AI for "
+    "Career Development Coalition, in which dozens of career practitioners and other subject-matter "
+    "experts described real career situations and what good AI coaching should do in each one."
+)
+CANDIDATE_INVITE = (
+    "To suggest new candidates, or to help grade conversations so that more of them can join the "
+    "bench, email hello@careerbench.org."
+)
+
 CANDIDATE_COPY = {
     KIND_EVALS: CandidateBanner(
         title=CANDIDATE_TITLE,
         text=(
-            "These criteria are awaiting further processing, including human grading and statistical "
-            "validation. Until then, they aren't used in benchmark runs."
+            f"These criteria are candidates. {CANDIDATE_SOURCE} They are awaiting further processing, "
+            "including human grading and statistical validation. Until then, they aren't used in "
+            f"benchmark runs. {CANDIDATE_INVITE}"
         ),
     ),
     KIND_PERSONAS: CandidateBanner(
         title=CANDIDATE_TITLE,
         text=(
-            "These personas are awaiting further processing, including human grading and statistical "
-            "validation of their realism. Until then, they aren’t used in benchmark runs."
+            f"These personas are candidates. {CANDIDATE_SOURCE} Each persona is the learner from one of "
+            "those situations. They are awaiting further processing, including human grading and "
+            "statistical validation of their realism. Until then, they aren't used in benchmark runs. "
+            f"{CANDIDATE_INVITE}"
         ),
         card_footer=CANDIDATE_CARD_FOOTER,
     ),
     KIND_GOALS: CandidateBanner(
         title=CANDIDATE_TITLE,
         text=(
-            "These goals are awaiting further processing, including human grading and statistical "
-            "validation. Until then, they aren’t used in benchmark runs."
+            f"These goals are candidates. {CANDIDATE_SOURCE} Each goal is what the learner wanted in one "
+            "of those situations. They are awaiting further processing, including human grading and "
+            "statistical validation. Until then, they aren't used in benchmark runs. "
+            f"{CANDIDATE_INVITE}"
         ),
         card_footer=CANDIDATE_CARD_FOOTER,
     ),
@@ -172,8 +188,8 @@ def candidate_browse_page(kind: str, params: QueryDict) -> BrowsePage:
         title=copy["title"],
         lede=copy["lede"],
         singular=copy["singular"],
+        plural=copy["plural"],
         with_article=copy["with_article"],
-        noun="candidates",
         cards=cards,
         groups=facet_groups_with_live_counts(title_kind(kind), cards, searched, selection, vocab, dimensions),
         chips=candidate_chips(selection, vocab),

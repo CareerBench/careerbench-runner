@@ -6,7 +6,6 @@ from django.db import migrations
 class Migration(migrations.Migration):
 
     dependencies = [
-        ('jobs', '0007_evalrun_eval_gates'),
         ('jobs', '0007_remove_gate_tool_calls'),
     ]
 

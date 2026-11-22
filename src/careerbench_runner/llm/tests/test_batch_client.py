@@ -1,4 +1,4 @@
-"""The Anthropic batch client: request shape and result parsing, against a fake SDK."""
+"""The batch clients: request shape and result parsing, against fake SDKs."""
 from __future__ import annotations
 
 import json
@@ -12,6 +12,7 @@ from careerbench_runner.llm.batch import (
     MAX_REQUESTS_PER_BATCH,
     AnthropicBatchClient,
     BatchRequest,
+    OpenAIBatchClient,
     batch_client_for,
     chunk_requests,
 )
@@ -75,9 +76,10 @@ class RequestShapeTests(SimpleTestCase):
         self.assertEqual(chunks[1][0].custom_id, f"judge-{MAX_REQUESTS_PER_BATCH}")
         self.assertEqual(chunk_requests([]), [])
 
-    def test_factory_knows_anthropic_only(self) -> None:
+    def test_factory_knows_anthropic_and_openai(self) -> None:
         self.assertIsInstance(batch_client_for("Anthropic"), AnthropicBatchClient)
-        self.assertIsNone(batch_client_for("openai"))
+        self.assertIsInstance(batch_client_for("openai"), OpenAIBatchClient)
+        self.assertIsNone(batch_client_for("openrouter"))
         self.assertIsNone(batch_client_for(""))
 
 
@@ -109,7 +111,7 @@ class ResultParsingTests(SimpleTestCase):
         by_id = {o.custom_id: o for o in self.client.results("msgbatch_1")}
         ok = by_id["judge-1"]
         self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
-        self.assertEqual(ok.usage, {"input_tokens": 300, "output_tokens": 40, "cache_read_input_tokens": 50})
+        self.assertEqual(ok.usage, {"input_tokens": 300, "output_tokens": 40, "cache_read_input_tokens": 50, "reasoning_tokens": 0})
         self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
         self.assertIn("max_tokens too large", by_id["judge-2"].error)
         self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", True))
@@ -122,3 +124,152 @@ class ResultParsingTests(SimpleTestCase):
     def test_cancel_forwards_to_the_sdk(self) -> None:
         self.client.cancel("msgbatch_1")
         self.sdk.messages.batches.cancel.assert_called_once_with("msgbatch_1")
+
+
+def openai_request(i: int = 1, effort: str | None = None) -> BatchRequest:
+    return BatchRequest(custom_id=f"judge-{i}", prompt=f"Judge this {i}", model="gpt-6.1-sol", schema=JudgeVerdict, effort=effort)
+
+
+def openai_line(custom_id: str, *, status_code: int = 200, content: str | None = None, error: dict | None = None,
+                prompt_tokens: int = 100, completion_tokens: int = 20, cached: int = 0, reasoning_tokens: int = 0) -> str:
+    body: dict = {}
+    if status_code == 200:
+        body = {
+            "choices": [{"message": {"content": content}}],
+            "usage": {
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens,
+                "prompt_tokens_details": {"cached_tokens": cached},
+                "completion_tokens_details": {"reasoning_tokens": reasoning_tokens},
+            },
+        }
+    elif error:
+        body = {"error": error}
+    return json.dumps({"custom_id": custom_id, "response": {"status_code": status_code, "body": body}, "error": None})
+
+
+def openai_batch(status: str = "completed", **files) -> SimpleNamespace:
+    return SimpleNamespace(
+        status=status, input_file_id="file-in", output_file_id=files.get("output"), error_file_id=files.get("error"),
+        errors=files.get("errors"),
+        request_counts=SimpleNamespace(total=files.get("total", 0), completed=files.get("completed", 0), failed=files.get("failed", 0)),
+    )
+
+
+class OpenAIRequestShapeTests(SimpleTestCase):
+    def test_body_carries_the_schema_and_a_temperature_without_effort(self) -> None:
+        body = OpenAIBatchClient.request_body(openai_request())
+        self.assertEqual(body["model"], "gpt-6.1-sol")
+        self.assertEqual(body["messages"], [{"role": "user", "content": "Judge this 1"}])
+        self.assertEqual(body["response_format"]["type"], "json_schema")
+        schema = body["response_format"]["json_schema"]["schema"]
+        self.assertEqual(set(schema["properties"]), {"passed", "reasoning"})
+        self.assertEqual(body["max_completion_tokens"], 2000)
+        self.assertEqual(body["temperature"], 0.1)
+        self.assertNotIn("reasoning_effort", body)
+        self.assertNotIn("max_tokens", body)
+
+    def test_a_reasoning_judge_gets_reasoning_effort_and_no_temperature(self) -> None:
+        body = OpenAIBatchClient.request_body(openai_request(effort="medium"))
+        self.assertEqual(body["reasoning_effort"], "medium")
+        self.assertNotIn("temperature", body)
+        self.assertNotIn("reasoning_effort", OpenAIBatchClient.request_body(openai_request(effort="none")))
+
+    def test_submit_uploads_one_jsonl_line_per_request_and_creates_a_batch(self) -> None:
+        sdk = Mock()
+        sdk.files.create.return_value = SimpleNamespace(id="file-in")
+        sdk.batches.create.return_value = SimpleNamespace(id="batch_1")
+        client = OpenAIBatchClient(client=sdk)
+        self.assertEqual(client.submit([openai_request(1), openai_request(2)]), "batch_1")
+        name, payload = sdk.files.create.call_args.kwargs["file"]
+        self.assertEqual(sdk.files.create.call_args.kwargs["purpose"], "batch")
+        lines = [json.loads(line) for line in payload.decode().splitlines()]
+        self.assertEqual([line["custom_id"] for line in lines], ["judge-1", "judge-2"])
+        self.assertEqual({line["url"] for line in lines}, {"/v1/chat/completions"})
+        self.assertEqual(lines[0]["body"]["model"], "gpt-6.1-sol")
+        sdk.batches.create.assert_called_once_with(
+            input_file_id="file-in", endpoint="/v1/chat/completions", completion_window="24h"
+        )
+
+
+class OpenAIResultParsingTests(SimpleTestCase):
+    def setUp(self) -> None:
+        self.sdk = Mock()
+        self.client = OpenAIBatchClient(client=self.sdk)
+
+    def files(self, contents: dict[str, list[str]]) -> None:
+        self.sdk.files.content.side_effect = lambda file_id: SimpleNamespace(text="\n".join(contents.get(file_id, [])))
+
+    def inputs(self, *ids: str) -> list[str]:
+        return [json.dumps({"custom_id": i, "method": "POST", "url": "/v1/chat/completions", "body": {}}) for i in ids]
+
+    def test_status_maps_openai_states_and_counts(self) -> None:
+        for openai_status, expected in [("validating", "in_progress"), ("in_progress", "in_progress"),
+                                        ("finalizing", "in_progress"), ("cancelling", "canceling"),
+                                        ("completed", "ended"), ("failed", "ended"), ("expired", "ended"),
+                                        ("cancelled", "ended")]:
+            self.sdk.batches.retrieve.return_value = openai_batch(openai_status, total=5, completed=3, failed=1)
+            status = self.client.status("batch_1")
+            self.assertEqual(status.processing_status, expected, openai_status)
+        self.assertEqual(status.counts, {"processing": 1, "succeeded": 3, "errored": 1, "canceled": 0, "expired": 0})
+
+    def test_results_are_parsed_by_kind(self) -> None:
+        self.sdk.batches.retrieve.return_value = openai_batch(output="file-out", error="file-err")
+        self.files({
+            "file-out": [
+                openai_line(
+                    "judge-1",
+                    content=json.dumps({"passed": True, "reasoning": "fine"}),
+                    prompt_tokens=300,
+                    completion_tokens=40,
+                    cached=50,
+                    reasoning_tokens=12,
+                ),
+                openai_line("judge-2", content="not json"),
+            ],
+            "file-err": [
+                openai_line("judge-3", status_code=400, error={"code": "invalid_request_error", "message": "temperature unsupported"}),
+                openai_line("judge-4", status_code=500, error={"code": "server_error", "message": "boom"}),
+                openai_line("judge-5", status_code=429, error={"code": "rate_limit_exceeded", "message": "slow down"}),
+                json.dumps({"custom_id": "judge-6", "response": None, "error": {"code": "batch_expired", "message": "expired"}}),
+            ],
+            "file-in": self.inputs("judge-1", "judge-2", "judge-3", "judge-4", "judge-5", "judge-6"),
+        })
+        by_id = {o.custom_id: o for o in self.client.results("batch_1")}
+        self.assertEqual(len(by_id), 6)
+        ok = by_id["judge-1"]
+        self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
+        self.assertEqual(
+            ok.usage,
+            {"input_tokens": 250, "output_tokens": 40, "cache_read_input_tokens": 50, "reasoning_tokens": 12},
+        )
+        self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
+        self.assertIn("no structured output", by_id["judge-2"].error)
+        self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", False))
+        self.assertIn("temperature unsupported", by_id["judge-3"].error)
+        self.assertEqual((by_id["judge-4"].kind, by_id["judge-4"].retryable), ("errored", True))
+        self.assertEqual((by_id["judge-5"].kind, by_id["judge-5"].retryable), ("errored", True))
+        self.assertEqual((by_id["judge-6"].kind, by_id["judge-6"].retryable), ("expired", True))
+
+    def test_requests_a_failed_batch_never_answered_come_back_as_errors(self) -> None:
+        errors = SimpleNamespace(data=[SimpleNamespace(message="Model not available for batch")])
+        self.sdk.batches.retrieve.return_value = openai_batch("failed", errors=errors)
+        self.files({"file-in": self.inputs("judge-1", "judge-2")})
+        outcomes = list(self.client.results("batch_1"))
+        self.assertEqual([o.custom_id for o in outcomes], ["judge-1", "judge-2"])
+        self.assertEqual({(o.kind, o.retryable) for o in outcomes}, {("errored", False)})
+        self.assertIn("Model not available for batch", outcomes[0].error)
+
+    def test_unanswered_requests_of_an_expired_batch_are_retryable(self) -> None:
+        self.sdk.batches.retrieve.return_value = openai_batch("expired", output="file-out")
+        self.files({
+            "file-out": [openai_line("judge-1", content=json.dumps({"passed": False, "reasoning": "no"}))],
+            "file-in": self.inputs("judge-1", "judge-2"),
+        })
+        by_id = {o.custom_id: o for o in self.client.results("batch_1")}
+        self.assertEqual(by_id["judge-1"].kind, "succeeded")
+        self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("expired", True))
+
+    def test_cancel_forwards_to_the_sdk(self) -> None:
+        self.client.cancel("batch_1")
+        self.sdk.batches.cancel.assert_called_once_with("batch_1")

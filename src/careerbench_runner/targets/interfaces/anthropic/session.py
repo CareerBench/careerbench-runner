@@ -11,7 +11,7 @@ from anthropic import AsyncAnthropic
 from django.conf import settings
 
 from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
-from careerbench_runner.llm.cost import CostCalculator
+from careerbench_runner.llm.cost import CostCalculator, pricing_for
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import is_rate_limit_error, log_persona_retry, persona_backoff_seconds
 from careerbench_runner.targets.protocol import AdvisorError, AdvisorTurn, SessionConnectError, TargetSession
@@ -107,12 +107,14 @@ class AnthropicSession(TargetSession):
         input_tokens = getattr(usage, "input_tokens", 0) or 0
         output_tokens = getattr(usage, "output_tokens", 0) or 0
         cached_tokens = getattr(usage, "cache_read_input_tokens", 0) or 0
-        cost = self.cost_calculator.cost_for(
-            prompt_tokens=input_tokens,
-            completion_tokens=output_tokens,
-            cached_tokens=cached_tokens,
-            model_identifier=self.advisor.model,
-        )
+        cost = None
+        if pricing_for(self.advisor.model) is not None:
+            cost = self.cost_calculator.cost_for(
+                prompt_tokens=input_tokens,
+                completion_tokens=output_tokens,
+                cached_tokens=cached_tokens,
+                model_identifier=self.advisor.model,
+            )
         return AdvisorTurn(
             advisor_text=text,
             # The runner stores a pair only when both ids are set.

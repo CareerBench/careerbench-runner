@@ -29,6 +29,7 @@ src/careerbench_runner/
 ├── explorer/           the Eval Explorer UI (Django templates + HTMX): queries.py builds the view models,
 │                       forms.py the target, dataset and evaluate forms, which call the same services as the API,
 │                       pools.py the persona/goal/eval pools, bench_queries.py the Evals/Personas/Goals pages,
+│                       coverage_queries.py the goal × eval coverage matrix,
 │                       model_suggestions.py the provider model lists behind the target model field,
 │                       setup_views.py first-run setup and Settings (provider keys, Load content, runner API keys)
 ├── docs/               the documentation site (Markdown + Excalidraw viewer, several roots)

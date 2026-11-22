@@ -1,62 +1,121 @@
 {% extends "explorer/base.html" %}
+{% load static %}
 
 {% block title %}Datasets &middot; {{ explorer_name }}{% endblock %}
 
 {% block body %}
 <main class="mx-auto flex max-w-[1360px] flex-col gap-7 px-10 pb-[72px] pt-6">
   <div class="flex flex-wrap items-end justify-between gap-5">
-    {% include "explorer/_page_intro.html" with eyebrow="Synthetic data" title="All datasets" lede="Every dataset is one batch of synthetic conversations. Datasets appear here the moment they are submitted, so a running batch can be browsed while it generates." %}
+    {% include "explorer/_page_intro.html" with eyebrow="Explore results" title="Synthetic datasets" lede="Each dataset is a set of conversations between simulated learners (played by the persona model) and one target, the advisor being tested." %}
     {% if perms.jobs.add_syntheticjob %}<a href="{% url 'explorer:job_new' %}" class="cb-btn-primary">+ Generate a dataset</a>{% endif %}
   </div>
 
-  {% if jobs %}
-  <div id="jobs-grid" class="flex flex-col gap-4"{% if any_active %}
-       hx-get="{% url 'explorer:jobs_list' %}" hx-trigger="every 15s" hx-select="#jobs-grid" hx-swap="outerHTML"{% endif %}>
-  <div class="cb-mono text-[13px] text-subtle">{{ jobs|length }} dataset{{ jobs|length|pluralize }}</div>
+  {% if page.dataset_total %}
+  <form method="get" class="flex flex-col gap-3" data-list-filters>
+    {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+    <div class="flex flex-wrap items-center gap-2.5">
+      <label class="cb-search">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#5F6B6F" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+        <span class="cb-sr-only">Search datasets</span>
+        <input type="search" name="q" value="{{ page.query }}" placeholder="Search datasets by name, target or persona model" autocomplete="off">
+      </label>
+      {% include "explorer/_list_filter_dropdown.html" with name="target" kind="Target" selected=page.target_label groups=page.target_groups finder="Find a target" only %}
+      {% include "explorer/_list_filter_dropdown.html" with name="interface" kind="Interface" selected=page.interface_label options=page.interface_options only %}
+      {% include "explorer/_list_filter_dropdown.html" with name="persona_model" kind="Persona model" selected=page.persona_model_label options=page.persona_model_options only %}
+      <noscript><button type="submit" class="cb-btn-secondary cb-btn-sm">Apply</button></noscript>
+    </div>
 
-  <div class="grid grid-cols-1 gap-5 md:grid-cols-2">
+    <div class="flex flex-wrap items-center gap-2" data-active-filters{% if not page.chips %} hidden{% endif %}>
+      <div class="flex flex-wrap gap-2" data-active-chips>
+        {% for chip in page.chips %}
+        <span class="cb-chip-remove"><span class="font-normal">{{ chip.kind }}</span> {{ chip.label }}</span>
+        {% endfor %}
+      </div>
+      <a href="{% url 'explorer:jobs_list' %}{% if status_filter %}?status={{ status_filter }}{% endif %}" class="cb-link ml-1 text-[13px] font-semibold" data-clear-all>Clear all filters</a>
+    </div>
+  </form>
+  {% endif %}
+
+  <div id="jobs-grid" class="flex flex-col gap-4"{% if any_active %}
+       hx-get="{{ request.get_full_path }}" hx-trigger="every 15s" hx-select="#jobs-grid" hx-swap="outerHTML" data-list-poll{% endif %}>
+  <div class="flex flex-wrap items-center justify-between gap-3">
+    <div class="cb-mono text-[13px] text-subtle"><span data-shown-count>{{ page.shown_count }}</span> of {{ jobs|length }} dataset{{ jobs|length|pluralize }}</div>
+    <div data-keep-filters>
+      {% include "explorer/_filter_tabs.html" with tabs=status_tabs aria_label="Filter datasets by status" %}
+    </div>
+  </div>
+
+  {% if jobs %}
+  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2" data-empty-state{% if page.shown_count %} hidden{% endif %}>
+    No datasets match these filters. <a class="cb-link" href="{% url 'explorer:jobs_list' %}" data-clear-all>Clear all filters</a>.
+  </div>
+
+  <div class="flex flex-col gap-4" data-list-grid>
     {% for job in jobs %}
-    <a href="{% url 'explorer:job_detail' job.uuid %}"
-       class="cb-card flex flex-col gap-[14px] p-[22px_24px] text-left text-inherit no-underline transition duration-200 hover:shadow-lift">
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="text-[19px] font-bold leading-tight text-ink">{{ job.name }}</div>
-          <div class="mt-1.5 break-words font-mono text-[11.5px] text-subtle">{{ job.system }}</div>
-          <div class="mt-0.5 text-[11.5px] text-subtle">{{ job.date|date:"M j, Y, H:i" }}</div>
-        </div>
-        <div class="flex shrink-0 items-center gap-2">
-          <span class="cb-badge bg-chip text-ink-2">{{ job.advisor_label }}</span>
-          {% if job.target_interface %}<span class="cb-badge cb-badge-draft" title="Target interface">{{ job.target_interface }}</span>{% endif %}
+    <article class="cb-card grid gap-5 p-[22px_24px] lg:grid-cols-[minmax(0,1fr)_300px]" data-dataset-card data-list-card
+             data-search="{{ job.search_text }}" data-target="{{ job.target_uuid|default_if_none:'' }}"
+             data-interface="{{ job.target_interface }}" data-persona_model="{{ job.persona_model }}"
+             {% if job.uuid in page.hidden_uuids %}hidden{% endif %}>
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <a href="{% url 'explorer:job_detail' job.uuid %}" class="text-[19px] font-bold leading-tight text-ink no-underline hover:underline">{{ job.name }}</a>
           <span class="cb-badge {{ job.status_bg }} {{ job.status_fg }}">{{ job.status_label|capfirst }}</span>
         </div>
-      </div>
+        <div class="mt-1 text-[12.5px] text-subtle">
+          Created {{ job.date|date:"M j, H:i" }}{% if job.duration %} &middot; took {{ job.duration }}{% endif %}
+        </div>
 
-      <div>
-        <div class="flex items-baseline justify-between text-[12.5px] text-ink-2">
-          <div>
-            <strong class="font-semibold text-ink">{{ job.transcripts_done }}</strong>
-            of {{ job.transcripts_total }} conversation{{ job.transcripts_total|pluralize }} done
+        <div class="mt-4 grid gap-4 sm:grid-cols-3">
+          <div class="min-w-0">
+            {% include "explorer/_meta_item.html" with label="Target tested" value=job.target_name detail=job.target_detail only %}
+            {% if job.target_interface %}<span class="mt-1 cb-badge cb-badge-draft" title="Target interface">{{ job.target_interface }}</span>{% endif %}
           </div>
-          <div class="font-semibold text-ink">{{ job.progress_pct }}%</div>
+          {% include "explorer/_meta_item.html" with label="Persona model" value=job.persona_model detail=job.persona_model_detail dot="bg-[#8A6FB8]" only %}
+          {% include "explorer/_meta_item.html" with label="Personas × goals" value=job.axes_label detail=job.pairing_label dot="bg-[#4F7FB0]" only %}
         </div>
-        <div class="cb-progress mt-1.5" aria-hidden="true">
-          <span class="{% if not job.is_active %}!bg-pass-dot{% endif %}" style="width:{{ job.progress_pct }}%;"></span>
-        </div>
-        <div class="mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[11.5px] text-subtle">
-          {% if job.transcripts_in_progress %}<span>{{ job.transcripts_in_progress }} generating</span>{% endif %}
-          {% if job.transcripts_pending %}<span>{{ job.transcripts_pending }} pending</span>{% endif %}
-          {% if job.transcripts_failed %}<span class="text-fail-fg">{{ job.transcripts_failed }} failed</span>{% endif %}
-        </div>
+
+        {% if job.failure_note %}
+        <div class="mt-3 text-[12.5px] font-semibold text-fail-fg">{{ job.failure_note }}</div>
+        {% endif %}
       </div>
 
-      <div class="grid grid-cols-2 gap-x-5 gap-y-1.5 border-t border-divider pt-3 text-[12.5px] text-ink-2 sm:grid-cols-3">
-        <div><span class="text-subtle">Personas</span> <strong class="font-semibold text-ink">{{ job.persona_count }}</strong></div>
-        <div><span class="text-subtle">Goals</span> <strong class="font-semibold text-ink">{{ job.goal_count }}</strong></div>
-        <div><span class="text-subtle">Eval runs</span> <strong class="font-semibold text-ink">{{ job.eval_run_count }}</strong></div>
+      <div class="flex flex-col gap-2.5 border-t border-divider pt-4 lg:border-l lg:border-t-0 lg:pl-5 lg:pt-0">
+        <div>
+          <div class="flex items-baseline justify-between text-[12.5px] text-ink-2">
+            <div><strong class="font-semibold text-ink">{{ job.transcripts_done }}</strong> of {{ job.transcripts_total }} conversation{{ job.transcripts_total|pluralize }}</div>
+            <div class="font-semibold text-ink">{{ job.progress_pct }}%</div>
+          </div>
+          <div class="cb-progress mt-1.5" aria-hidden="true">
+            <span class="{% if job.status == 'failed' %}!bg-fail-dot{% elif not job.is_active %}!bg-pass-dot{% endif %}" style="width:{{ job.progress_pct }}%;"></span>
+          </div>
+        </div>
+
+        <div class="text-[12.5px] text-ink-2"
+             title="Learner spend is priced by the runner; advisor spend is only what the target reported (many return none)">
+          <div>
+            Cost <strong class="font-semibold text-ink">{{ job.cost_label }}</strong>
+            {% if job.is_active %}<span class="text-subtle">so far</span>{% if job.estimated_total_label %} &middot; <span title="Recorded so far plus the learner's estimate for unfinished conversations; advisor replies aren't estimated">est. {{ job.estimated_total_label }} total</span>{% endif %}{% endif %}
+          </div>
+          <div class="text-[11.5px] text-subtle">Learner {{ job.persona_cost_label }} &middot; Advisor {{ job.advisor_cost_label }}</div>
+        </div>
+
+        <div class="text-[12.5px] text-ink-2">
+          {% if job.can_evaluate or job.eval_run_count %}{{ job.eval_summary }}{% else %}Can be evaluated once it completes{% endif %}
+        </div>
+
+        <div class="mt-auto flex flex-wrap gap-2">
+          <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:job_detail' job.uuid %}">Open</a>
+          {% if perms.jobs.add_evalrun and job.can_evaluate %}
+          <a class="cb-btn-primary cb-btn-sm" href="{% url 'explorer:evaluation_new' %}?dataset={{ job.uuid }}">Evaluate</a>
+          {% endif %}
+        </div>
       </div>
-    </a>
+    </article>
     {% endfor %}
   </div>
+  {% elif status_filter %}
+  <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
+    No {{ status_filter }} datasets. <a class="cb-link" href="{% url 'explorer:jobs_list' %}">Show all</a>.
   </div>
   {% else %}
   <div class="cb-card px-8 py-12 text-center text-[15px] text-ink-2">
@@ -64,5 +123,10 @@
     or {% endif %}submit through <span class="cb-mono">POST /api/generate-synthetic-data</span>.
   </div>
   {% endif %}
+  </div>
 </main>
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'explorer/list_filters.js' %}" defer></script>
 {% endblock %}

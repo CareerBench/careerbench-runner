@@ -127,7 +127,8 @@ class TwoStageTests(BatchFixtureMixin, TestCase):
         self.assertEqual(judge_batch.requests_total, 2)
         gated_row.refresh_from_db()
         self.assertEqual((gated_row.applicable, gated_row.applicability_reasoning, gated_row.judge_provider), (True, "It applies.", "anthropic"))
-        self.assertEqual(gated_row.prompt_tokens, 500)  # the gate's usage lands on the stub
+        self.assertEqual(gated_row.applicability_prompt_tokens, 500)  # the gate's usage lands on the stub
+        self.assertEqual(gated_row.judge_prompt_tokens, 0)
         self.assertEqual(self.terminal, [])
 
         self.fake.end(judge_batch.provider_batch_id, [
@@ -141,9 +142,11 @@ class TwoStageTests(BatchFixtureMixin, TestCase):
         gated_row.refresh_from_db(); open_row.refresh_from_db()
         self.assertEqual((gated_row.passed, gated_row.reasoning, gated_row.status), (True, "Good.", EvalResultStatus.COMPLETED))
         self.assertEqual((open_row.passed, open_row.reasoning), (False, "Bad."))
-        self.assertEqual(gated_row.prompt_tokens, 2500)
-        self.assertEqual(gated_row.completion_tokens, 250)
-        # 2500 in x $3/M + 250 out x $15/M = 0.01125, at the batch half price.
+        self.assertEqual(gated_row.applicability_prompt_tokens, 500)
+        self.assertEqual(gated_row.applicability_completion_tokens, 50)
+        self.assertEqual(gated_row.judge_prompt_tokens, 2000)
+        self.assertEqual(gated_row.judge_completion_tokens, 200)
+        # Gate 500 in + 50 out, judge 2000 in + 200 out, at sonnet $3/$15 per MTok, batch half price.
         self.assertAlmostEqual(gated_row.total_cost, 0.005625, places=6)
 
     def test_the_byte_limit_splits_batches_in_both_stages(self) -> None:
@@ -282,7 +285,7 @@ class SubmitAndIngestRaceTests(BatchFixtureMixin, TestCase):
         self.assertTrue(service.ingest(stale, self.fake))
         self.assertFalse(service.ingest(stale, self.fake))  # the object still says open
         row.refresh_from_db()
-        self.assertEqual(row.prompt_tokens, 500)
+        self.assertEqual(row.applicability_prompt_tokens, 500)
         self.assertEqual(self.terminal, [run.uuid])
 
 
@@ -414,6 +417,7 @@ class ApiTests(BatchFixtureMixin, TestCase):
         self.assertEqual(self.post(f"/api/eval-runs/{run.uuid}/cancel").status_code, 409)
         self.assertEqual(self.post(f"/api/eval-runs/{uuid.uuid4()}/cancel").status_code, 404)
 
+    @override_settings(EVAL_DISPATCH_SEQUENTIAL=False)
     def test_sync_runs_dispatch_pairs_as_before(self) -> None:
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
             run = self.make_run(judge_mode=JudgeMode.SYNC, evals=[self.open])

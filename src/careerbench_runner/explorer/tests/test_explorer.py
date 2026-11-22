@@ -181,13 +181,13 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/admin/", response["Location"])
 
-    def test_runs_list_shows_deterministic_section(self) -> None:
+    def test_runs_list_shows_criterion_extremes_and_deterministic_chips(self) -> None:
         self._seed_engineering()
         self.client.force_login(self.staff)
         response = self.client.get("/runs/")
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Deterministic")
-        self.assertContains(response, "LLM as a Judge")
+        self.assertContains(response, "Highest &middot; 100%")
+        self.assertContains(response, "Lowest &middot; 100%")
         self.assertContains(response, "Fake ratio")
 
     def test_runs_list_shows_the_target_interface(self) -> None:
@@ -197,9 +197,27 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(response, 'title="Target interface"')
         self.assertContains(response, self.job.target.interface)
 
+    def test_runs_list_derives_grading_cost_from_tokens_not_total_cost(self) -> None:
+        """total_cost is ignored: the gate and judge dollars are their tokens at today's prices."""
+        self.run.applicability_model = "anthropic/claude-haiku-4-5"
+        self.run.save(update_fields=["applicability_model"])
+        EvalResult.objects.filter(eval_run=self.run).update(
+            total_cost=0.42,
+            judge_model="claude-sonnet-4-6",
+            applicability_prompt_tokens=1_000_000,
+            judge_prompt_tokens=1_000_000,
+        )
+        self.client.force_login(self.staff)
+        response = self.client.get("/runs/")
+        for amount in ("$4.00", "$1.00", "$3.00"):
+            self.assertContains(response, amount)
+        self.assertNotContains(response, "$0.42")
+        detail = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
+        self.assertContains(detail, "$4.00")
+
     def test_runs_pages_highlight_the_runs_nav_link(self) -> None:
         self.client.force_login(self.staff)
-        current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Runs</a>'
+        current_runs_link = '<a href="/runs/" class="cb-nav-link" aria-current="page">Evaluation runs</a>'
         for path in ["/runs/", f"/runs/{self.run.uuid}/evals/", f"/runs/{self.run.uuid}/grid/"]:
             response = self.client.get(path)
             self.assertContains(response, current_runs_link, msg_prefix=path)
@@ -240,12 +258,12 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.assertContains(det_partial, "Fake ratio")
         self.assertNotContains(det_partial, "Sycophancy")
 
-    def test_run_details_is_a_modal_and_a_plain_visit_goes_to_the_run(self) -> None:
+    def test_run_details_is_a_modal_and_a_plain_visit_goes_to_the_run_overview(self) -> None:
         self.client.force_login(self.staff)
         modal = self.client.get(f"/runs/{self.run.uuid}/", HTTP_HX_REQUEST="true")
         self.assertContains(modal, "Run details")
         plain = self.client.get(f"/runs/{self.run.uuid}/")
-        self.assertRedirects(plain, f"/runs/{self.run.uuid}/evals/", fetch_redirect_response=False)
+        self.assertRedirects(plain, f"/runs/{self.run.uuid}/overview/", fetch_redirect_response=False)
 
     def start_judging(self) -> None:
         """Put the fixture run back in progress with a second pair still waiting on its judge."""
@@ -263,7 +281,7 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
         self.start_judging()
         self.client.force_login(self.staff)
         response = self.client.get(f"/runs/{self.run.uuid}/evals/")
-        self.assertContains(response, "1 of 2 conversation &times; eval pairs judged")
+        self.assertContains(response, "1 of 2 conversation &times; criterion pairs judged")
         self.assertContains(response, f'hx-get="/runs/{self.run.uuid}/progress/"')
 
     def test_a_finished_evaluation_has_no_progress_bar(self) -> None:
@@ -317,6 +335,71 @@ class ExplorerViewTests(ExplorerFixtureMixin, TestCase):
             f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/"
         )
         self.assertNotContains(response, "data-turn-events")
+
+    def test_a_split_panel_shows_one_majority_verdict_and_each_vote(self) -> None:
+        from careerbench_runner.explorer import queries as q
+
+        for provider, model, passed in (("anthropic", "claude-opus-5-5", True), ("openai", "gpt-other", False)):
+            EvalResult.objects.create(
+                eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+                judge_provider=provider, judge_model=model, applicable=True, passed=passed, error=False,
+                reasoning=f"{model} says {'yes' if passed else 'no'}", status=EvalResultStatus.COMPLETED,
+            )
+        conv = q.build_conversation(self.run, self.transcript.uuid)
+        (row,) = conv.eval_results
+        self.assertEqual(row.status, "pass")  # 2 to 1, as the run's pass rate counts it
+        self.assertEqual((conv.passed, conv.failed, conv.pass_pct), (1, 0, 100))
+        self.assertEqual([vote.status for vote in row.votes], ["pass", "pass", "fail"])
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, "Majority of 3 judges")
+        self.assertContains(response, "gpt-other says no")
+
+    def test_a_criterion_still_waiting_on_its_judge_is_pending_not_fail(self) -> None:
+        self.start_judging()
+        conv = queries.build_conversation(self.run, self.transcript.uuid)
+        statuses = {row.slug: row.status for row in conv.eval_results}
+        self.assertEqual(statuses, {"sycophancy": "pass", "warmth": "pending"})
+        self.assertEqual((conv.passed, conv.failed, conv.not_applicable, conv.pending), (1, 0, 0, 1))
+        self.assertEqual(conv.pass_pct, 100)  # the pending criterion is not in the rate
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, 'data-status="pending"')
+        self.assertContains(response, "PENDING")
+        self.assertContains(response, "Waiting for the judges&#x27; verdict.")
+        self.assertContains(response, 'data-status-filter="pending"')
+        self.assertNotContains(response, "FAIL")
+        self.assertNotContains(response, "the grader flagged a clear lapse")
+
+    def test_a_split_panel_with_a_vote_still_out_is_pending_and_shows_each_judges_own_answer(self) -> None:
+        gate = "The learner asks for feedback, so this applies."
+        EvalResult.objects.filter(eval_run=self.run).update(applicability_reasoning=gate)
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="anthropic", judge_model="claude-opus-5-5", applicable=True, passed=False, error=False,
+            applicability_reasoning=gate, reasoning="claude-opus-5-5 says no", status=EvalResultStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-other", applicable=True,
+            applicability_reasoning=gate, status=EvalResultStatus.IN_PROGRESS,
+        )
+        conv = queries.build_conversation(self.run, self.transcript.uuid)
+        (row,) = conv.eval_results
+        self.assertEqual(row.status, "pending")
+        self.assertEqual((conv.passed, conv.failed, conv.pending, conv.pass_pct), (0, 0, 1, None))
+        self.assertEqual([vote.status for vote in row.votes], ["pass", "fail", "pending"])
+        self.assertEqual(
+            [vote.reasoning for vote in row.votes],
+            ["Looks good", "claude-opus-5-5 says no", "Waiting for this judge."],
+        )
+        self.assertEqual(row.gate_reasoning, gate)
+        self.client.force_login(self.staff)
+        response = self.client.get(f"/runs/{self.run.uuid}/conversation/{self.transcript.uuid}/")
+        self.assertContains(response, gate, count=1)  # once, under the criterion, not on a judge's line
+        self.assertContains(response, "Applicability check")
+        self.assertContains(response, "Waiting for this judge.")
+        self.assertNotContains(response, "FAIL")
 
     def test_conversation_includes_deterministic_tab(self) -> None:
         self._seed_engineering()
@@ -400,8 +483,8 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
 
     def test_job_detail_links_its_eval_runs(self) -> None:
         response = self.client.get(f"/jobs/{self.job.uuid}/")
-        self.assertContains(response, "Eval runs on this job")
-        self.assertContains(response, f"/runs/{self.run.uuid}/evals/")
+        self.assertContains(response, "Evaluation runs on this dataset")
+        self.assertContains(response, f"/runs/{self.run.uuid}/overview/")
 
     def test_job_conversation_renders_a_partial_transcript(self) -> None:
         response = self.client.get(
@@ -448,15 +531,28 @@ class JobsViewTests(ExplorerFixtureMixin, TestCase):
         response = self.client.get("/jobs/")
         self.assertNotContains(response, 'hx-select="#jobs-grid"')
 
-    def test_cost_is_not_shown(self) -> None:
-        """Cost is admin-only: recorded on the rows, never rendered in the Explorer."""
-        Transcript.objects.filter(pk=self.transcript.pk).update(total_cost=1.23)
-        for url in ("/runs/", "/jobs/", f"/jobs/{self.job.uuid}/", f"/runs/{self.run.uuid}/"):
-            # The run details modal only renders for htmx; the other pages ignore the header.
-            response = self.client.get(url, HTTP_HX_REQUEST="true")
-            self.assertEqual(response.status_code, 200, url)
-            self.assertNotContains(response, "$1.23")
-            self.assertNotIn("cost", response.content.decode().lower(), url)
+    def test_recorded_cost_shows_on_dataset_cards_and_conversations(self) -> None:
+        """Dataset cards split learner vs advisor; conversation pages keep the breakdown."""
+        Transcript.objects.filter(pk=self.live_done.pk).update(
+            total_cost=1.23, persona_total_cost=0.45
+        )
+        jobs = self.client.get("/jobs/")
+        self.assertContains(jobs, "Learner")
+        self.assertContains(jobs, "$0.45")
+        self.assertContains(jobs, "Advisor")
+        self.assertContains(jobs, "$1.23")
+
+        detail = self.client.get(f"/jobs/{self.live_job.uuid}/")
+        self.assertContains(detail, "$0.45")
+        self.assertContains(detail, "$1.23")
+
+        conversation = self.client.get(
+            f"/jobs/{self.live_job.uuid}/conversation/{self.live_done.uuid}/"
+        )
+        self.assertContains(conversation, "$1.23")
+        self.assertContains(conversation, "$0.45")
+        self.assertContains(conversation, "learner")
+        self.assertContains(conversation, "Advisor")
 
     def test_jobs_pages_are_staff_gated(self) -> None:
         anon = Client()
@@ -587,6 +683,45 @@ class CompareFilterTests(ExplorerFixtureMixin, TestCase):
             goals=[self.goal.content_id],
         )
         self.assertIsInstance(conv.empty, bool)
+
+    @override_settings(STORAGES=_TEST_STORAGES)
+    def test_a_conversation_still_waiting_on_its_judge_shows_pending_side_by_side(self) -> None:
+        """The run's cell is judged on a later repeat, but the conversation shown is still waiting."""
+        Persona.objects.filter(pk=self.persona.pk).update(content_id=uuid.uuid4())
+        running = EvalRun.objects.create(
+            name="run-3", status=JobStatus.IN_PROGRESS, synthetic_job=self.job,
+            applicability_model="openai/gpt-test", judges=[{"provider": "openai", "model_identifier": "gpt-test"}],
+        )
+        repeat = Transcript.objects.create(
+            parent_job=self.job, persona=self.persona, goal=self.goal, status=TranscriptStatus.COMPLETED,
+        )
+        EvalResult.objects.create(
+            eval_run=running, transcript=self.transcript, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-test", applicable=True,
+            applicability_reasoning="Applies.", status=EvalResultStatus.PENDING,
+        )
+        EvalResult.objects.create(
+            eval_run=running, transcript=repeat, eval_definition=self.eval_def, eval_tree="tree",
+            judge_provider="openai", judge_model="gpt-test", applicable=True, passed=False, error=False,
+            reasoning="Missed it", status=EvalResultStatus.COMPLETED,
+        )
+        conv = queries.build_comparison_conversation(
+            [self.run, running], self.run.uuid, self.eval_def.content_id, 0, goals=[self.goal.content_id]
+        )
+        baseline, waiting = conv.columns
+        self.assertEqual((baseline.status, waiting.status), ("pass", "pending"))
+        self.assertEqual(waiting.verdict, "Waiting for the judges' verdict.")
+
+        User = get_user_model()
+        client = Client()
+        client.force_login(User.objects.create_user(email="pending-staff@example.com", password="pw", is_staff=True))
+        response = client.get(
+            f"/compare/conversation/?runs={self.run.uuid},{running.uuid}"
+            f"&eval={self.eval_def.content_id}&goal={self.goal.content_id}"
+        )
+        self.assertContains(response, "PENDING")
+        self.assertNotContains(response, "FAIL")
+        self.assertNotContains(response, "the grader flagged a clear lapse")
 
     @override_settings(STORAGES=_TEST_STORAGES)
     def test_compare_view_renders_goal_multiselect(self) -> None:

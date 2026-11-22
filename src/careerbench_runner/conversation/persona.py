@@ -7,6 +7,7 @@ from careerbench_runner.llm.config import persona_llm_or_default
 from careerbench_runner.conversation.prompts import PersonaPromptBuilder
 from careerbench_runner.llm.base import BaseLLMClient
 from careerbench_runner.llm.factory import create_llm_client
+from careerbench_runner.llm.usage import LLMUsage
 
 
 class PersonaAgent:
@@ -42,16 +43,16 @@ class PersonaAgent:
     def end_token(self) -> str:
         return self.prompt_builder.cfg.chat_end_token
 
-    async def next_message(self, history: list[dict[str, Any]]) -> tuple[str, bool]:
-        """Return ``(text, satisfied)``; ``text`` may be empty when the learner is done."""
+    async def next_message(self, history: list[dict[str, Any]]) -> tuple[str, bool, LLMUsage]:
+        """Return ``(text, satisfied, usage)``; ``text`` may be empty when the learner is done."""
         if history:
             prompt = self.prompt_builder.build_continuation(self.script, history, self.goal_body)
         else:
             prompt = self.prompt_builder.build_initial(self.script, self.goal_body)
-        response = await self.llm_client.generate_completion(
+        response, usage = await self.llm_client.generate_completion(
             prompt=prompt,
             model=self.persona_llm["model_identifier"],
             temperature=self.persona_llm["temperature"],
         )
         satisfied = self.end_token in response
-        return response.replace(self.end_token, "").strip(), satisfied
+        return response.replace(self.end_token, "").strip(), satisfied, usage

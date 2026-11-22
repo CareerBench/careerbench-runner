@@ -66,6 +66,18 @@ class LibraryTests(SimpleTestCase):
         self.assertIsNone(self.lib.diagram("../nav"))
         self.assertEqual(self.lib.diagrams(), ["arch"])
 
+    def test_oaw_asset_lookup(self) -> None:
+        oaw = Path(self.lib.root) / "oaw"
+        oaw.mkdir()
+        (oaw / "navigating-with-the-stars.pdf").write_bytes(b"%PDF-1.4 test")
+        self.assertEqual(
+            self.lib.oaw_asset("navigating-with-the-stars.pdf"),
+            oaw / "navigating-with-the-stars.pdf",
+        )
+        self.assertIsNone(self.lib.oaw_asset("../nav.yaml"))
+        self.assertIsNone(self.lib.oaw_asset("not-a-pdf.txt"))
+        self.assertIsNone(self.lib.oaw_asset("missing.pdf"))
+
 
 class MultiRootTests(SimpleTestCase):
     """A second root adds its sections beneath the first's; its pages and diagrams resolve."""
@@ -159,6 +171,23 @@ class ViewTests(TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertContains(resp, 'data-scene="/docs/diagrams/arch.excalidraw"')
             self.assertEqual(Client().get("/docs/diagrams/nope/").status_code, 404)
+
+    def test_oaw_pdf_asset(self) -> None:
+        oaw = self.root / "oaw"
+        oaw.mkdir()
+        (oaw / "navigating-with-the-stars.pdf").write_bytes(b"%PDF-1.4 test")
+        with override_settings(DOCS_ROOTS=[str(self.root)], DOCS_PUBLIC=True):
+            resp = Client().get("/docs/oaw/navigating-with-the-stars.pdf")
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp["Content-Type"], "application/pdf")
+            self.assertEqual(Client().get("/docs/oaw/missing.pdf").status_code, 404)
+            # Only *.pdf names reach the asset view.
+            self.assertEqual(Client().get("/docs/oaw/nav.yaml").status_code, 404)
+            # A "../" path doesn't match the oaw route, so APPEND_SLASH redirects it to the
+            # page view, which only serves known pages. It must end in a 404, not a file.
+            resp = Client().get("/docs/oaw/../nav.yaml", follow=True)
+            self.assertEqual(resp.status_code, 404)
+            self.assertNotIn(b"sections", resp.content)
 
     def test_internal_diagram_stays_staff_only_when_public(self) -> None:
         (self.root / "diagrams" / "secret.excalidraw").write_text(

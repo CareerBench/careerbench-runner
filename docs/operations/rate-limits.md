@@ -107,12 +107,12 @@ go to the provider's Batch API, which has its own, much larger limits and half
 the price, and beat collects the verdicts when the batch ends. It is the answer
 for large runs where the panel burst above would otherwise dominate; the
 trade-off is latency, so small runs an agent is waiting on stay synchronous.
-OpenAI has no batch client yet, so its judges run synchronously even in a batch
-run.
+Anthropic and OpenAI judges go through their Batch APIs; judges on any other
+vendor (through OpenRouter) run synchronously even in a batch run.
 
 ## What could come next
 
-Dedicated provider workspaces so nothing else shares the bucket, a token-bucket
-pacer fed by the rate-limit headers, and an OpenAI batch client. None is built;
+Dedicated provider workspaces so nothing else shares the bucket, and a
+token-bucket pacer fed by the rate-limit headers. Neither is built;
 the shared cool-down, the metric above and batch judging are what a deployment
 gets today.

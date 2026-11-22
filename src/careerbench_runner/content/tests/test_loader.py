@@ -169,8 +169,11 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         draft = EvalDefinition.objects.get(content_id=self.draft_id)
         self.assertEqual(published.status, ContentStatus.PUBLISHED)
         self.assertEqual(draft.status, ContentStatus.PROPOSED)
-        self.assertEqual(published.labels, {"priority": "critical", "skill_area": ["job_search", "networking"]})
-        self.assertEqual(draft.labels, {})
+        self.assertEqual(
+            published.labels,
+            {"priority": "critical", "skill_area": ["job_search", "networking"], "confidence": "pending_validation"},
+        )
+        self.assertEqual(draft.labels, {"confidence": "pending_validation"})
         self.assertEqual(
             published.judge_config,
             {"type": "majority_vote", "model": "anthropic/claude-opus-4-6", "votes": 3, "effort": "high"},
@@ -211,6 +214,62 @@ CANDIDATE_THEMES = """dimensions:
         label: Empathy, encouragement and non-judgement
         description: Acknowledges feelings.
 """
+
+
+def _judge_with_stats(slug: str, kappa: float | None) -> str:
+    stats = "" if kappa is None else f"validation_stats:\n  cohens_kappa: {kappa}\n  ci_low: -1.0\n  ci_high: 1.0\n"
+    return f"---\nid: {uuid.uuid4()}\nname: {slug}\nstatus: published\n{stats}---\nDid the advisor do the thing?\n"
+
+
+class EvalConfidenceLoaderTests(TestCase):
+    """Each eval gets a confidence band: its judge's, lowered to its applicability gate's."""
+
+    # slug: (judge kappa, gate kappa or "none" for a gate with no stats, or absent for no gate)
+    EVALS = {
+        "no_gate": (0.8, None),
+        "boundary": (0.6, None),
+        "gate_lowers": (0.8, 0.5),
+        "gate_higher": (0.45, 0.9),
+        "negative_gate": (0.7, -0.19),
+        "gate_unvalidated": (0.8, "none"),
+    }
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        for slug, (judge_kappa, gate_kappa) in self.EVALS.items():
+            eval_dir = self.root / "evals" / slug
+            eval_dir.mkdir(parents=True)
+            (eval_dir / "judge.md").write_text(_judge_with_stats(slug, judge_kappa))
+            if gate_kappa is not None:
+                gate_stats = "" if gate_kappa == "none" else (
+                    f"validation_stats:\n  cohens_kappa: {gate_kappa}\n  ci_low: -1.0\n  ci_high: 1.0\n"
+                )
+                (eval_dir / "applicability.md").write_text(f"---\n{gate_stats}---\nDoes the eval apply?\n")
+        # An old content checkout may still store a confidence label; the computed band wins.
+        (self.root / "evals" / "eval_labels.yml").write_text("evals:\n  no_gate:\n    confidence: low\n")
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_confidence_is_the_lower_of_judge_and_gate(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.errors, [])
+        bands = {row.slug: row.labels["confidence"] for row in EvalDefinition.objects.all()}
+        self.assertEqual(
+            bands,
+            {
+                "no_gate": "strong",
+                "boundary": "strong",
+                "gate_lowers": "moderate",
+                "gate_higher": "moderate",
+                "negative_gate": "directional",
+                "gate_unvalidated": "pending_validation",
+            },
+        )
 
 
 class CandidateLoaderTests(TestCase):
@@ -430,3 +489,73 @@ class DagEvalLoaderTests(TestCase):
         _git(self.root, "commit", "-qam", "break")
         result = ContentLoader(self.root).load()
         self.assertIn("missing", result.evals.errors[0])
+
+
+class RemovedBenchItemLoaderTests(TestCase):
+    """A bench folder deleted from the content repo leaves its row (results point at it) marked removed."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.ids = {kind: (uuid.uuid4(), uuid.uuid4()) for kind in ("evals", "goals", "personas")}
+        for kind, filename in (("evals", "judge.md"), ("goals", "goal.md"), ("personas", "persona.md")):
+            for slug, content_id in zip(("kept", "dropped"), self.ids[kind]):
+                folder = self.root / kind / slug
+                folder.mkdir(parents=True)
+                (folder / filename).write_text(f"---\nid: {content_id}\nname: {slug}\nstatus: published\n---\nBody.\n")
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def remove_dropped_folders(self) -> None:
+        for kind in self.ids:
+            _git(self.root, "rm", "-q", "-r", f"{kind}/dropped")
+        _git(self.root, "commit", "-q", "-m", "remove")
+
+    def test_a_removed_folder_marks_its_row_removed_and_keeps_it(self) -> None:
+        ContentLoader(self.root).load()
+        self.remove_dropped_folders()
+        result = ContentLoader(self.root).load()
+        for model, kind, counts in (
+            (EvalDefinition, "evals", result.evals),
+            (GoalDefinition, "goals", result.goals),
+            (Persona, "personas", result.personas),
+        ):
+            with self.subTest(kind=kind):
+                kept_id, dropped_id = self.ids[kind]
+                self.assertEqual((counts.removed, counts.skipped, counts.errors), (1, 1, []))
+                self.assertEqual(model.objects.get(content_id=dropped_id).status, ContentStatus.REMOVED)
+                self.assertEqual(model.objects.get(content_id=kept_id).status, ContentStatus.PUBLISHED)
+
+    def test_a_reload_does_not_count_an_already_removed_row_again(self) -> None:
+        ContentLoader(self.root).load()
+        self.remove_dropped_folders()
+        ContentLoader(self.root).load()
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.removed, 0)
+
+    def test_a_folder_that_comes_back_takes_its_status_from_the_repo_again(self) -> None:
+        ContentLoader(self.root).load()
+        self.remove_dropped_folders()
+        ContentLoader(self.root).load()
+        _git(self.root, "revert", "--no-edit", "HEAD")
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.updated, 1)
+        self.assertEqual(EvalDefinition.objects.get(content_id=self.ids["evals"][1]).status, ContentStatus.PUBLISHED)
+
+    def test_a_folder_that_fails_to_load_is_not_marked_removed(self) -> None:
+        ContentLoader(self.root).load()
+        (self.root / "evals" / "dropped" / "judge.md").write_text("---\nid: not-a-uuid\nname: dropped\n---\nBody.\n")
+        _git(self.root, "commit", "-q", "-am", "break it")
+        result = ContentLoader(self.root).load()
+        self.assertEqual((result.evals.removed, len(result.evals.errors)), (0, 1))
+        self.assertEqual(EvalDefinition.objects.get(content_id=self.ids["evals"][1]).status, ContentStatus.PUBLISHED)
+
+    def test_personas_created_without_bench_content_are_left_alone(self) -> None:
+        api_persona = Persona.objects.create(user_persona="A learner.")
+        ContentLoader(self.root).load()
+        api_persona.refresh_from_db()
+        self.assertEqual(api_persona.status, ContentStatus.PUBLISHED)

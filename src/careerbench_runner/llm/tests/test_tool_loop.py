@@ -105,3 +105,13 @@ class ToolLoopTests(SimpleTestCase):
             self.generate(client)
         self.assertIn("refusal", str(ctx.exception))
         self.assertTrue(ctx.exception.tool_calls[0]["is_error"])
+
+    def test_usage_keeps_cache_reads_apart_from_the_rest_of_the_input(self) -> None:
+        paused = reply([tool_use("t1", "find_occupation", "biologist"), tool_result("t1", "OC-05")], "pause_turn")
+        paused.usage = SimpleNamespace(input_tokens=100, cache_creation_input_tokens=20, cache_read_input_tokens=0, output_tokens=10)
+        answered = reply([], "end_turn", {"passed": True})
+        answered.usage = SimpleNamespace(input_tokens=30, cache_creation_input_tokens=0, cache_read_input_tokens=120, output_tokens=5)
+        client, _create = self.client_replying(paused, answered)
+        usage: dict[str, int] = {}
+        async_to_sync(client.generate_json_with_tools)("p", "claude-x", SCHEMA, self.servers(), usage=usage)
+        self.assertEqual(usage, {"input_tokens": 150, "cache_read_input_tokens": 120, "output_tokens": 15})

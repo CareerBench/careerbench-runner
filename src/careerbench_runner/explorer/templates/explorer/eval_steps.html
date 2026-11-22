@@ -8,10 +8,16 @@ verdict. A square opens that conversation's result at that step.
 
 {% block body %}
 <div class="flex h-screen flex-col">
-  {% include "explorer/_run_header.html" with summary=summary active_view="evals" %}
   <div class="min-h-0 flex-1 overflow-auto">
     <div class="mx-auto max-w-[1360px] px-10 pb-20 pt-6">
-      <a href="{% url 'explorer:evals' run.uuid %}" class="cb-link text-[14px]">&larr; All evals in this run</a>
+      <div class="flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+        <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
+        <span class="text-field">/</span>
+        <a class="cb-link" href="{% url 'explorer:run_overview' run.uuid %}">{{ summary.name }}</a>
+        <span class="text-field">/</span>
+        <span class="text-ink">{{ grid.name }}</span>
+      </div>
+      <a href="{% url 'explorer:evals' run.uuid %}" class="cb-link mt-3 inline-block text-[14px]">&larr; All criteria in this run</a>
       <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
         <div>
           <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-accent">Step grid</div>
@@ -55,11 +61,12 @@ verdict. A square opens that conversation's result at that step.
                 <th class="border-b border-line px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Verdict</th>
               </tr>
               <tr class="text-[11px] text-subtle">
-                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time</td>
+                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time &middot; cost</td>
                 {% for col in grid.columns %}
                 <td class="border-b border-line px-2 py-2 text-center font-mono" title="{{ col.ran }} ran, {{ col.skipped }} skipped, {{ col.errors }} failed, {{ col.not_run }} not run">
                   <span class="text-pass-fg">{{ col.ran }}</span> &middot; {{ col.skipped }} &middot; <span class="{% if col.errors %}font-semibold text-fail-fg{% endif %}">{{ col.errors }}</span>
                   {% if col.avg_duration %}<div>{{ col.avg_duration }}</div>{% endif %}
+                  {% if col.cost_label %}<div title="{{ col.tokens }} tokens in and out, {{ col.cached_tokens }} read from the cache">{{ col.cost_label }}</div>{% endif %}
                 </td>
                 {% endfor %}
                 <td class="border-b border-line px-4 py-2"></td>

@@ -19,7 +19,15 @@ OPENROUTER = dict(OPENROUTER_API_KEY="or-test", OPENROUTER_BASE_URL="https://ope
 
 
 def chat_reply(content: str, finish_reason: str = "stop"):
-    return SimpleNamespace(choices=[SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=content))])
+    return SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason=finish_reason, message=SimpleNamespace(content=content))],
+        usage=SimpleNamespace(
+            prompt_tokens=10,
+            completion_tokens=5,
+            prompt_tokens_details=None,
+            completion_tokens_details=None,
+        ),
+    )
 
 
 def models_response(*ids: str) -> httpx.Response:
@@ -31,7 +39,10 @@ class OpenRouterClientTests(SimpleTestCase):
     def complete(self, client: OpenRouterClient, create: AsyncMock) -> str:
         with patch.object(client._client.chat.completions, "create", create), \
              patch("careerbench_runner.llm.openai_client.asyncio.sleep", new=AsyncMock()):
-            return async_to_sync(client.generate_completion)("play the learner", "anthropic/claude-sonnet-4.6")
+            text, _usage = async_to_sync(client.generate_completion)(
+                "play the learner", "anthropic/claude-sonnet-4.6"
+            )
+            return text
 
     def test_the_factory_builds_it_against_openrouter(self) -> None:
         client = create_llm_client("openrouter")

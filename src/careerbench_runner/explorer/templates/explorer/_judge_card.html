@@ -1,0 +1,52 @@
+{% comment %}
+One criterion's verdict on a graded conversation, with each judge's vote (or the gate's ruling
+when it didn't apply). Expects er (queries.ConvEvalResult), run and conv.
+{% endcomment %}
+<article class="cb-card p-[16px_20px]" data-eval-row data-status="{{ er.status }}" data-name="{{ er.name|lower }} {{ er.slug|lower }}">
+  <div class="flex items-start justify-between gap-3">
+    <div class="min-w-0">
+      {% if er.content_id %}
+      <button type="button" class="text-left text-[15px] font-bold text-ink hover:underline"
+              hx-get="{% url 'explorer:eval_result' run.uuid conv.transcript_uuid er.content_id %}"
+              hx-target="#modal-root" hx-swap="innerHTML" title="View this criterion's result">{{ er.name }}</button>
+      {% else %}
+      <span class="text-[15px] font-bold text-ink">{{ er.name }}</span>
+      {% endif %}
+      <div class="font-mono text-[11px] text-subtle">{{ er.slug }}</div>
+      <div class="mt-1 inline-flex items-center gap-1.5 text-[11.5px] text-subtle">
+        <span class="h-1.5 w-1.5 rounded-full {% if er.status == 'na' %}bg-[#D9A55B]{% else %}bg-[#A9772F]{% endif %}" aria-hidden="true"></span>{{ er.panel_label }}
+      </div>
+    </div>
+    <span class="mt-0.5 flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+      {% if er.status == 'pass' %}bg-pass-bg text-pass-fg{% elif er.status == 'fail' %}bg-fail-bg text-fail-fg{% elif er.status == 'na' %}bg-na-bg text-na-fg{% elif er.status == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">
+      {% if er.status == 'pass' %}PASS{% elif er.status == 'fail' %}FAIL{% elif er.status == 'na' %}N/A{% elif er.status == 'pending' %}PENDING{% else %}ERR{% endif %}
+    </span>
+  </div>
+
+  {% if er.gate_reasoning %}
+  <div class="mt-2 text-xs leading-snug text-subtle"><span class="font-semibold">Applicability check:</span> {{ er.gate_reasoning }}</div>
+  {% endif %}
+
+  <ul class="mt-3 flex list-none flex-col gap-2.5 p-0">
+    {% for vote in er.card_votes %}
+    <li class="rounded-[10px] bg-tint px-3 py-2.5">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="rounded px-1.5 py-px text-[10px] font-bold uppercase
+          {% if vote.status == 'pass' %}bg-pass-bg text-pass-fg{% elif vote.status == 'fail' %}bg-fail-bg text-fail-fg{% elif vote.status == 'na' %}bg-na-bg text-na-fg{% elif vote.status == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">{% if vote.status == 'pass' %}pass{% elif vote.status == 'fail' %}fail{% elif vote.status == 'na' %}n/a{% elif vote.status == 'pending' %}pending{% else %}err{% endif %}</span>
+        <span class="font-mono text-[12px] text-ink">{{ vote.judge }}</span>
+      </div>
+      {% if vote.reasoning %}
+      <p class="mt-1.5 text-[12.5px] leading-snug text-ink-2 {% if vote.reasoning|length > 240 %}line-clamp-3{% endif %}">{{ vote.reasoning }}</p>
+      {% if vote.reasoning|length > 240 %}
+      <button type="button" class="mt-1 text-[12px] font-semibold text-accent hover:underline" data-rationale-toggle>Read full rationale</button>
+      {% endif %}
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% for call in er.tool_calls %}
+  <div class="mt-1 truncate font-mono text-[11px] {% if call.is_error %}text-fail-fg{% else %}text-subtle{% endif %}"
+       title="{{ call.stage }}: {{ call.tool }} {{ call.args }} &rarr; {{ call.result }}">{{ call.stage }} &middot; {{ call.tool }} {{ call.args }} &rarr; {{ call.result|default:"(no result)" }}</div>
+  {% endfor %}
+</article>

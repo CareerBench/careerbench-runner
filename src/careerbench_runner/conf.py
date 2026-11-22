@@ -187,7 +187,7 @@ class AdmissionConfig(Section):
     title = "Admission control"
     max_concurrent: int = setting("MAX_CONCURRENT_CELERY_TASKS", 20, "Fallback cap on pending/in-progress work per queue before 429")
     gen: int | None = setting("MAX_CONCURRENT_GEN", None, "Cap for transcripts on the default generation queue `gen` (default: the fallback)", parse=int)
-    eval: int | None = setting("MAX_CONCURRENT_EVAL", None, "Cap for eval result rows (default: the fallback)", parse=int)
+    eval: int | None = setting("MAX_CONCURRENT_EVAL", None, "Cap for eval result rows (default: the fallback); a batch-mode run's rows count only when a worker judges them", parse=int)
 
     def cap(self, value: int | None) -> int:
         return self.max_concurrent if value is None else value

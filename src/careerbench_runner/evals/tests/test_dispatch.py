@@ -17,6 +17,7 @@ def pending_stub(uuid: str) -> MagicMock:
 
 
 class EvalDispatcherTests(SimpleTestCase):
+    @override_settings(EVAL_DISPATCH_SEQUENTIAL=False)
     def test_default_fans_out_one_task_per_pair(self) -> None:
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
             EvalDispatcher().dispatch([pending_stub("a"), pending_stub("b")])
