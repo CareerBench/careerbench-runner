@@ -104,6 +104,19 @@ class GradingCostDerivationTests(ExplorerFixtureMixin, TestCase):
         self.assertEqual(cost.total_usd, 0.0)
         self.assertEqual(cost.unpriced_models, ["gpt-test"])
 
+    def test_an_eval_declared_as_steps_uses_its_stored_cost(self) -> None:
+        # Its steps may have run on other models than judge_model, so the tokens aren't re-priced.
+        EvalResult.objects.filter(eval_run=self.run).update(
+            judge_provider="anthropic", judge_model="claude-sonnet-4-6", judge_prompt_tokens=ONE_MILLION, total_cost=0.42
+        )
+        EvalDefinition.objects.filter(results__eval_run=self.run).update(dag={"steps": {}, "verdict": {}})
+        self.run.judge_mode = JudgeMode.BATCH
+        self.run.save(update_fields=["judge_mode"])
+        cost = run_grading_cost(self.run)
+        self.assertAlmostEqual(cost.judges_usd, 0.42)
+        self.assertEqual(cost.judge_prompt_tokens, ONE_MILLION)
+        self.assertEqual(cost.unpriced_models, [])
+
 
 @override_settings(APPLICABILITY_LLM="claude-haiku-4-5")
 class JudgedPairCostTests(GateRunFixture, TestCase):

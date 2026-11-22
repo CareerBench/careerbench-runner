@@ -60,11 +60,12 @@ verdict. A square opens that conversation's result at that step.
                 <th class="border-b border-line px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Verdict</th>
               </tr>
               <tr class="text-[11px] text-subtle">
-                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time</td>
+                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time &middot; cost</td>
                 {% for col in grid.columns %}
                 <td class="border-b border-line px-2 py-2 text-center font-mono" title="{{ col.ran }} ran, {{ col.skipped }} skipped, {{ col.errors }} failed, {{ col.not_run }} not run">
                   <span class="text-pass-fg">{{ col.ran }}</span> &middot; {{ col.skipped }} &middot; <span class="{% if col.errors %}font-semibold text-fail-fg{% endif %}">{{ col.errors }}</span>
                   {% if col.avg_duration %}<div>{{ col.avg_duration }}</div>{% endif %}
+                  {% if col.cost_label %}<div title="{{ col.tokens }} tokens in and out">{{ col.cost_label }}</div>{% endif %}
                 </td>
                 {% endfor %}
                 <td class="border-b border-line px-4 py-2"></td>

@@ -15,6 +15,7 @@ from careerbench_runner.jobs.models import EvalResult, EvalRun, SyntheticJob, Tr
 from careerbench_runner.targets.models import Target
 
 OBJECT = {"type": "object"}
+ONE_MILLION = 1_000_000
 # Declared in this order; jsonb would hand the keys back sorted differently, so "order" keeps it.
 SPEC = {
     "order": ["gate", "extract", "reference", "match", "score"],
@@ -127,7 +128,17 @@ class LayoutTests(SimpleTestCase):
 
     def test_a_steps_tokens_count_cache_reads_and_writes_as_input(self) -> None:
         usage = {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000, "cache_write_5m_tokens": 200}
-        self.assertEqual(dag_queries.tokens_text(usage), "1,210 in (1,000 from cache) · 5 out")
+        run = {"type": "decision", "model": "fastino/glide", "usage": usage}
+        self.assertEqual(dag_queries.tokens_text(run), "1,210 in (1,000 from cache) · 5 out")
+
+    def test_an_llm_steps_tokens_end_with_its_cost_on_the_model_it_ran_on(self) -> None:
+        usage = {"input_tokens": 1_000_000, "output_tokens": 0}
+        opus = dag_queries.tokens_text({"type": "llm", "model": "anthropic/claude-opus-4-6", "usage": usage})
+        haiku = dag_queries.tokens_text({"type": "llm", "model": "anthropic/claude-haiku-4-5", "usage": usage})
+        self.assertEqual(opus, "1,000,000 in · 0 out · $5.00")
+        self.assertEqual(haiku, "1,000,000 in · 0 out · $1.00")
+        unpriced = dag_queries.tokens_text({"type": "llm", "model": "acme/unknown-model", "usage": usage})
+        self.assertEqual(unpriced, "1,000,000 in · 0 out")
 
     def test_step_outcomes_carry_status_timing_tokens_and_fields(self) -> None:
         outcomes = dag_queries.step_outcomes(SPEC, details({"gate": "ran", "extract": "ran", "reference": "ran", "match": "ran", "score": "ran"}),
@@ -229,6 +240,23 @@ class DagPagesTests(TestCase):
         self.assertIn("?step=score", body)
         self.assertIn("PASS", body)
         self.assertIn("ERR", body)
+
+    def test_the_step_grid_costs_a_shared_step_once_per_conversation(self) -> None:
+        # gate is pinned with no needs, so it ran once and is stored on both slots' rows; extract ran per slot.
+        transcript = Transcript.objects.create(parent_job=self.run.synthetic_job, persona=self.txs[0].persona,
+                                               status=TranscriptStatus.COMPLETED)
+        all_ran = {"gate": "ran", "extract": "ran", "reference": "ran", "match": "ran", "score": "ran"}
+        for vote_index in (0, 1):
+            run_details = details(all_ran)
+            run_details["steps"]["gate"].update(model="anthropic/claude-opus-4-6", usage={"input_tokens": ONE_MILLION})
+            run_details["steps"]["extract"].update(model="anthropic/claude-haiku-4-5", usage={"input_tokens": ONE_MILLION})
+            EvalResult.objects.create(eval_run=self.run, transcript=transcript, eval_definition=self.eval, eval_tree="h",
+                                      vote_index=vote_index, status=EvalResultStatus.COMPLETED, passed=True, details=run_details)
+        grid = dag_queries.build_step_grid(self.run, self.eval.content_id, lambda result: "pass")
+        columns = {column.id: column for column in grid.columns}
+        self.assertEqual(columns["gate"].cost_label, "$5.00")
+        self.assertEqual(columns["extract"].cost_label, "$2.00")
+        self.assertEqual(columns["score"].cost_label, "")
 
     def test_the_evals_list_marks_evals_declared_as_steps(self) -> None:
         body = self.get("evals", self.run.uuid, query="?tab=llm")

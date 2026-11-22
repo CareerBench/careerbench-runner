@@ -17,9 +17,13 @@ from typing import Any
 from django.conf import settings
 
 from careerbench_runner.content.models import EvalDefinition
-from careerbench_runner.evals.dag.spec import ordered_steps
+from careerbench_runner.evals.dag.spec import SpecError, ordered_steps, parse_spec
+from careerbench_runner.evals.token_updates import cost_for_usage
 from careerbench_runner.evals.tool_servers import describe_tools
+from careerbench_runner.explorer.pricing_display import format_precise_usd
 from careerbench_runner.jobs.models import EvalRun
+from careerbench_runner.llm.cost import pricing_for
+from careerbench_runner.llm.usage import usage_from_batch_dict
 
 STEP_TYPE_LABELS = {"llm": "LLM call", "decision": "Decision model", "python": "Python function", "tool": "Tool call"}
 STATUS_LABELS = {"ran": "Ran", "skipped": "Skipped", "error": "Failed", "not_run": "Not run"}
@@ -437,13 +441,32 @@ def input_tokens(usage: dict[str, Any]) -> int:
     return sum(int(usage.get(key) or 0) for key in INPUT_KEYS)
 
 
-def tokens_text(usage: dict[str, Any]) -> str:
+def step_cost(run: dict[str, Any]) -> float | None:
+    """USD for one stored llm step on the model it ran on, as ``write_dag_outcome`` charged it.
+
+    None for other step types (decision models have no token price) and for an unpriced model.
+    """
+    usage = run.get("usage") or {}
+    if run.get("type") != "llm" or not usage:
+        return None
+    _vendor, _slash, model = (run.get("model") or "").rpartition("/")
+    if pricing_for(model) is None:
+        return None
+    return cost_for_usage(usage_from_batch_dict(usage), model)
+
+
+def tokens_text(run: dict[str, Any]) -> str:
+    usage = run.get("usage") or {}
     total_in, total_out = input_tokens(usage), int(usage.get("output_tokens") or 0)
     if not (total_in or total_out):
         return ""
     cached = int(usage.get("cache_read_input_tokens") or 0)
     from_cache = f" ({cached:,} from cache)" if cached else ""
-    return f"{total_in:,} in{from_cache} · {total_out:,} out"
+    text = f"{total_in:,} in{from_cache} · {total_out:,} out"
+    cost = step_cost(run)
+    if cost is None:
+        return text
+    return f"{text} · {format_precise_usd(cost)}"
 
 
 def answer_views(output: dict[str, Any], trace: dict[str, Any]) -> list[AnswerView]:
@@ -492,7 +515,7 @@ def step_outcomes(spec: dict[str, Any], details: dict[str, Any], tool_calls: lis
         outcomes.append(StepOutcome(
             id=step_id, type=step.get("type", ""), type_label=STEP_TYPE_LABELS.get(step.get("type", ""), ""),
             status=status, model=run.get("model") or step_model_label(step), duration=duration_text(run.get("duration_ms")),
-            tokens=tokens_text(run.get("usage") or {}), error=run.get("error") or "", fields=fields, answers=answers,
+            tokens=tokens_text(run), error=run.get("error") or "", fields=fields, answers=answers,
             tool_calls=calls, output_text=output_text,
         ))
     return outcomes
@@ -533,10 +556,17 @@ class GridColumn:
     total_ms: int = 0
     timed: int = 0
     tokens: int = 0
+    cost_usd: float = 0.0
 
     @property
     def avg_duration(self) -> str:
         return duration_text(self.total_ms / self.timed) if self.timed else ""
+
+    @property
+    def cost_label(self) -> str:
+        if self.cost_usd <= 0:
+            return ""
+        return format_precise_usd(self.cost_usd)
 
 
 @dataclass
@@ -557,6 +587,13 @@ def build_step_grid(run: EvalRun, eval_id: uuid.UUID, verdict_status: Callable[[
     steps = dict(ordered_steps(spec))
     columns = {step_id: GridColumn(id=step_id, type=step.get("type", ""), type_label=STEP_TYPE_LABELS.get(step.get("type", ""), ""))
                for step_id, step in steps.items()}
+    try:
+        per_slot = parse_spec(spec).per_slot
+    except SpecError:
+        per_slot = frozenset(steps)
+    # A step that doesn't depend on the judge slot ran once per conversation but is stored on
+    # every slot's row, so its tokens and cost count only on the first row of each conversation.
+    counted_shared: set[tuple[int, str]] = set()
     rows = []
     results = (run.results.filter(eval_definition=definition).exclude(status__in=["pending"])
                .select_related("transcript", "transcript__persona", "transcript__goal")
@@ -573,9 +610,15 @@ def build_step_grid(run: EvalRun, eval_id: uuid.UUID, verdict_status: Callable[[
             if isinstance(run_info.get("duration_ms"), (int, float)):
                 column.total_ms += run_info["duration_ms"]
                 column.timed += 1
+            cells.append(GridCell(step=step_id, status=status))
+            shared_key = (res.transcript_id, step_id)
+            if step_id not in per_slot:
+                if shared_key in counted_shared:
+                    continue
+                counted_shared.add(shared_key)
             usage = run_info.get("usage") or {}
             column.tokens += input_tokens(usage) + int(usage.get("output_tokens") or 0)
-            cells.append(GridCell(step=step_id, status=status))
+            column.cost_usd += step_cost(run_info) or 0.0
         tx = res.transcript
         rows.append(GridRow(
             transcript_uuid=tx.uuid, persona=(tx.persona.slug or str(tx.persona.uuid)[:8]) if tx.persona else "—",

@@ -4,6 +4,12 @@ The gate's dollars are the stored ``applicability_cost``, which prices every vot
 on its own model. The judges' dollars are their tokens priced with ``CostCalculator`` (times
 ``BATCH_PRICE_FACTOR`` for a batch run): each judge row is one call on one model, so that's exact.
 
+An eval declared as steps (``eval_definition.dag``) is the exception: its row's judge tokens
+are the sum of its steps, and a step can pin a model other than the row's ``judge_model``, so
+pricing them on ``judge_model`` would be wrong. Those rows use their stored ``total_cost``,
+which priced each step on its own model when it ran. They have no gate, and their steps never
+go through a batch, so no batch factor applies. Their tokens still count in the token totals.
+
 Rows written before ``applicability_cost`` existed have their gate tokens priced on the gate's
 first model instead, which undercounts a panel gate of mixed models. Rows written before the
 cached-token columns existed counted cache reads as prompt tokens, so those price a little high.
@@ -27,6 +33,8 @@ from careerbench_runner.llm.cost import CostCalculator, pricing_for
 
 # Gate tokens with no stored dollars: rows from before applicability_cost, or an unpriced gate model.
 GATE_COST_MISSING = Q(applicability_cost=0)
+DAG_ROW = Q(eval_definition__dag__isnull=False)
+SINGLE_PROMPT_ROW = Q(eval_definition__dag__isnull=True)
 
 
 def cache_writes(stage: str, ttl: str) -> Cast:
@@ -53,9 +61,13 @@ STAGE_SUMS = {
     "judge_cached": Sum("judge_cached_tokens"),
     "judge_completion": Sum("judge_completion_tokens"),
     "judge_reasoning": Sum("judge_reasoning_tokens"),
-    "judge_write_5m": Sum(cache_writes("judge", "5m")),
-    "judge_write_1h": Sum(cache_writes("judge", "1h")),
     "judge_calls": Count("id", filter=Q(judge_prompt_tokens__gt=0) | Q(judge_cached_tokens__gt=0)),
+    "priced_judge_prompt": Sum("judge_prompt_tokens", filter=SINGLE_PROMPT_ROW),
+    "priced_judge_cached": Sum("judge_cached_tokens", filter=SINGLE_PROMPT_ROW),
+    "priced_judge_completion": Sum("judge_completion_tokens", filter=SINGLE_PROMPT_ROW),
+    "priced_judge_write_5m": Sum(cache_writes("judge", "5m"), filter=SINGLE_PROMPT_ROW),
+    "priced_judge_write_1h": Sum(cache_writes("judge", "1h"), filter=SINGLE_PROMPT_ROW),
+    "dag_cost": Sum("total_cost", filter=DAG_ROW),
 }
 
 
@@ -194,16 +206,20 @@ def add_stage_row(cost: GradingCost, row: dict[str, Any], run: EvalRun, batch: b
         else:
             cost.gate_usd += gate_usd
 
-    if judge_prompt or judge_cached or judge_completion:
+    cost.judges_usd += row["dag_cost"] or 0.0
+    priced_prompt = row["priced_judge_prompt"] or 0
+    priced_cached = row["priced_judge_cached"] or 0
+    priced_completion = row["priced_judge_completion"] or 0
+    if priced_prompt or priced_cached or priced_completion:
         judge_model = row["judge_model"]
         judge_usd = derive_eval_stage_cost(
-            judge_prompt,
-            judge_cached,
-            judge_completion,
+            priced_prompt,
+            priced_cached,
+            priced_completion,
             judge_model,
             batch=batch,
-            write_5m_tokens=row["judge_write_5m"] or 0,
-            write_1h_tokens=row["judge_write_1h"] or 0,
+            write_5m_tokens=row["priced_judge_write_5m"] or 0,
+            write_1h_tokens=row["priced_judge_write_1h"] or 0,
         )
         if judge_usd is None:
             cost.note_unpriced(judge_model)

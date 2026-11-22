@@ -117,6 +117,9 @@ class EvalRunEstimate:
     judges_usd: float = 0.0
     has_applicability: bool = False
     has_thinking_judges: bool = False
+    # An llm step that calls tools makes several calls, so its estimate is a floor.
+    has_tool_steps: bool = False
+    has_dag_evals: bool = False
     batch: bool = False
     unpriced_models: list[str] = field(default_factory=list)
 
@@ -146,12 +149,20 @@ def estimate_eval_run(
 
     Only evals with an applicability body are gated; the others judge every pair.
     ``transcript_tokens`` is one transcript's size, measured or guessed by the caller;
-    each eval's rubrics are measured here.
+    each eval's rubrics are measured here. An eval declared as steps is priced per llm step
+    (``estimate_dag_eval``); its pairs run sync even in a batch run, so they get no discount.
     """
     estimate = EvalRunEstimate(batch=batch)
     default_gate = gate_slot(default_applicability_provider(), default_applicability_model())
+    dag_usd = 0.0
 
     for eval_definition in evals:
+        if eval_definition.dag:
+            estimate.has_dag_evals = True
+            slots = eval_judge_slots(eval_definition, judge_source, panel)
+            per_conversation = estimate_dag_eval(eval_definition.dag, slots, transcript_tokens, estimate)
+            dag_usd += conversations * per_conversation
+            continue
         judged_pairs = float(conversations)
         judge_input = transcript_tokens + rubric_tokens(eval_definition.judge_body)
         if eval_definition.applicability_body.strip():
@@ -181,7 +192,53 @@ def estimate_eval_run(
     if batch:
         estimate.applicability_usd *= BATCH_PRICE_FACTOR
         estimate.judges_usd *= BATCH_PRICE_FACTOR
+    estimate.judges_usd += dag_usd
     return estimate
+
+
+def estimate_dag_eval(
+    dag: dict[str, Any],
+    slots: list[dict[str, Any]],
+    transcript_tokens: int,
+    estimate: EvalRunEstimate,
+) -> float:
+    """USD for one conversation through an eval declared as steps, at the standard rate.
+
+    Only llm steps are priced, one call each, with the transcript plus the step's prompt as
+    input (a step that only reads earlier steps' output costs less). A step that depends on
+    the judge slot runs once per slot, on its pinned model or else the slot's; any other step
+    runs once. Decision, python and tool steps aren't priced. Records thinking, tool use and
+    unpriced models on ``estimate``.
+    """
+    from careerbench_runner.evals.dag.spec import parse_spec
+
+    spec = parse_spec(dag)
+    total = 0.0
+    for step in spec.steps.values():
+        if step.type != "llm":
+            continue
+        if step.tools:
+            estimate.has_tool_steps = True
+        calls = []
+        if step.id not in spec.per_slot:
+            calls.append((step.model, step.effort))
+        else:
+            for slot in slots:
+                if step.pinned:
+                    calls.append((step.model, step.effort))
+                else:
+                    calls.append((slot["model_identifier"], step.effort or slot.get("effort")))
+        call_input = transcript_tokens + rubric_tokens(step.prompt or "")
+        for model, effort in calls:
+            if effort and effort != "none":
+                estimate.has_thinking_judges = True
+            _vendor, _slash, bare_model = model.rpartition("/")
+            step_call = call_cost(bare_model, call_input, JUDGE_OUTPUT_TOKENS)
+            if step_call is None:
+                estimate.note_unpriced(bare_model)
+                continue
+            total += step_call
+    return total
 
 
 def estimate_persona(conversations: int, persona_model: str, max_messages: int) -> float | None:
@@ -261,6 +318,12 @@ def judging_caveats(estimate: EvalRunEstimate) -> list[str]:
         )
     elif caching_applies:
         caveats.append("Prompt caching can lower this by up to about 40%.")
+    if estimate.has_tool_steps:
+        caveats.append(
+            "Counts each step that calls tools as one call, but a tool loop makes several, so treat this as a lower bound."
+        )
+    if estimate.batch and estimate.has_dag_evals:
+        caveats.append("Criteria declared as steps always run sync, so they get no batch discount.")
     if estimate.unpriced_models:
         caveats.append(f"{unpriced_text(estimate.unpriced_models)}, so those calls aren't counted.")
     return caveats

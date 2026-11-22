@@ -11,6 +11,7 @@ from careerbench_runner.explorer.cost_estimate import (
     estimate_eval_run,
     estimate_persona,
     format_usd,
+    judging_caveats,
     measure_transcript_tokens,
     persona_caching_caveat,
     rubric_tokens,
@@ -81,6 +82,51 @@ class EstimateEvalRunTests(SimpleTestCase):
         estimate = estimate_eval_run(100, [ungated_eval()], JUDGE_SOURCE_OVERRIDE, panel, False, TRANSCRIPT_TOKENS)
         self.assertAlmostEqual(estimate.judges_usd, 100 * OPUS_JUDGE_CALL)
         self.assertEqual(estimate.unpriced_models, ["some-vendor/some-model"])
+
+
+def stepped_eval() -> EvalDefinition:
+    """Three llm steps with 1000-token prompts: a pinned Haiku step, one per judge slot, and a pinned
+    Haiku step after it, which therefore also runs once per slot."""
+    prompt = "x" * 4000 + "{{transcript}}"
+    score_schema = {"type": "object", "properties": {"passed": {"type": "boolean"}, "rule": {"type": "string"}}}
+    steps = {
+        "facts": {"type": "llm", "model": "anthropic/claude-haiku-4-5", "prompt": prompt, "output_schema": {"type": "object"},
+                  "tools": [{"server": "ref", "allow": ["lookup"]}]},
+        "judge": {"type": "llm", "needs": ["facts"], "prompt": prompt, "output_schema": {"type": "object"}},
+        "recheck": {"type": "llm", "model": "anthropic/claude-haiku-4-5", "needs": ["judge"], "prompt": prompt,
+                    "output_schema": {"type": "object"}},
+        "score": {"type": "python", "needs": ["recheck"], "output_schema": score_schema,
+                  "function": {"file": "functions/score.py", "name": "score", "source": "def score(input):\n    return {}\n"}},
+    }
+    verdict = {"passed": "steps.score.output.passed", "reasoning": "steps.score.output.rule"}
+    return EvalDefinition(slug="stepped", dag={"steps": steps, "verdict": verdict})
+
+
+class EstimateDagEvalTests(SimpleTestCase):
+    # 4840 input tokens (transcript + a 1000-token prompt) and 750 output tokens.
+    HAIKU_CALL = 4840 * 1 / 1_000_000 + 750 * 5 / 1_000_000
+    OPUS_CALL = 4840 * 5 / 1_000_000 + 750 * 25 / 1_000_000
+    PANEL = OPUS_PANEL + [{"provider": "anthropic", "model_identifier": "claude-haiku-4-5"}]
+
+    def test_a_shared_step_runs_once_and_a_slot_dependent_step_once_per_slot(self):
+        estimate = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, self.PANEL, False, TRANSCRIPT_TOKENS)
+        facts = self.HAIKU_CALL
+        judge = self.OPUS_CALL + self.HAIKU_CALL
+        recheck = 2 * self.HAIKU_CALL
+        self.assertAlmostEqual(estimate.judges_usd, 10 * (facts + judge + recheck))
+        self.assertEqual(estimate.applicability_usd, 0)
+        self.assertFalse(estimate.has_applicability)
+
+    def test_tool_steps_make_it_a_lower_bound(self):
+        estimate = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, False, TRANSCRIPT_TOKENS)
+        self.assertTrue(estimate.has_tool_steps)
+        self.assertTrue(any("lower bound" in caveat for caveat in judging_caveats(estimate)))
+
+    def test_steps_get_no_batch_discount(self):
+        sync = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, False, TRANSCRIPT_TOKENS)
+        batch = estimate_eval_run(10, [stepped_eval()], JUDGE_SOURCE_OVERRIDE, OPUS_PANEL, True, TRANSCRIPT_TOKENS)
+        self.assertAlmostEqual(batch.judges_usd, sync.judges_usd)
+        self.assertTrue(any("always run sync" in caveat for caveat in judging_caveats(batch)))
 
 
 class RubricTokensTests(SimpleTestCase):
