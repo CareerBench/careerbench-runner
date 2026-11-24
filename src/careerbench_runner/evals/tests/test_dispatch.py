@@ -17,6 +17,7 @@ def pending_stub(uuid: str) -> MagicMock:
 
 
 class EvalDispatcherTests(SimpleTestCase):
+    @override_settings(EVAL_DISPATCH_SEQUENTIAL=False)
     def test_default_fans_out_one_task_per_pair(self) -> None:
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
             EvalDispatcher().dispatch([pending_stub("a"), pending_stub("b")])
@@ -27,7 +28,7 @@ class EvalDispatcherTests(SimpleTestCase):
         chain_result = MagicMock()
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair, \
                 patch("celery.chain", return_value=chain_result) as chain_fn:
-            pair.s.side_effect = lambda uuid: f"sig:{uuid}"
+            pair.si.side_effect = lambda uuid: f"sig:{uuid}"
             EvalDispatcher().dispatch([pending_stub("a"), pending_stub("b")])
         chain_fn.assert_called_once_with("sig:a", "sig:b")
         chain_result.delay.assert_called_once_with()
