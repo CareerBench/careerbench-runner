@@ -4,7 +4,7 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from careerbench_runner.evals.judges import (
     JUDGE_SOURCE_CONFIGURED,
@@ -26,6 +26,18 @@ class JudgeFromModelTests(SimpleTestCase):
             judge_from_model(OPUS, None),
             {"provider": "anthropic", "model_identifier": "claude-opus-4-6"},
         )
+
+    @override_settings(VERTEXAI_JUDGES_ENABLED=True)
+    def test_vertexai_is_called_directly(self) -> None:
+        self.assertEqual(
+            judge_from_model("vertexai/gemini-2.5-pro", None),
+            {"provider": "vertexai", "model_identifier": "gemini-2.5-pro"},
+        )
+
+    @override_settings(VERTEXAI_JUDGES_ENABLED=False)
+    def test_vertexai_is_rejected_while_disabled(self) -> None:
+        with self.assertRaisesMessage(ValueError, "disabled"):
+            judge_from_model("vertexai/gemini-2.5-pro", None)
 
     def test_other_vendors_go_through_openrouter(self) -> None:
         self.assertEqual(

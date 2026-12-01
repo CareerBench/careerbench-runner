@@ -12,6 +12,10 @@ class AnthropicError(CareerBenchError):
     """Anthropic API interaction failed."""
 
 
+class VertexAIError(CareerBenchError):
+    """Vertex AI (Gemini) API interaction failed."""
+
+
 class ToolLoopError(AnthropicError):
     """A judge call that uses MCP tools failed; ``tool_calls`` holds the calls it made first, and
     ``output`` the structured output it returned when that output was the problem."""
