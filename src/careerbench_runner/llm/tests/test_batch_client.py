@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import Mock
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from careerbench_runner.evals.schemas import JudgeVerdict
 from careerbench_runner.llm.batch import (
@@ -13,9 +13,11 @@ from careerbench_runner.llm.batch import (
     AnthropicBatchClient,
     BatchRequest,
     OpenAIBatchClient,
+    VertexAIBatchClient,
     anthropic_cache_groups,
     anthropic_cache_ttl,
     batch_client_for,
+    batch_providers,
     chunk_requests,
 )
 
@@ -355,3 +357,163 @@ class OpenAIResultParsingTests(SimpleTestCase):
     def test_cancel_forwards_to_the_sdk(self) -> None:
         self.client.cancel("batch_1")
         self.sdk.batches.cancel.assert_called_once_with("batch_1")
+
+
+class FakeStorage:
+    """Cloud Storage as a dict of gs:// URIs to text."""
+
+    def __init__(self, files: dict[str, str] | None = None) -> None:
+        self.files = dict(files or {})
+
+    def bucket(self, name: str):
+        storage = self
+
+        class Blob:
+            def __init__(self, path: str) -> None:
+                self.uri = f"gs://{name}/{path}"
+                self.name = path
+
+            def upload_from_string(self, text: str, content_type: str = "") -> None:
+                storage.files[self.uri] = text
+
+            def download_as_text(self) -> str:
+                return storage.files[self.uri]
+
+        return SimpleNamespace(blob=Blob)
+
+    def list_blobs(self, bucket: str, prefix: str):
+        return [self.bucket(bucket).blob(uri.removeprefix(f"gs://{bucket}/"))
+                for uri in sorted(self.files) if uri.startswith(f"gs://{bucket}/{prefix}")]
+
+
+def vertex_request(i: int = 1) -> BatchRequest:
+    return BatchRequest(custom_id=f"judge-{i}", prompt=f"Judge this {i}", model="gemini-2.5-pro", schema=JudgeVerdict)
+
+
+def vertex_line(prompt: str, *, data: dict | None = None, text: str | None = None, status: str = "",
+                prompt_tokens: int = 100, output_tokens: int = 20, thoughts: int = 0, cached: int = 0) -> str:
+    response: dict = {}
+    if not status:
+        reply = text if text is not None else json.dumps(data)
+        response = {
+            "candidates": [{"content": {"role": "model", "parts": [{"text": "thinking...", "thought": True}, {"text": reply}]}}],
+            "usageMetadata": {"promptTokenCount": prompt_tokens, "candidatesTokenCount": output_tokens,
+                              "thoughtsTokenCount": thoughts, "cachedContentTokenCount": cached},
+        }
+    request = {"contents": [{"role": "user", "parts": [{"text": prompt}]}]}
+    return json.dumps({"status": status, "processed_time": "2026-11-17T00:00:00Z", "request": request, "response": response})
+
+
+def vertex_job(state: str = "JOB_STATE_SUCCEEDED", folder: str = "gs://judging/runs/abc", error: str = "", **stats) -> SimpleNamespace:
+    return SimpleNamespace(
+        name="projects/p/locations/l/batchPredictionJobs/1", state=SimpleNamespace(name=state),
+        src=SimpleNamespace(gcs_uri=[f"{folder}/input.jsonl"]), dest=SimpleNamespace(gcs_uri=f"{folder}/output"),
+        output_info=SimpleNamespace(gcs_output_directory=f"{folder}/output/prediction-model-1"),
+        error=SimpleNamespace(message=error) if error else None,
+        completion_stats=SimpleNamespace(successful_count=stats.get("ok", 0), failed_count=stats.get("failed", 0),
+                                         incomplete_count=stats.get("incomplete", 0)),
+    )
+
+
+class VertexAIBatchClientTests(SimpleTestCase):
+    def setUp(self) -> None:
+        self.sdk = Mock()
+        self.storage = FakeStorage()
+        self.client = VertexAIBatchClient(client=self.sdk, storage=self.storage)
+
+    def sent(self, *requests: BatchRequest, folder: str = "gs://judging/runs/abc") -> None:
+        """What submit() leaves in the bucket for these requests."""
+        self.storage.files[f"{folder}/input.jsonl"] = "\n".join(json.dumps({"request": VertexAIBatchClient.request_body(r)}) for r in requests)
+        self.storage.files[f"{folder}/keys.json"] = json.dumps([r.custom_id for r in requests])
+
+    def output(self, *lines: str, folder: str = "gs://judging/runs/abc") -> None:
+        self.storage.files[f"{folder}/output/prediction-model-1/predictions.jsonl"] = "\n".join(lines)
+
+    @override_settings(VERTEXAI_JUDGES_ENABLED=True)
+    def test_only_a_configured_location_makes_vertexai_a_batch_provider(self) -> None:
+        with override_settings(VERTEXAI_BATCH_URI=""):
+            self.assertIsNone(batch_client_for("vertexai"))
+            self.assertNotIn("vertexai", batch_providers())
+        with override_settings(VERTEXAI_BATCH_URI="gs://judging/runs"):
+            self.assertIsInstance(batch_client_for("VertexAI"), VertexAIBatchClient)
+            self.assertIn("vertexai", batch_providers())
+        with override_settings(VERTEXAI_BATCH_URI="gs://judging/runs", VERTEXAI_JUDGES_ENABLED=False):
+            self.assertIsNone(batch_client_for("vertexai"))
+
+    def test_body_carries_the_prompt_and_the_verdict_schema(self) -> None:
+        body = VertexAIBatchClient.request_body(vertex_request())
+        self.assertEqual(body["contents"], [{"role": "user", "parts": [{"text": "Judge this 1"}]}])
+        config = body["generationConfig"]
+        self.assertEqual(config["responseMimeType"], "application/json")
+        self.assertEqual(config["responseJsonSchema"], JudgeVerdict.model_json_schema())
+        self.assertEqual(config["temperature"], OpenAIBatchClient.TEMPERATURE)
+
+    @override_settings(VERTEXAI_BATCH_URI="gs://judging/runs/")
+    def test_submit_writes_the_input_and_keys_and_creates_a_job(self) -> None:
+        self.sdk.batches.create.return_value = SimpleNamespace(name="projects/p/locations/l/batchPredictionJobs/7")
+        batch_id = self.client.submit([vertex_request(1), vertex_request(2)])
+        self.assertEqual(batch_id, "projects/p/locations/l/batchPredictionJobs/7")
+        kwargs = self.sdk.batches.create.call_args.kwargs
+        folder = kwargs["src"].removesuffix("/input.jsonl")
+        self.assertTrue(folder.startswith("gs://judging/runs/") and "//" not in folder.removeprefix("gs://"))
+        self.assertEqual((kwargs["model"], kwargs["config"]), ("gemini-2.5-pro", {"dest": f"{folder}/output"}))
+        lines = [json.loads(line) for line in self.storage.files[kwargs["src"]].splitlines()]
+        self.assertEqual([line["request"]["contents"][0]["parts"][0]["text"] for line in lines], ["Judge this 1", "Judge this 2"])
+        self.assertEqual(json.loads(self.storage.files[f"{folder}/keys.json"]), ["judge-1", "judge-2"])
+
+    @override_settings(VERTEXAI_BATCH_URI="")
+    def test_submit_without_a_location_fails(self) -> None:
+        with self.assertRaisesMessage(ValueError, "VERTEXAI_BATCH_URI"):
+            self.client.submit([vertex_request()])
+
+    def test_status_maps_job_states_and_counts(self) -> None:
+        for state, expected in [("JOB_STATE_QUEUED", "in_progress"), ("JOB_STATE_PENDING", "in_progress"),
+                                ("JOB_STATE_RUNNING", "in_progress"), ("JOB_STATE_CANCELLING", "canceling"),
+                                ("JOB_STATE_SUCCEEDED", "ended"), ("JOB_STATE_PARTIALLY_SUCCEEDED", "ended"),
+                                ("JOB_STATE_FAILED", "ended"), ("JOB_STATE_CANCELLED", "ended"), ("JOB_STATE_EXPIRED", "ended")]:
+            self.sdk.batches.get.return_value = vertex_job(state, ok=3, failed=1, incomplete=1)
+            self.assertEqual(self.client.status("job").processing_status, expected, state)
+        self.assertEqual(self.client.status("job").counts,
+                         {"processing": 1, "succeeded": 3, "errored": 1, "canceled": 0, "expired": 0})
+
+    def test_results_are_matched_back_by_prompt_and_parsed(self) -> None:
+        self.sdk.batches.get.return_value = vertex_job()
+        self.sent(vertex_request(1), vertex_request(2), vertex_request(3), vertex_request(4))
+        self.output(
+            vertex_line("Judge this 3", status="RESOURCE_EXHAUSTED: try later"),
+            vertex_line("Judge this 1", data={"passed": True, "reasoning": "fine"}, prompt_tokens=300, output_tokens=40, thoughts=60, cached=50),
+            vertex_line("Judge this 4", status="INVALID_ARGUMENT: bad schema"),
+            vertex_line("Judge this 2", text="not json"),
+        )
+        by_id = {o.custom_id: o for o in self.client.results("job")}
+        self.assertEqual(len(by_id), 4)
+        ok = by_id["judge-1"]
+        self.assertEqual((ok.kind, ok.data), ("succeeded", {"passed": True, "reasoning": "fine"}))
+        self.assertEqual(ok.usage, {"input_tokens": 250, "output_tokens": 100, "cache_read_input_tokens": 50})
+        self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), ("errored", False))
+        self.assertEqual((by_id["judge-3"].kind, by_id["judge-3"].retryable), ("errored", True))
+        self.assertEqual((by_id["judge-4"].kind, by_id["judge-4"].retryable), ("errored", False))
+
+    def test_repeat_votes_with_one_prompt_each_get_one_result(self) -> None:
+        self.sdk.batches.get.return_value = vertex_job()
+        votes = [BatchRequest(custom_id=f"judge-{i}", prompt="Same pair", model="gemini-2.5-pro", schema=JudgeVerdict) for i in (1, 2)]
+        self.sent(*votes)
+        self.output(vertex_line("Same pair", data={"passed": True, "reasoning": "a"}),
+                    vertex_line("Same pair", data={"passed": False, "reasoning": "b"}))
+        outcomes = list(self.client.results("job"))
+        self.assertEqual(sorted(o.custom_id for o in outcomes), ["judge-1", "judge-2"])
+        self.assertEqual({o.kind for o in outcomes}, {"succeeded"})
+
+    def test_unanswered_requests_follow_the_job_state(self) -> None:
+        for state, kind, retryable in [("JOB_STATE_EXPIRED", "expired", True), ("JOB_STATE_CANCELLED", "canceled", False),
+                                       ("JOB_STATE_FAILED", "errored", False)]:
+            self.sdk.batches.get.return_value = vertex_job(state, error="quota")
+            self.sent(vertex_request(1), vertex_request(2))
+            self.output(vertex_line("Judge this 1", data={"passed": True, "reasoning": "ok"}))
+            by_id = {o.custom_id: o for o in self.client.results("job")}
+            self.assertEqual(by_id["judge-1"].kind, "succeeded", state)
+            self.assertEqual((by_id["judge-2"].kind, by_id["judge-2"].retryable), (kind, retryable), state)
+
+    def test_cancel_forwards_to_the_sdk(self) -> None:
+        self.client.cancel("job")
+        self.sdk.batches.cancel.assert_called_once_with(name="job")

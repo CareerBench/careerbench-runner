@@ -15,13 +15,14 @@ def create_llm_client(
     Instantiate an LLM client.
 
     Args:
-        provider: ``openai`` | ``anthropic`` | ``openrouter``. When ``None``, uses
+        provider: ``openai`` | ``anthropic`` | ``openrouter`` | ``vertexai``. When ``None``, uses
             ``PERSONA_LLM_PROVIDER`` (persona default).
         thinking_effort: Thinking effort (``low``, ``medium``, ``high``), or
             ``none`` to turn thinking off. When set, the Anthropic client uses
             adaptive thinking at that effort and the OpenRouter client asks for
             reasoning at it, instead of the ``ANTHROPIC_THINKING_*`` settings;
-            the OpenAI client sends it as ``reasoning_effort``.
+            the OpenAI client sends it as ``reasoning_effort``; the Vertex AI client
+            does not send it (Gemini thinks at its default).
 
     Returns:
         Configured LLM client instance.
@@ -47,7 +48,13 @@ def create_llm_client(
         from careerbench_runner.llm.openrouter_client import OpenRouterClient
         return OpenRouterClient(reasoning_effort=thinking_effort)
 
+    if resolved == "vertexai":
+        if not settings.VERTEXAI_JUDGES_ENABLED:
+            raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
+        from careerbench_runner.llm.vertexai_client import VertexAIClient
+        return VertexAIClient()
+
     raise ValueError(
         f"Unknown LLM provider: {resolved!r}. "
-        f"Supported: 'openai', 'anthropic', 'openrouter'."
+        f"Supported: 'openai', 'anthropic', 'openrouter', 'vertexai'."
     )

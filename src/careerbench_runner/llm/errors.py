@@ -10,3 +10,7 @@ class OpenAIError(CareerBenchError):
 
 class AnthropicError(CareerBenchError):
     """Anthropic API interaction failed."""
+
+
+class VertexAIError(CareerBenchError):
+    """Vertex AI (Gemini) API interaction failed."""

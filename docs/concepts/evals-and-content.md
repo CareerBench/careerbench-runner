@@ -90,8 +90,8 @@ nothing points at them.
 ```
 
 - ``eval_ids``: omit / null / `[]` = **all** published evals; otherwise only those content ids
-- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI is only an optional additional judge; the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
-- An eval whose `applicability.md` frontmatter has its own `judge_config` (single, majority vote or panel, OpenAI members allowed) is gated by those judges when the run uses each eval's configured judges; with several, the majority decides, and a failed vote only errors the pair when the rest can't reach a majority. Other gates, and every gate of an override run, use the run's applicability model
+- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI and Vertex AI (Gemini) are only optional additional judges (Vertex AI stays rejected until `VERTEXAI_JUDGES_ENABLED=1`); the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
+- An eval whose `applicability.md` frontmatter has its own `judge_config` (single, majority vote or panel, OpenAI and `vertexai/` members allowed) is gated by those judges when the run uses each eval's configured judges; with several, the majority decides, and a failed vote only errors the pair when the rest can't reach a majority. Other gates, and every gate of an override run, use the run's applicability model
 - Default panel from `JUDGE_PANEL` when `judges` omitted (a single Anthropic judge unless the deployment overrides it)
 - Jobs submitted with `auto_evaluate` (the default) run this evaluation automatically when generation finishes, using the judges / evals / mode stored on the job if the generate payload set them. `POST /api/evaluate-job` is for manual jobs, re-judging, or overriding that snapshot
 - One Celery task per chat×eval (`evals.run_pair`): applicability first, then panel judges in parallel (one per provider). One `EvalResult` per judge when applicable; a single N/A stub otherwise
@@ -111,7 +111,9 @@ pairs that passed the gate. Beat polls the batches, writes the verdicts with the
 tokens and cost the provider reports, resubmits what the provider failed or
 expired once, and settles the run through the same reconciler. Batches cost half
 and count against separate limits; they can take up to a day. Anthropic and
-OpenAI have batch clients; judges on any other vendor (through OpenRouter) run
+OpenAI have batch clients, and so does Vertex AI once `VERTEXAI_BATCH_URI` names a
+Cloud Storage location for its input and output (without it, Vertex AI judges run
+synchronously). Judges on any other vendor (through OpenRouter) run
 synchronously inside a batch run, and so do gates with more than one judge.
 Only those synchronous judge rows count against `MAX_CONCURRENT_EVAL`: rows
 waiting on a provider batch take no worker, so a long batch run does not block
@@ -135,7 +137,7 @@ separate (see [Conversation architecture](../architecture/conversation.md)).
 - OpenAI, sync and batch: caching is automatic for prompts of 1,024 tokens or more
   with no write premium; requests carry a `prompt_cache_key` derived from the
   rubric so they reach the same cache, and `OPENAI_PROMPT_CACHE_RETENTION` can ask
-  for longer-lived entries. OpenRouter judges get neither.
+  for longer-lived entries. OpenRouter and Vertex AI judges get neither (Vertex AI calls carry no cache hints).
 - Stubs are created eval-major (every transcript of one eval, then the next eval),
   so sync tasks and batch requests that share a rubric run back to back.
 - Cache reads land in `*_cached_tokens`. Cache writes count in `*_prompt_tokens`

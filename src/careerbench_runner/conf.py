@@ -51,7 +51,7 @@ def json_or_default(default: Any) -> Callable[[str], Any]:
 
 ANTHROPIC_ONLY_ERROR = "only 'anthropic' is supported"
 PANEL_NEEDS_ANTHROPIC_ERROR = (
-    "the judge panel needs an anthropic judge; openai is only an optional additional judge"
+    "the judge panel needs an anthropic judge; openai and vertexai are only optional additional judges"
 )
 
 
@@ -232,6 +232,11 @@ class ProvidersConfig(Section):
     openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence")
     openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly")
     openrouter_max_retries: int = setting("OPENROUTER_MAX_RETRIES", 3, "Attempts per openrouter advisor reply on 429, 5xx and timeouts")
+    vertexai_judges_enabled: bool = setting("VERTEXAI_JUDGES_ENABLED", False, "Allow vertexai (Gemini) judges; 0 rejects them in judge specs, JUDGE_PANEL and eval judge_config, and no job can call Vertex AI")
+    vertexai_credentials_json: str = setting("GCP_APP_CREDS_JSON", "", "Google service account key (the JSON itself) for vertexai judges; empty: Application Default Credentials")
+    vertexai_project_id: str = setting("VERTEXAI_PROJECT_ID", "", "Google Cloud project of vertexai judges (Gemini on Vertex AI)")
+    vertexai_location: str = setting("VERTEXAI_LOCATION", "global", "Vertex AI location of vertexai judges")
+    vertexai_batch_uri: str = setting("VERTEXAI_BATCH_URI", "", "gs://bucket/prefix where vertexai batch judging writes its input and reads its output; empty: vertexai judges run synchronously in batch-mode runs")
     shared_cooldown: bool = setting("PROVIDER_SHARED_COOLDOWN", True, "After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py)")
 
 
@@ -287,7 +292,7 @@ class JudgeConfig(Section):
     max_workers_per_provider: int = setting("JUDGE_MAX_WORKERS_PER_PROVIDER", 4, "Parallel judge calls per provider inside one eval pair")
     applicability_provider: str = setting("APPLICABILITY_LLM_PROVIDER", "anthropic", "Provider of the applicability check (anthropic only)", parse=anthropic_provider)
     applicability_model: str = setting("APPLICABILITY_LLM", "claude-sonnet-4-6", "Model of the applicability check")
-    panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one", parse=judge_panel)
+    panel: list[dict[str, str]] = setting("JUDGE_PANEL", DEFAULT_JUDGE_PANEL, "JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai and vertexai are optional additional ones", parse=judge_panel)
     mode: str = setting("JUDGE_MODE", "sync", "Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat)")
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
     prompt_cache: bool = setting("JUDGE_PROMPT_CACHE", True, "Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints")

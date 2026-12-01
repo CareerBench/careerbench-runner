@@ -44,12 +44,12 @@ logger = logging.getLogger(__name__)
 
 
 def is_rate_limit_error(exc: BaseException) -> bool:
-    """True for OpenAI/Anthropic 429 / RateLimitError (or close equivalents)."""
+    """True for OpenAI/Anthropic 429 / RateLimitError, a google-genai 429 (``code``), or close equivalents."""
     name = exc.__class__.__name__
     if name == "RateLimitError":
         return True
     status = getattr(exc, "status_code", None)
-    if status == 429:
+    if status == 429 or getattr(exc, "code", None) == 429:
         return True
     response = getattr(exc, "response", None)
     if response is not None and getattr(response, "status_code", None) == 429:

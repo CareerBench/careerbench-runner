@@ -9,13 +9,15 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from django.conf import settings
+
 from careerbench_runner.content.models import EvalDefinition
 
 JUDGE_SOURCE_CONFIGURED = "configured"
 JUDGE_SOURCE_OVERRIDE = "override"
 
 # Providers the judge clients call directly; any other ``vendor/model`` goes through OpenRouter.
-DIRECT_PROVIDERS = frozenset({"anthropic", "openai"})
+DIRECT_PROVIDERS = frozenset({"anthropic", "openai", "vertexai"})
 
 # The content schema allows more effort levels than the judge clients; map to the nearest one.
 EFFORT_FOR_CLIENT = {
@@ -33,6 +35,8 @@ def judge_from_model(model: str, effort: str | None) -> dict[str, Any]:
     """``anthropic/claude-opus-4-6`` → ``{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}``."""
     vendor, _separator, name = model.partition("/")
     vendor = vendor.strip().lower()
+    if vendor == "vertexai" and not settings.VERTEXAI_JUDGES_ENABLED:
+        raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
     if vendor in DIRECT_PROVIDERS:
         judge: dict[str, Any] = {"provider": vendor, "model_identifier": name.strip()}
     else:

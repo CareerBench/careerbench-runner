@@ -115,11 +115,19 @@ over `.env`.
 | `ANTHROPIC_API_KEY` | Running jobs: the persona (by default), the applicability gate, the judges and the `anthropic` target |
 | `OPENAI_API_KEY` | Criteria whose LLM judges include OpenAI models. Each criterion's page in the Explorer lists its judges under **Judged by**. Without the key, those judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
+| `VERTEXAI_PROJECT_ID` | `vertexai/…` judges (Gemini on Vertex AI), which are off until `VERTEXAI_JUDGES_ENABLED=1`. Credentials come from `GCP_APP_CREDS_JSON` or Application Default Credentials |
 
 **Judges from other vendors.** A criterion's LLM judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes
 through [OpenRouter](https://openrouter.ai/models) and needs only `OPENROUTER_API_KEY`. No code
 change is needed.
+
+`vertexai/…` (for example `vertexai/gemini-2.5-pro`) calls Gemini on Vertex AI directly, as an
+optional additional judge next to an Anthropic one. It is **off by default**: while
+`VERTEXAI_JUDGES_ENABLED` is `0`, a `vertexai` judge is rejected in a request's `judges`, in
+`JUDGE_PANEL` and in an eval's `judge_config`, and no job can call Vertex AI. Set it to `1`, plus
+`VERTEXAI_PROJECT_ID`, to use it. Batch judging also needs `VERTEXAI_BATCH_URI`; without it,
+`vertexai` judges run synchronously.
 
 Two single-key setups:
 
