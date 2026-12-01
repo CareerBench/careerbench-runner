@@ -137,7 +137,7 @@ separate (see [Conversation architecture](../architecture/conversation.md)).
 - OpenAI, sync and batch: caching is automatic for prompts of 1,024 tokens or more
   with no write premium; requests carry a `prompt_cache_key` derived from the
   rubric so they reach the same cache, and `OPENAI_PROMPT_CACHE_RETENTION` can ask
-  for longer-lived entries. OpenRouter judges get neither.
+  for longer-lived entries. OpenRouter and Vertex AI judges get neither (Vertex AI calls carry no cache hints).
 - Stubs are created eval-major (every transcript of one eval, then the next eval),
   so sync tasks and batch requests that share a rubric run back to back.
 - Cache reads land in `*_cached_tokens`. Cache writes count in `*_prompt_tokens`

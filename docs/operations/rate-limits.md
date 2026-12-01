@@ -107,7 +107,8 @@ go to the provider's Batch API, which has its own, much larger limits and half
 the price, and beat collects the verdicts when the batch ends. It is the answer
 for large runs where the panel burst above would otherwise dominate; the
 trade-off is latency, so small runs an agent is waiting on stay synchronous.
-Anthropic and OpenAI judges go through their Batch APIs; judges on any other
+Anthropic and OpenAI judges go through their Batch APIs, and so do Vertex AI
+judges when `VERTEXAI_JUDGES_ENABLED=1` and `VERTEXAI_BATCH_URI` is set; judges on any other
 vendor (through OpenRouter) run synchronously even in a batch run.
 
 ## What could come next
