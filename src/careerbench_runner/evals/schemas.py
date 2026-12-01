@@ -8,6 +8,8 @@ from typing import Literal
 from ninja import Field, Schema
 from pydantic import BaseModel, field_validator, model_serializer, model_validator
 
+from django.conf import settings
+
 from careerbench_runner.conf import anthropic_provider
 
 
@@ -41,6 +43,8 @@ class JudgeSpecSchema(Schema):
         provider = value.strip().lower()
         if provider not in {"anthropic", "openai", "vertexai"}:
             raise ValueError("provider must be 'anthropic', 'openai' or 'vertexai'")
+        if provider == "vertexai" and not settings.VERTEXAI_JUDGES_ENABLED:
+            raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
         return provider
 
     @field_validator("effort")

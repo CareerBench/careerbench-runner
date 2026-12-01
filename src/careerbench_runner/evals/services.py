@@ -77,6 +77,8 @@ def normalize_judges(judges: list[JudgeSpecSchema] | None) -> list[dict[str, Any
         model = str(item["model_identifier"]).strip()
         if not provider or not model:
             raise ValueError("Each judge needs provider and model_identifier")
+        if provider == "vertexai" and not settings.VERTEXAI_JUDGES_ENABLED:
+            raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
         if provider in seen:
             raise ValueError(f"Duplicate judge provider: {provider}")
         seen.add(provider)

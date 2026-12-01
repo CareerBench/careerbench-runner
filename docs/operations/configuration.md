@@ -77,6 +77,7 @@ locally, the container environment in a deployment).
 | `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly |
 | `OPENROUTER_MAX_RETRIES` | `3` | Attempts per openrouter advisor reply on 429, 5xx and timeouts |
+| `VERTEXAI_JUDGES_ENABLED` | `0` | Allow vertexai (Gemini) judges; 0 rejects them in judge specs, JUDGE_PANEL and eval judge_config, and no job can call Vertex AI |
 | `GCP_APP_CREDS_JSON` | *(empty)* | Google service account key (the JSON itself) for vertexai judges; empty: Application Default Credentials |
 | `VERTEXAI_PROJECT_ID` | *(empty)* | Google Cloud project of vertexai judges (Gemini on Vertex AI) |
 | `VERTEXAI_LOCATION` | `global` | Vertex AI location of vertexai judges |

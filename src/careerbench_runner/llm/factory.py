@@ -49,6 +49,8 @@ def create_llm_client(
         return OpenRouterClient(reasoning_effort=thinking_effort)
 
     if resolved == "vertexai":
+        if not settings.VERTEXAI_JUDGES_ENABLED:
+            raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
         from careerbench_runner.llm.vertexai_client import VertexAIClient
         return VertexAIClient()
 

@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from django.conf import settings
+
 from careerbench_runner.content.models import EvalDefinition
 
 JUDGE_SOURCE_CONFIGURED = "configured"
@@ -33,6 +35,8 @@ def judge_from_model(model: str, effort: str | None) -> dict[str, Any]:
     """``anthropic/claude-opus-4-6`` → ``{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}``."""
     vendor, _separator, name = model.partition("/")
     vendor = vendor.strip().lower()
+    if vendor == "vertexai" and not settings.VERTEXAI_JUDGES_ENABLED:
+        raise ValueError("vertexai judges are disabled (VERTEXAI_JUDGES_ENABLED)")
     if vendor in DIRECT_PROVIDERS:
         judge: dict[str, Any] = {"provider": vendor, "model_identifier": name.strip()}
     else:

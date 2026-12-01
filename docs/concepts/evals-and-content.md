@@ -90,7 +90,7 @@ nothing points at them.
 ```
 
 - ``eval_ids``: omit / null / `[]` = **all** published evals; otherwise only those content ids
-- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI and Vertex AI (Gemini) are only optional additional judges; the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
+- At most **one judge per provider**, and the panel must include an **Anthropic** judge. OpenAI and Vertex AI (Gemini) are only optional additional judges (Vertex AI stays rejected until `VERTEXAI_JUDGES_ENABLED=1`); the run's applicability model is Anthropic only (the persona can also run on OpenRouter)
 - An eval whose `applicability.md` frontmatter has its own `judge_config` (single, majority vote or panel, OpenAI and `vertexai/` members allowed) is gated by those judges when the run uses each eval's configured judges; with several, the majority decides, and a failed vote only errors the pair when the rest can't reach a majority. Other gates, and every gate of an override run, use the run's applicability model
 - Default panel from `JUDGE_PANEL` when `judges` omitted (a single Anthropic judge unless the deployment overrides it)
 - Jobs submitted with `auto_evaluate` (the default) run this evaluation automatically when generation finishes, using the judges / evals / mode stored on the job if the generate payload set them. `POST /api/evaluate-job` is for manual jobs, re-judging, or overriding that snapshot

@@ -232,6 +232,7 @@ class ProvidersConfig(Section):
     openrouter_api_key: str = setting("OPENROUTER_API_KEY", "", "OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence")
     openrouter_base_url: str = setting("OPENROUTER_BASE_URL", "https://openrouter.ai/api/v1", "OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly")
     openrouter_max_retries: int = setting("OPENROUTER_MAX_RETRIES", 3, "Attempts per openrouter advisor reply on 429, 5xx and timeouts")
+    vertexai_judges_enabled: bool = setting("VERTEXAI_JUDGES_ENABLED", False, "Allow vertexai (Gemini) judges; 0 rejects them in judge specs, JUDGE_PANEL and eval judge_config, and no job can call Vertex AI")
     vertexai_credentials_json: str = setting("GCP_APP_CREDS_JSON", "", "Google service account key (the JSON itself) for vertexai judges; empty: Application Default Credentials")
     vertexai_project_id: str = setting("VERTEXAI_PROJECT_ID", "", "Google Cloud project of vertexai judges (Gemini on Vertex AI)")
     vertexai_location: str = setting("VERTEXAI_LOCATION", "global", "Vertex AI location of vertexai judges")

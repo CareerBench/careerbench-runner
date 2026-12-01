@@ -594,8 +594,8 @@ _CLIENTS: dict[str, type[BaseBatchClient]] = {
 
 
 def _configured(provider: str) -> bool:
-    """Vertex AI batches need a Cloud Storage location; without one its judges run synchronously."""
-    return provider != VertexAIBatchClient.provider or bool(settings.VERTEXAI_BATCH_URI)
+    """Vertex AI batches need the provider enabled and a Cloud Storage location; without one its judges run synchronously."""
+    return provider != VertexAIBatchClient.provider or (settings.VERTEXAI_JUDGES_ENABLED and bool(settings.VERTEXAI_BATCH_URI))
 
 
 def batch_providers() -> tuple[str, ...]:

@@ -429,6 +429,7 @@ class VertexAIBatchClientTests(SimpleTestCase):
     def output(self, *lines: str, folder: str = "gs://judging/runs/abc") -> None:
         self.storage.files[f"{folder}/output/prediction-model-1/predictions.jsonl"] = "\n".join(lines)
 
+    @override_settings(VERTEXAI_JUDGES_ENABLED=True)
     def test_only_a_configured_location_makes_vertexai_a_batch_provider(self) -> None:
         with override_settings(VERTEXAI_BATCH_URI=""):
             self.assertIsNone(batch_client_for("vertexai"))
@@ -436,6 +437,8 @@ class VertexAIBatchClientTests(SimpleTestCase):
         with override_settings(VERTEXAI_BATCH_URI="gs://judging/runs"):
             self.assertIsInstance(batch_client_for("VertexAI"), VertexAIBatchClient)
             self.assertIn("vertexai", batch_providers())
+        with override_settings(VERTEXAI_BATCH_URI="gs://judging/runs", VERTEXAI_JUDGES_ENABLED=False):
+            self.assertIsNone(batch_client_for("vertexai"))
 
     def test_body_carries_the_prompt_and_the_verdict_schema(self) -> None:
         body = VertexAIBatchClient.request_body(vertex_request())

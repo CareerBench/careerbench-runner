@@ -19,6 +19,20 @@ from careerbench_runner.llm.tests.test_ratelimit import make_guard
 from careerbench_runner.llm.vertexai_client import SCOPES, VertexAIClient, vertexai_credentials, vertexai_sdk_client
 
 
+@override_settings(JUDGE_PANEL=[], VERTEXAI_JUDGES_ENABLED=False)
+class VertexAIDisabledTests(SimpleTestCase):
+    def test_a_judge_spec_is_rejected(self) -> None:
+        with self.assertRaises(ValidationError):
+            JudgeSpecSchema(provider="vertexai", model_identifier="gemini-2.5-pro")
+
+    def test_a_panel_from_settings_is_rejected(self) -> None:
+        with override_settings(JUDGE_PANEL=[
+            {"provider": "anthropic", "model_identifier": "claude-opus-4-6"},
+            {"provider": "vertexai", "model_identifier": "gemini-2.5-pro"},
+        ]), self.assertRaisesMessage(ValueError, "disabled"):
+            normalize_judges(None)
+
+
 def reply(text: str, finish: str = "STOP"):
     return SimpleNamespace(text=text, candidates=[SimpleNamespace(finish_reason=f"FinishReason.{finish}")])
 
@@ -84,12 +98,18 @@ class VertexAISetupTests(SimpleTestCase):
             vertexai_credentials()
         from_info.assert_called_once_with({"type": "service_account", "client_email": "judge@proj"}, scopes=SCOPES)
 
+    @override_settings(VERTEXAI_JUDGES_ENABLED=False)
+    def test_the_factory_refuses_vertexai_while_disabled(self) -> None:
+        with self.assertRaisesMessage(ValueError, "disabled"):
+            create_llm_client("vertexai")
+
+    @override_settings(VERTEXAI_JUDGES_ENABLED=True)
     def test_the_factory_builds_a_vertexai_client(self) -> None:
         with patch("careerbench_runner.llm.vertexai_client.vertexai_sdk_client", return_value=Mock()):
             self.assertIsInstance(create_llm_client("vertexai"), VertexAIClient)
 
 
-@override_settings(JUDGE_PANEL=[])
+@override_settings(JUDGE_PANEL=[], VERTEXAI_JUDGES_ENABLED=True)
 class VertexAIJudgeSpecTests(SimpleTestCase):
     def test_vertexai_is_an_additional_judge_next_to_an_anthropic_one(self) -> None:
         panel = normalize_judges([
