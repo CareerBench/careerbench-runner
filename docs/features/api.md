@@ -111,7 +111,7 @@ the field out for them.
 | `auto_evaluate` | Optional, default `true`: when generation finishes, an eval run starts automatically (plus whatever checks apps hook onto job completion). `false` = manual: run `POST /api/evaluate-job` yourself |
 | `eval_ids` | Optional. Content-repo eval ids for that eval run. Omit / null / `[]` = all published evals |
 | `judges` | Optional. Panel for that eval run, one model per provider: `{provider, model_identifier, effort?}`. It must include an `anthropic` judge; `openai` and `vertexai` are allowed only as optional additional judges (**400** otherwise). `effort` is Anthropic only (`low`, `medium`, `high`) and turns on adaptive thinking at that effort. Omit / null / `[]` = `JUDGE_PANEL` |
-| `applicability_model`, `applicability_provider` | Optional. Applicability gate; `applicability_provider` must be `anthropic`. Omit = `APPLICABILITY_LLM` / `APPLICABILITY_LLM_PROVIDER` |
+| `applicability_model`, `applicability_provider` | Optional. The run's applicability model; `applicability_provider` must be `anthropic`. An eval's own gate (the `judge_config` in its `applicability.md`) is not limited to it. Omit = `APPLICABILITY_LLM` / `APPLICABILITY_LLM_PROVIDER` |
 | `judge_mode` | Optional. `sync` or `batch`; omit = `JUDGE_MODE` |
 
 Those eval fields are stored on the job as `eval_spec` even when `auto_evaluate` is false. A later `POST /api/evaluate-job` that omits them uses the snapshot; fields you do send on evaluate-job win.
@@ -152,7 +152,7 @@ Multi-panel LLM-as-judge. See [Bench content and evals](../concepts/evals-and-co
 |-------|--------|
 | `eval_run_name`, `synthetic_job_id` | Required. Only the job's completed transcripts are judged |
 | `eval_ids`, `transcript_uuids` | Subsets; omit for all published evals / all completed transcripts |
-| `judges`, `applicability_model`, `applicability_provider` | The panel (one model per provider, an `anthropic` judge required, `openai` and `vertexai` only as optional additional judges) and the gate (`anthropic` only). Each judge may carry `effort` (`low`/`medium`/`high`, Anthropic only). Omit: the job's `eval_spec` if it stored those fields, else `JUDGE_PANEL` / `APPLICABILITY_LLM` |
+| `judges`, `applicability_model`, `applicability_provider` | The panel (one model per provider, an `anthropic` judge required, `openai` and `vertexai` only as optional additional judges) and the run's applicability model (`anthropic` only; an eval's own `applicability.md` gate can use other judges). Each judge may carry `effort` (`low`/`medium`/`high`, Anthropic only). Omit: the job's `eval_spec` if it stored those fields, else `JUDGE_PANEL` / `APPLICABILITY_LLM` |
 | `judge_mode` | `sync` or `batch`. Omit: the job's `eval_spec`, else `JUDGE_MODE`. `sync`: one judge call per pair as it is dispatched, verdicts in minutes at full price. `batch`: the providers' Batch API, one batch per provider and model per stage (applicability first, then the judges of every pair that passed), polled by beat every `JUDGE_BATCH_POLL_S`; up to a day, usually well under an hour, half price, separate rate limits. A provider without a batch client (every vendor reached through OpenRouter) is served synchronously inside the same run. Requests the provider fails or expires are resubmitted once; invalid ones become error rows |
 
 `GET /api/retrieve-eval-run?eval_run_id=<uuid>&page=1&page_size=50`
