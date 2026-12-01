@@ -138,6 +138,24 @@ class Transcript(AbstractSubJob, AbstractMetricsModel):
         ),
     )
     message_count = models.IntegerField(default=0)
+    # Learner (persona LLM) usage; advisor metrics stay on AbstractMetricsModel fields.
+    persona_prompt_tokens = models.IntegerField(default=0)
+    persona_completion_tokens = models.IntegerField(default=0)
+    persona_cached_tokens = models.IntegerField(default=0)
+    persona_reasoning_tokens = models.IntegerField(default=0)
+    persona_total_cost = models.FloatField(
+        blank=True,
+        default=0.0,
+        null=True,
+        help_text="Learner spend in USD; null when the learner ran but its usage was never recorded.",
+    )
+    # Prompt-cache writes are billed above the input rate (1.25x for 5m, 2x for 1h), so the part of
+    # each side's prompt tokens that were writes is kept here to re-derive exact dollars later.
+    cache_write_tokens = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Prompt-cache writes inside the prompt-token columns: {"persona": {"5m": n, "1h": n}, "advisor": {"5m": n, "1h": n}}.',
+    )
 
     objects = TranscriptManager()
 
@@ -268,6 +286,13 @@ class EvalRun(AbstractJob):
             "eval's applicability.md (configured runs only); other gates run on `applicability_model`."
         ),
     )
+    costs_incomplete = models.BooleanField(
+        default=False,
+        help_text=(
+            "Started before gate and judge usage were recorded separately: panel gates and synchronous "
+            "calls weren't recorded, so the run's grading cost undercounts."
+        ),
+    )
 
     objects = EvalRunManager()
 
@@ -342,8 +367,25 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
-    prompt_tokens = models.IntegerField(default=0)
-    completion_tokens = models.IntegerField(default=0)
+    # Prompt columns are non-cached input; cache reads are billed at a lower rate, so they're kept apart.
+    applicability_prompt_tokens = models.IntegerField(default=0)
+    applicability_cached_tokens = models.IntegerField(default=0)
+    applicability_completion_tokens = models.IntegerField(default=0)
+    applicability_reasoning_tokens = models.IntegerField(default=0)
+    judge_prompt_tokens = models.IntegerField(default=0)
+    judge_cached_tokens = models.IntegerField(default=0)
+    judge_completion_tokens = models.IntegerField(default=0)
+    judge_reasoning_tokens = models.IntegerField(default=0)
+    # Prompt-cache writes are billed above the input rate (1.25x for 5m, 2x for 1h), so the part of
+    # each stage's prompt tokens that were writes is kept here to re-derive exact dollars.
+    cache_write_tokens = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text='Prompt-cache writes inside the prompt-token columns: {"judge": {"5m": n, "1h": n}, ...}.',
+    )
+    # A panel gate's votes run on different models, so its dollars can't be re-derived from the
+    # summed tokens above; each vote is priced on its own model when it's recorded.
+    applicability_cost = models.FloatField(default=0.0)
     total_cost = models.FloatField(default=0.0)
 
     status = models.CharField(

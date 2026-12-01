@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from abc import ABC, abstractmethod
 from typing import ClassVar, TypeVar
 
@@ -9,8 +10,21 @@ from pydantic import BaseModel
 
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import is_rate_limit_error, log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import LLMUsage
 
 T = TypeVar("T", bound=BaseModel)
+
+
+def prompt_cache_key(prompt: str, cacheable_prefix_chars: int) -> str:
+    """A short, stable id of the prompt's cacheable prefix ("" when there is none).
+
+    Requests with the same rubric share it, whatever their transcript.
+    """
+    if cacheable_prefix_chars <= 0:
+        return ""
+    prefix = prompt[:cacheable_prefix_chars].encode("utf-8")
+    digest = hashlib.sha256(prefix).hexdigest()
+    return f"cb-{digest[:32]}"
 
 
 class BaseLLMClient(ABC):
@@ -35,8 +49,15 @@ class BaseLLMClient(ABC):
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
-        """Generate a free-text completion."""
+        cache_block_ends: list[int] | None = None,
+    ) -> tuple[str, LLMUsage]:
+        """Generate a free-text completion, plus token usage.
+
+        ``cache_block_ends`` are character offsets into ``prompt`` that split it into
+        cacheable content blocks; the breakpoint sits on the last offset. ``None`` or
+        an empty list sends the prompt with no cache hints. The prompt text itself is
+        never changed.
+        """
 
     @abstractmethod
     async def generate_structured(
@@ -46,8 +67,14 @@ class BaseLLMClient(ABC):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
-    ) -> T:
-        """Generate a response validated against a Pydantic model."""
+        cacheable_prefix_chars: int = 0,
+    ) -> tuple[T, LLMUsage]:
+        """Generate a response validated against a Pydantic model, plus token usage.
+
+        ``prompt[:cacheable_prefix_chars]`` is the part shared by many calls (an eval's
+        rubric); providers that support prompt caching mark it cacheable. 0 sends no
+        cache hints. The prompt text itself is never changed.
+        """
 
     async def aclose(self) -> None:
         """Release the provider connection pool before the event loop that owns it ends.

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import anthropic
 import httpx
+from django import forms as django_forms
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -21,7 +22,9 @@ from careerbench_runner.jobs.enums import JobStatus, TranscriptStatus
 from careerbench_runner.jobs.models import EvalRun, Message, SyntheticJob, Transcript
 from careerbench_runner.targets.enums import TargetStatus
 from careerbench_runner.targets.interfaces.anthropic.models import AnthropicAdvisor
+from careerbench_runner.targets.interfaces.echo.interface import EchoInterface
 from careerbench_runner.targets.models import Target
+from careerbench_runner.targets.registry import registry
 from careerbench_runner.targets.services import TargetService
 
 DISPATCH = "careerbench_runner.jobs.services.JobDispatcher.dispatch"
@@ -266,7 +269,7 @@ class NewJobTests(StaffClientMixin, TestCase):
         response = self.client.post("/jobs/new/", self.job_data(target, "review"))
         self.assertContains(response, "This will incur costs")
         self.assertContains(response, "2 conversations")
-        self.assertContains(response, "No AI coach cost")
+        self.assertContains(response, "No advisor cost")
         self.assertContains(response, "Persona")
         self.assertNotContains(response, "Judges")
         self.assertFalse(SyntheticJob.objects.filter(name="first-job").exists())
@@ -684,3 +687,73 @@ class ResumeAndExportTests(StaffClientMixin, TestCase):
         self.assertEqual(len(payload["transcripts"]["items"]), 2)
         by_status = {item["status"]: item for item in payload["transcripts"]["items"]}
         self.assertEqual(by_status["completed"]["messages"][0]["text_content"], "Hi")
+
+
+class ToneOptionsForm(django_forms.Form):
+    tone = django_forms.ChoiceField(choices=[("warm", "Warm"), ("brisk", "Brisk")], initial="warm")
+    reply_words = django_forms.IntegerField(min_value=10, help_text="Words per reply.")
+
+    def options(self) -> dict:
+        return {**self.cleaned_data, "fixed": "always"}
+
+
+class FormedInterface(EchoInterface):
+    """An interface that brings its own options form instead of raw JSON."""
+
+    key = "formed"
+    is_default = False
+    options_form = ToneOptionsForm
+    created_with: list[dict] = []
+
+    def create_target(self, payload):
+        FormedInterface.created_with.append(dict(payload.options))
+        return Target.objects.create(
+            name=payload.name, interface=self.key, url="http://formed.invalid", status=TargetStatus.READY
+        )
+
+
+@override_settings(STORAGES=_TEST_STORAGES)
+class InterfaceOptionsFormTests(StaffClientMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        cache.clear()
+        for target, sdk in ((ANTHROPIC_SDK, anthropic_sdk_listing(("claude-sonnet-4-6", "Claude Sonnet 4.6"))),
+                            (OPENROUTER_GET, openrouter_listing("anthropic/claude-sonnet-4.6"))):
+            patcher = patch(target, return_value=sdk)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        registry.register(FormedInterface)
+        self.addCleanup(registry.unregister, "formed")
+        FormedInterface.created_with = []
+
+    def test_its_fields_are_shown_for_it_instead_of_url_and_json(self) -> None:
+        html = self.client.get("/targets/").content.decode()
+        self.assertIn('data-for="formed"', html)
+        self.assertIn('name="formed-tone"', html)
+        self.assertIn('name="formed-reply_words"', html)
+        self.assertIn("2 options", html)
+
+    def test_a_valid_form_creates_the_target_with_its_options(self) -> None:
+        response = self.client.post(
+            "/targets/", {"name": "toned", "interface": "formed", "formed-tone": "brisk", "formed-reply_words": "40"}
+        )
+        target = Target.objects.get(name="toned")
+        self.assertRedirects(response, f"/targets/?saved={target.uuid}", fetch_redirect_response=False)
+        self.assertEqual(FormedInterface.created_with, [{"tone": "brisk", "reply_words": 40, "fixed": "always"}])
+
+    def test_an_invalid_form_shows_its_errors_and_creates_nothing(self) -> None:
+        response = self.client.post(
+            "/targets/", {"name": "toned", "interface": "formed", "formed-tone": "brisk", "formed-reply_words": "3"}
+        )
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn("Check the options of this interface.", html)
+        self.assertIn("greater than or equal to 10", html)
+        self.assertFalse(Target.objects.filter(name="toned").exists())
+        self.assertEqual(FormedInterface.created_with, [])
+
+    def test_another_interface_ignores_it(self) -> None:
+        response = self.client.post("/targets/", {"name": "plain-echo", "interface": "echo", "url": "http://echo.invalid/"})
+        target = Target.objects.get(name="plain-echo")
+        self.assertRedirects(response, f"/targets/?saved={target.uuid}", fetch_redirect_response=False)
+        self.assertEqual(FormedInterface.created_with, [])

@@ -16,6 +16,7 @@ from careerbench_runner.conversation.persona import PersonaAgent
 from careerbench_runner.conversation.prompts import PersonaPromptBuilder
 from careerbench_runner.jobs.models import Message, SyntheticJob, Transcript, TranscriptEvent, TranscriptMetadata
 from careerbench_runner.llm.base import BaseLLMClient
+from careerbench_runner.llm.usage import LLMUsage, add_cache_write_counts
 from careerbench_runner.targets.protocol import TargetSession, AdvisorError, AdvisorSoftError, AdvisorEvent, AdvisorTurn
 from careerbench_runner.targets.registry import registry
 
@@ -52,7 +53,7 @@ class ConversationRunner:
             or PersonaPromptBuilder(addendum=self.interface.persona_prompt_addendum()),
         )
         self.cost_calculator = cost_calculator or CostCalculator()
-        # Set when the session reports its own cost (Agent SDK); else CostCalculator.
+        # Set when the session reports its own cost; else the advisor's cost is unknown.
         self._backend_cost_usd: float | None = None
 
     @property
@@ -74,7 +75,10 @@ class ConversationRunner:
                 if await self._should_stop_max_messages():
                     self.transcript.completion_reason = "max_messages"
                     break
-                persona_text, satisfied = await self.persona.next_message(await self._load_history())
+                persona_text, satisfied, persona_usage = await self.persona.next_message(
+                    await self._load_history()
+                )
+                self._record_persona_usage(persona_usage)
                 if not persona_text and not satisfied:
                     self.transcript.completion_reason = "empty_response"
                     break
@@ -116,8 +120,23 @@ class ConversationRunner:
         self.transcript.status = TranscriptStatus.FAILED
         self.transcript.completion_reason = reason
         self.transcript.completed_at = timezone.now()
+        # The turns before the failure were paid for; keep their usage on the row.
         await self._save_transcript(
-            update_fields=["status", "completion_reason", "completed_at", "updated_at"]
+            update_fields=[
+                "status",
+                "completion_reason",
+                "completed_at",
+                "updated_at",
+                "prompt_tokens",
+                "completion_tokens",
+                "cached_tokens",
+                "persona_prompt_tokens",
+                "persona_completion_tokens",
+                "persona_cached_tokens",
+                "persona_reasoning_tokens",
+                "persona_total_cost",
+                "cache_write_tokens",
+            ]
         )
 
     async def _load_history(self) -> list[dict[str, Any]]:
@@ -133,6 +152,31 @@ class ConversationRunner:
         # Error/retry duplicates do not consume the conversation budget.
         count = await Message.objects.filter(transcript=self.transcript, is_error=False).acount()
         return count >= self.transcript.parent_job.max_messages
+
+    def _record_persona_usage(self, usage: LLMUsage) -> None:
+        """Add one learner-turn's tokens and priced cost onto the transcript."""
+        # Cache writes count in prompt tokens (they were not read from a cache); the JSON
+        # column records how many carry the write premium so dollars can be re-derived.
+        self.transcript.persona_prompt_tokens += usage.input_tokens + usage.cache_write_tokens
+        self.transcript.persona_completion_tokens += usage.output_tokens
+        self.transcript.persona_cached_tokens += usage.cache_read_input_tokens
+        self.transcript.persona_reasoning_tokens += usage.reasoning_tokens
+        self.transcript.cache_write_tokens = add_cache_write_counts(
+            self.transcript.cache_write_tokens or {},
+            "persona",
+            usage.cache_write_5m_tokens,
+            usage.cache_write_1h_tokens,
+        )
+        turn_cost = self.cost_calculator.cost_for(
+            prompt_tokens=usage.input_tokens,
+            completion_tokens=usage.output_tokens,
+            cached_tokens=usage.cache_read_input_tokens,
+            model_identifier=self.persona.persona_llm["model_identifier"],
+            cache_write_5m_tokens=usage.cache_write_5m_tokens,
+            cache_write_1h_tokens=usage.cache_write_1h_tokens,
+        )
+        earlier_cost = self.transcript.persona_total_cost or 0.0
+        self.transcript.persona_total_cost = earlier_cost + turn_cost
 
     async def _send_to_advisor(self, learner_message: str) -> AdvisorTurn:
         """Deliver the learner's message; store and re-send on soft errors the session flags as retriable."""
@@ -169,6 +213,12 @@ class ConversationRunner:
                 "completion_tokens", 0
             )
             self.transcript.cached_tokens += usage.get("cached_tokens", 0)
+            self.transcript.cache_write_tokens = add_cache_write_counts(
+                self.transcript.cache_write_tokens or {},
+                "advisor",
+                int(usage.get("cache_write_5m_tokens") or 0),
+                int(usage.get("cache_write_1h_tokens") or 0),
+            )
             if result.cost_usd is not None:
                 self._backend_cost_usd = (self._backend_cost_usd or 0.0) + result.cost_usd
 
@@ -244,17 +294,16 @@ class ConversationRunner:
         if ttft_values:
             self.transcript.avg_ttft_ms = sum(ttft_values) / len(ttft_values)
 
-        if self._backend_cost_usd is not None:
-            # Accumulate: a transcript re-dispatched to continue an existing
-            # conversation keeps the cost of the turns already on the row.
-            self.transcript.total_cost += self._backend_cost_usd
-        else:
-            self.transcript.total_cost = self.cost_calculator.cost_for(
-                prompt_tokens=self.transcript.prompt_tokens,
-                completion_tokens=self.transcript.completion_tokens,
-                cached_tokens=self.transcript.cached_tokens,
-                model_identifier=None,
-            )
+        # Accumulate: a transcript re-dispatched to continue an existing
+        # conversation keeps the cost of the turns already on the row.
+        earlier_cost = self.transcript.total_cost or 0.0
+        reported_cost = self._backend_cost_usd or 0.0
+        total_cost = earlier_cost + reported_cost
+        if total_cost <= 0 and self.interface.key != "echo":
+            # Only the echo advisor calls no model. Any real advisor costs something,
+            # so $0 means the target never told us, and showing it would read as free.
+            total_cost = None
+        self.transcript.total_cost = total_cost
         self.transcript.status = TranscriptStatus.COMPLETED
         self.transcript.completed_at = timezone.now()
         await self._save_transcript()

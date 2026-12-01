@@ -238,7 +238,7 @@
 
       form.querySelectorAll('[data-every-pair]').forEach(function (el) { el.textContent = fmt(everyPair); });
       setSummary('total', fmt(conversations));
-      setSummary('caption', 'conversations, up to ' + fmt(conversations * turns) + ' AI coach turns');
+      setSummary('caption', 'conversations, up to ' + fmt(conversations * turns) + ' advisor turns');
       setSummary('dataset', resolvedName || '\u2014');
       setSummary('target', target ? target.getAttribute('data-title') : '\u2014');
       setSummary('personas', fmt(personas));

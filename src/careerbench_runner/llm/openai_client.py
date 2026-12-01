@@ -12,9 +12,10 @@ from pydantic import BaseModel
 
 from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
 from careerbench_runner.llm.errors import OpenAIError
-from careerbench_runner.llm.base import BaseLLMClient
+from careerbench_runner.llm.base import BaseLLMClient, prompt_cache_key
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import LLMUsage, usage_from_openai
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,23 @@ def _openai_sdk_base_url(base_url: str) -> str:
     if root.endswith("/v1"):
         return root
     return f"{root}/v1"
+
+
+def openai_cache_fields(prompt: str, cacheable_prefix_chars: int) -> dict[str, str]:
+    """Prompt-caching hints for a Chat Completions request (sync or batch).
+
+    OpenAI caches long prompts on its own; ``prompt_cache_key`` routes requests that
+    share a rubric to the same cache, and ``prompt_cache_retention`` (only when
+    OPENAI_PROMPT_CACHE_RETENTION is set) asks for a longer-lived entry.
+    """
+    key = prompt_cache_key(prompt, cacheable_prefix_chars)
+    if not key:
+        return {}
+    fields = {"prompt_cache_key": key}
+    retention = settings.OPENAI_PROMPT_CACHE_RETENTION
+    if retention:
+        fields["prompt_cache_retention"] = retention
+    return fields
 
 
 class OpenAIClient(BaseLLMClient):
@@ -76,13 +94,27 @@ class OpenAIClient(BaseLLMClient):
         """Sampling arguments of a free-text completion."""
         return {"temperature": temperature, "max_tokens": max_tokens}
 
+    def completion_messages(
+        self,
+        prompt: str,
+        model: str,
+        cache_block_ends: list[int] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Chat-completions messages for a free-text persona turn.
+
+        OpenAI caches long repeated prefixes on its own; subclasses may attach
+        provider-specific cache hints (OpenRouter Claude models use content parts).
+        """
+        return [{"role": "user", "content": prompt}]
+
     async def generate_completion(
         self,
         prompt: str,
         model: str,
         temperature: float = 0.7,
         max_tokens: int = 500,
-    ) -> str:
+        cache_block_ends: list[int] | None = None,
+    ) -> tuple[str, LLMUsage]:
         """
         Generate a completion from the persona LLM via OpenAI.
 
@@ -91,9 +123,11 @@ class OpenAIClient(BaseLLMClient):
             model: OpenAI model identifier (e.g. gpt-4o, gpt-4o-mini).
             temperature: Sampling temperature.
             max_tokens: Max response tokens.
+            cache_block_ends: Character offsets for provider cache hints; ignored
+                here (OpenAI caches automatically) and used by OpenRouter Claude.
 
         Returns:
-            Stripped response content.
+            Stripped response content and token usage.
 
         Raises:
             OpenAIError: On failure after retries, including a reply that is
@@ -102,25 +136,27 @@ class OpenAIClient(BaseLLMClient):
         last_error: Exception | None = None
         current_temp = temperature
         max_attempts = max(1, self.max_retries)
+        messages = self.completion_messages(prompt, model, cache_block_ends)
 
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
                 response = await self._client.chat.completions.create(
                     model=model,
-                    messages=[{"role": "user", "content": prompt}],
+                    messages=messages,
                     **self._completion_kwargs(current_temp, max_tokens),
                 )
                 choices = response.choices or []
                 if not choices:
                     raise OpenAIError("No choices in response")
                 content = (choices[0].message.content or "").strip()
+                usage = usage_from_openai(getattr(response, "usage", None))
                 if choices[0].finish_reason == "length":
                     problem = "reply cut off at max_tokens"
                 elif not content:
                     problem = "empty response"
                 else:
-                    return content
+                    return content, usage
                 if attempt < max_attempts:
                     current_temp = min(1.0, current_temp + 0.1)
                     delay = persona_backoff_seconds(attempt)
@@ -148,6 +184,10 @@ class OpenAIClient(BaseLLMClient):
             return {"temperature": temperature, "max_completion_tokens": max_tokens}
         return {"reasoning_effort": self.reasoning_effort, "max_completion_tokens": THINKING_MAX_TOKENS}
 
+    def _cache_kwargs(self, prompt: str, cacheable_prefix_chars: int) -> dict[str, str]:
+        """OpenAI-only caching parameters; other OpenAI-compatible APIs may reject them."""
+        return openai_cache_fields(prompt, cacheable_prefix_chars)
+
     async def generate_structured(
         self,
         prompt: str,
@@ -155,19 +195,26 @@ class OpenAIClient(BaseLLMClient):
         response_model: type[T],
         temperature: float = 0.1,
         max_tokens: int = 2000,
-    ) -> T:
-        """Generate structured JSON via Instructor + OpenAI."""
+        cacheable_prefix_chars: int = 0,
+    ) -> tuple[T, LLMUsage]:
+        """Generate structured JSON via Instructor + OpenAI, with token usage.
+
+        The prompt is sent as one string either way; OpenAI matches cached prefixes itself.
+        """
         last_error: Exception | None = None
         max_attempts = max(1, self.max_retries)
+        cache_kwargs = self._cache_kwargs(prompt, cacheable_prefix_chars)
         for attempt in range(1, max_attempts + 1):
             await self._before_attempt(model)
             try:
-                return await self._instructor.chat.completions.create(
+                value, completion = await self._instructor.chat.completions.create_with_completion(
                     model=model,
                     messages=[{"role": "user", "content": prompt}],
                     response_model=response_model,
                     **self._structured_kwargs(temperature, max_tokens),
+                    **cache_kwargs,
                 )
+                return value, usage_from_openai(getattr(completion, "usage", None))
             except Exception as e:
                 last_error = OpenAIError(str(e))
                 if attempt >= max_attempts:

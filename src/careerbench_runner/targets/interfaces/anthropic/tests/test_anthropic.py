@@ -107,14 +107,25 @@ class AnthropicSessionTests(TestCase):
 
         first, second = client.requests
         self.assertEqual((first["model"], first["system"], first["max_tokens"]), (MODEL, "Be brief.", 200))
-        self.assertEqual(first["messages"], [{"role": "user", "content": "one"}])
+        cached_user = [{"type": "text", "text": "one", "cache_control": {"type": "ephemeral"}}]
+        self.assertEqual(first["messages"], [{"role": "user", "content": cached_user}])
         self.assertEqual(
             [(m["role"], m["content"]) for m in second["messages"]],
-            [("user", "one"), ("assistant", "First."), ("user", "two")],
+            [
+                ("user", "one"),
+                ("assistant", "First."),
+                ("user", [{"type": "text", "text": "two", "cache_control": {"type": "ephemeral"}}]),
+            ],
         )
         self.assertEqual(client.closed, 1)
         transcript.refresh_from_db()
         self.assertEqual(transcript.session_ref["anthropic_model"], MODEL)
+
+    @override_settings(GENERATION_PROMPT_CACHE=False)
+    def test_prompt_caching_off_sends_plain_user_strings(self) -> None:
+        client = FakeClient(message("First."))
+        self.run_turns(AnthropicSession(make_transcript(), client=client, rate_limits=NoLimits()), "one")
+        self.assertEqual(client.requests[0]["messages"], [{"role": "user", "content": "one"}])
 
     def test_effort_none_sends_no_thinking(self) -> None:
         client = FakeClient()
@@ -137,11 +148,37 @@ class AnthropicSessionTests(TestCase):
 
     def test_usage_and_cost_come_from_the_pricing_table(self) -> None:
         (turn,) = self.run_turns(AnthropicSession(make_transcript(), client=FakeClient(), rate_limits=NoLimits()), "one")
-        self.assertEqual(turn.usage_data, {"prompt_tokens": 100, "completion_tokens": 20, "cached_tokens": 40})
+        self.assertEqual(
+            turn.usage_data,
+            {
+                "prompt_tokens": 100,
+                "completion_tokens": 20,
+                "cached_tokens": 40,
+                "cache_write_5m_tokens": 0,
+                "cache_write_1h_tokens": 0,
+            },
+        )
         # claude-sonnet-4-6: $3 input, $0.30 cached input, $15 output per million tokens.
         self.assertAlmostEqual(turn.cost_usd, 0.000612)
         stats = turn.latency_data["token_stats"]
         self.assertEqual((stats["message_id"], stats["stop_reason"], stats["effort"]), ("msg-1", "end_turn", "none"))
+
+    def test_cache_writes_are_counted_in_prompt_tokens_and_priced(self) -> None:
+        reply = message()
+        reply.usage = SimpleNamespace(
+            input_tokens=50,
+            output_tokens=20,
+            cache_read_input_tokens=40,
+            cache_creation_input_tokens=100,
+            cache_creation=SimpleNamespace(ephemeral_5m_input_tokens=100, ephemeral_1h_input_tokens=0),
+        )
+        (turn,) = self.run_turns(
+            AnthropicSession(make_transcript(), client=FakeClient(reply), rate_limits=NoLimits()), "one"
+        )
+        self.assertEqual(turn.usage_data["prompt_tokens"], 150)
+        self.assertEqual(turn.usage_data["cache_write_5m_tokens"], 100)
+        # 50 input @ $3, 40 cached @ $0.30, 100 write @ 1.25*$3, 20 output @ $15 per MTok.
+        self.assertAlmostEqual(turn.cost_usd, 0.000837)
 
     def test_a_429_holds_the_model_then_retries(self) -> None:
         limits = NoLimits()

@@ -25,19 +25,18 @@ from collections.abc import Callable, Iterable
 
 from django.conf import settings
 from django.db import transaction
-from django.db.models import F
 from django.utils import timezone
 from pydantic import ValidationError
 
+from careerbench_runner.content.models import EvalDefinition
 from careerbench_runner.evals.executor import row_effort, run_gate
 from careerbench_runner.evals.judges import slots_for
 from careerbench_runner.evals.schemas import ApplicabilityVerdict, JudgeVerdict
-from careerbench_runner.evals.transcript import format_transcript, inject_transcript
+from careerbench_runner.evals.transcript import cache_prefix_chars, format_transcript, split_transcript_prompt
 from careerbench_runner.jobs.enums import EvalResultStatus, JudgeBatchStage, JudgeBatchStatus
 from careerbench_runner.jobs.models import EvalResult, EvalRun, JudgeBatch
 from careerbench_runner.llm.anthropic_client import THINKING_MAX_TOKENS
 from careerbench_runner.llm.batch import (
-    BATCH_PRICE_FACTOR,
     MAX_BYTES_PER_BATCH,
     MAX_REQUESTS_PER_BATCH,
     BaseBatchClient,
@@ -46,7 +45,7 @@ from careerbench_runner.llm.batch import (
     batch_client_for,
     chunk_requests,
 )
-from careerbench_runner.llm.cost import CostCalculator
+from careerbench_runner.llm.usage import LLMUsage, usage_from_batch_dict
 
 logger = logging.getLogger(__name__)
 
@@ -56,27 +55,31 @@ JUDGE_MAX_TOKENS = 2000
 SYNC_GATE_CONCURRENCY = 8
 
 
-def _judge_batch_request(run: EvalRun, row: EvalResult, prompt: str, model: str) -> BatchRequest:
+def _judge_batch_request(row: EvalResult, judge_body: str, transcript_text: str, model: str) -> BatchRequest:
     effort = row_effort(row)
+    prefix, suffix = split_transcript_prompt(judge_body, transcript_text)
     return BatchRequest(
         custom_id=custom_id(JudgeBatchStage.JUDGE, row),
-        prompt=prompt,
+        prompt=prefix + suffix,
         model=model,
         schema=JudgeVerdict,
         max_tokens=THINKING_MAX_TOKENS if effort else JUDGE_MAX_TOKENS,
         effort=effort,
+        cacheable_prefix_chars=cache_prefix_chars(prefix),
     )
 
 
-def _gate_batch_request(row: EvalResult, prompt: str, gate: dict) -> BatchRequest:
+def _gate_batch_request(row: EvalResult, applicability_body: str, transcript_text: str, gate: dict) -> BatchRequest:
     effort = gate.get("effort")
+    prefix, suffix = split_transcript_prompt(applicability_body, transcript_text)
     return BatchRequest(
         custom_id=custom_id(JudgeBatchStage.APPLICABILITY, row),
-        prompt=prompt,
+        prompt=prefix + suffix,
         model=gate["model_identifier"],
         schema=ApplicabilityVerdict,
         max_tokens=THINKING_MAX_TOKENS if effort else APPLICABILITY_MAX_TOKENS,
         effort=effort,
+        cacheable_prefix_chars=cache_prefix_chars(prefix),
     )
 
 
@@ -102,13 +105,43 @@ def row_uuid(custom: str) -> uuid.UUID:
     return uuid.UUID(custom.split("-", 1)[1])
 
 
+def describe_prompt_cache(usage: LLMUsage) -> str:
+    """"1200 read, 300 written, 500 uncached prompt tokens (60% read from cache)"."""
+    total_prompt = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_write_tokens
+    read_share = usage.cache_read_input_tokens / total_prompt if total_prompt else 0.0
+    return (
+        f"{usage.cache_read_input_tokens} read, {usage.cache_write_tokens} written, "
+        f"{usage.input_tokens} uncached prompt tokens ({read_share:.0%} read from cache)"
+    )
+
+
+def log_prompt_cache_usage(batch: JudgeBatch, usage_per_eval: dict[int, LLMUsage]) -> None:
+    """Log how much of an ingested batch's prompt came from the provider's prompt cache, per batch and per eval.
+
+    Batch cache hits are best-effort; these lines are how a low hit rate shows up.
+    """
+    if not usage_per_eval:
+        return
+    batch_total = LLMUsage()
+    for usage in usage_per_eval.values():
+        batch_total += usage
+    logger.info(
+        "Prompt cache, batch %s (%s %s/%s, run %s): %s",
+        batch.provider_batch_id, batch.stage, batch.provider, batch.model, batch.eval_run_id,
+        describe_prompt_cache(batch_total),
+    )
+    slugs = dict(EvalDefinition.objects.filter(pk__in=list(usage_per_eval)).values_list("pk", "slug"))
+    for eval_definition_id, usage in usage_per_eval.items():
+        slug = slugs.get(eval_definition_id, eval_definition_id)
+        logger.info("Prompt cache, batch %s, eval %s: %s", batch.provider_batch_id, slug, describe_prompt_cache(usage))
+
+
 class JudgeBatchService:
     """Start, poll, ingest and cancel the batches of batch-mode eval runs."""
 
     def __init__(self, client_factory: Callable[[str], BaseBatchClient | None] | None = None) -> None:
         # Resolved at call time so a test can swap the module's factory for a fake.
         self.client_for = client_factory or (lambda provider: batch_client_for(provider))
-        self.costs = CostCalculator()
 
     # ── stage 1 ──────────────────────────────────────────────────────────────
 
@@ -155,9 +188,7 @@ class JudgeBatchService:
                     continue
                 text = texts.setdefault(stub.transcript_id, format_transcript(stub.transcript))
                 key = (gates[0]["provider"], gates[0]["model_identifier"])
-                requests[key].append(
-                    _gate_batch_request(stub, inject_transcript(stub.eval_definition.applicability_body, text), gates[0])
-                )
+                requests[key].append(_gate_batch_request(stub, stub.eval_definition.applicability_body, text, gates[0]))
                 request_pks[key].append(stub.pk)
                 request_bytes[key] += requests[key][-1].size
                 if len(requests[key]) >= MAX_REQUESTS_PER_BATCH or request_bytes[key] >= MAX_BYTES_PER_BATCH:
@@ -217,7 +248,7 @@ class JudgeBatchService:
         async def gate_all() -> list:
             limit = asyncio.Semaphore(SYNC_GATE_CONCURRENCY)
 
-            async def gate(stub: EvalResult, gates: list[dict], text: str) -> ApplicabilityVerdict:
+            async def gate(stub: EvalResult, gates: list[dict], text: str):
                 async with limit:
                     return await run_gate(stub.eval_definition.applicability_body, text, gates)
 
@@ -225,11 +256,15 @@ class JudgeBatchService:
                 *(gate(stub, gates, text) for (stub, gates), text in zip(stubs, texts)), return_exceptions=True
             )
 
-        for (stub, _), outcome in zip(stubs, async_to_sync(gate_all)()):
+        for (stub, gates), outcome in zip(stubs, async_to_sync(gate_all)()):
             if isinstance(outcome, BaseException):
                 self._applicability_failed(stub, f"Applicability error: {outcome}")
-            else:
-                self._record_applicability(stub, outcome)
+                continue
+            verdict, gate_usage, gate_cost = outcome
+            from careerbench_runner.evals.token_updates import stage_usage_updates
+
+            usage = stage_usage_updates(gate_usage, "applicability", cost=gate_cost)
+            self._record_applicability(stub, verdict, usage)
 
     # ── stage 2 ──────────────────────────────────────────────────────────────
 
@@ -283,9 +318,7 @@ class JudgeBatchService:
                         submitted = True
                         continue
                     key = (row.judge_provider, row.judge_model)
-                    pending[key].append(
-                        _judge_batch_request(run, row, inject_transcript(stub.eval_definition.judge_body, text), row.judge_model)
-                    )
+                    pending[key].append(_judge_batch_request(row, stub.eval_definition.judge_body, text, row.judge_model))
                     chunk = pending[key]
                     pending_bytes[key] += chunk[-1].size
                     if len(chunk) >= MAX_REQUESTS_PER_BATCH or pending_bytes[key] >= MAX_BYTES_PER_BATCH:
@@ -356,6 +389,7 @@ class JudgeBatchService:
         run = batch.eval_run
         counts = defaultdict(int)
         retry: list[str] = []
+        usage_per_eval: dict[int, LLMUsage] = defaultdict(LLMUsage)
         with transaction.atomic():
             claimed = JudgeBatch.objects.select_for_update(skip_locked=True).filter(pk=batch.pk, status=JudgeBatchStatus.OPEN).first()
             if claimed is None:
@@ -363,7 +397,9 @@ class JudgeBatchService:
             for outcome in client.results(batch.provider_batch_id):
                 counts[outcome.kind] += 1
                 if outcome.kind == "succeeded":
-                    self._write_success(batch, outcome)
+                    eval_definition_id = self._write_success(batch, outcome)
+                    if eval_definition_id is not None:
+                        usage_per_eval[eval_definition_id] += usage_from_batch_dict(outcome.usage)
                 elif outcome.retryable and batch.attempt == 1:
                     retry.append(outcome.custom_id)
                 else:
@@ -373,6 +409,7 @@ class JudgeBatchService:
                 requests_succeeded=counts["succeeded"], requests_errored=counts["errored"],
                 requests_expired=counts["expired"], requests_canceled=counts["canceled"],
             )
+        log_prompt_cache_usage(batch, usage_per_eval)
         if retry:
             self._resubmit(batch, client, retry)
         self._advance(run, submit_deadline())
@@ -381,15 +418,19 @@ class JudgeBatchService:
     def _resubmit(self, batch: JudgeBatch, client: BaseBatchClient, custom_ids: list[str]) -> None:
         from careerbench_runner.evals.services import run_gate_slots
 
-        rows = EvalResult.objects.filter(uuid__in=[row_uuid(c) for c in custom_ids]).select_related("transcript", "eval_definition")
+        rows = (
+            EvalResult.objects.filter(uuid__in=[row_uuid(c) for c in custom_ids])
+            .select_related("transcript", "eval_definition")
+            .order_by("pk")
+        )
         requests = []
         for row in rows:
             text = format_transcript(row.transcript)
             if batch.stage == JudgeBatchStage.APPLICABILITY:
                 gate = run_gate_slots(batch.eval_run, row.eval_definition)[0]
-                requests.append(_gate_batch_request(row, inject_transcript(row.eval_definition.applicability_body, text), gate))
+                requests.append(_gate_batch_request(row, row.eval_definition.applicability_body, text, gate))
             else:
-                requests.append(_judge_batch_request(batch.eval_run, row, inject_transcript(row.eval_definition.judge_body, text), batch.model))
+                requests.append(_judge_batch_request(row, row.eval_definition.judge_body, text, batch.model))
         logger.info("Resubmitting %d %s requests of run %s", len(requests), batch.stage, batch.eval_run_id)
         self._submit(batch.eval_run, client, batch.stage, batch.provider, batch.model, requests, attempt=batch.attempt + 1)
 
@@ -414,21 +455,23 @@ class JudgeBatchService:
 
     # ── writing rows ─────────────────────────────────────────────────────────
 
-    def _usage_fields(self, outcome: BatchOutcome, model: str) -> dict:
-        prompt = outcome.usage.get("input_tokens", 0) + outcome.usage.get("cache_read_input_tokens", 0)
-        completion = outcome.usage.get("output_tokens", 0)
-        cost = self.costs.cost_for(
-            prompt_tokens=outcome.usage.get("input_tokens", 0), completion_tokens=completion,
-            cached_tokens=outcome.usage.get("cache_read_input_tokens", 0), model_identifier=model,
-        ) * BATCH_PRICE_FACTOR
-        return {"prompt_tokens": F("prompt_tokens") + prompt, "completion_tokens": F("completion_tokens") + completion, "total_cost": F("total_cost") + cost}
+    def _usage_fields(self, outcome: BatchOutcome, model: str, stage: str) -> dict:
+        from careerbench_runner.evals.token_updates import batch_stage_usage_updates
 
-    def _write_success(self, batch: JudgeBatch, outcome: BatchOutcome) -> None:
+        stage_key = "applicability" if stage == JudgeBatchStage.APPLICABILITY else "judge"
+        return batch_stage_usage_updates(outcome.usage, model, stage_key)
+
+    def _write_success(self, batch: JudgeBatch, outcome: BatchOutcome) -> int | None:
+        """Record a succeeded request on its row; returns the row's eval definition id (None for an unknown row)."""
         row = EvalResult.objects.select_related("eval_run").filter(uuid=row_uuid(outcome.custom_id)).first()
         if row is None:
             logger.warning("Batch %s returned an unknown custom_id %s", batch.provider_batch_id, outcome.custom_id)
-            return
-        usage = self._usage_fields(outcome, batch.model)
+            return None
+        self._write_verdict(batch, row, outcome)
+        return row.eval_definition_id
+
+    def _write_verdict(self, batch: JudgeBatch, row: EvalResult, outcome: BatchOutcome) -> None:
+        usage = self._usage_fields(outcome, batch.model, batch.stage)
         if batch.stage == JudgeBatchStage.APPLICABILITY:
             try:
                 verdict = ApplicabilityVerdict.model_validate(outcome.data)

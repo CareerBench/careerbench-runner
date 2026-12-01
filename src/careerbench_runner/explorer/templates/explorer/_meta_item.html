@@ -1,0 +1,15 @@
+{% comment %}
+One labelled fact on a dataset or run card ("● TARGET TESTED / name / detail"). Expects:
+  label   the small caps label
+  value   the main line
+  detail  optional second line
+  dot     optional Tailwind background class for the dot (defaults to the accent)
+  mono    truthy to set the value in mono
+{% endcomment %}
+<div class="min-w-0">
+  <div class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[.08em] text-subtle">
+    <span class="h-1.5 w-1.5 flex-none rounded-full {{ dot|default:'bg-accent' }}" aria-hidden="true"></span>{{ label }}
+  </div>
+  <div class="mt-1 break-words text-[13.5px] font-semibold leading-snug text-ink {% if mono %}font-mono text-[12.5px]{% endif %}">{{ value }}</div>
+  {% if detail %}<div class="mt-0.5 break-words text-[12px] leading-snug text-subtle">{{ detail }}</div>{% endif %}
+</div>

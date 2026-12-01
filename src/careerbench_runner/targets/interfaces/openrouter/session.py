@@ -12,12 +12,33 @@ from openai import AsyncOpenAI
 
 from careerbench_runner.llm.ratelimit import RateLimitGuard
 from careerbench_runner.llm.retry import is_rate_limit_error, log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.usage import openai_cache_write_tokens
 from careerbench_runner.targets.protocol import AdvisorError, AdvisorTurn, SessionConnectError, TargetSession
 
 if TYPE_CHECKING:
     from careerbench_runner.jobs.models import Transcript
 
 PROVIDER = "openrouter"
+
+
+def messages_for_request(
+    messages: list[dict[str, Any]],
+    *,
+    model: str,
+    prompt_cache: bool,
+) -> list[dict[str, Any]]:
+    """Copy the chat history for the API; Claude models get a cache breakpoint on the last user turn."""
+    if not prompt_cache or not model.startswith("anthropic/") or not messages:
+        return list(messages)
+    outgoing: list[dict[str, Any]] = [dict(message) for message in messages]
+    last = outgoing[-1]
+    if last.get("role") != "user":
+        return outgoing
+    text = last.get("content") or ""
+    if not isinstance(text, str) or not text.strip():
+        return outgoing
+    last["content"] = [{"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}]
+    return outgoing
 
 
 def is_retriable(exc: BaseException) -> bool:
@@ -98,6 +119,9 @@ class OpenRouterSession(TargetSession):
         usage = response.usage
         prompt_details = getattr(usage, "prompt_tokens_details", None)
         completion_details = getattr(usage, "completion_tokens_details", None)
+        cached_tokens = getattr(prompt_details, "cached_tokens", 0) or 0
+        # OpenRouter Claude may report writes; cost already comes from usage.cost (premium included).
+        cache_write_tokens = openai_cache_write_tokens(prompt_details)
         cost = reply_cost(usage)
         return AdvisorTurn(
             advisor_text=text,
@@ -107,7 +131,9 @@ class OpenRouterSession(TargetSession):
             usage_data={
                 "prompt_tokens": getattr(usage, "prompt_tokens", 0) or 0,
                 "completion_tokens": getattr(usage, "completion_tokens", 0) or 0,
-                "cached_tokens": getattr(prompt_details, "cached_tokens", 0) or 0,
+                "cached_tokens": cached_tokens,
+                "cache_write_5m_tokens": cache_write_tokens,
+                "cache_write_1h_tokens": 0,
             },
             latency_data={
                 "ttft_ms": None,
@@ -133,7 +159,14 @@ class OpenRouterSession(TargetSession):
         for any other transient error, the attempt sleeps locally.
         """
         model = self.advisor.model
-        kwargs: dict[str, Any] = {"model": model, "messages": messages}
+        kwargs: dict[str, Any] = {
+            "model": model,
+            "messages": messages_for_request(
+                messages,
+                model=model,
+                prompt_cache=bool(settings.GENERATION_PROMPT_CACHE),
+            ),
+        }
         if self.advisor.temperature is not None:
             kwargs["temperature"] = self.advisor.temperature
         if self.advisor.max_tokens is not None:

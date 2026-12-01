@@ -85,14 +85,25 @@ class ReadApiTests(TestCase):
 
     def test_cost_is_not_exposed(self) -> None:
         """Cost is admin-only: the API returns token counts but no cost."""
-        Transcript.objects.filter(pk=self.tx.pk).update(total_cost=1.23)
+        Transcript.objects.filter(pk=self.tx.pk).update(
+            total_cost=1.23,
+            persona_total_cost=0.45,
+            persona_prompt_tokens=100,
+            persona_completion_tokens=20,
+        )
         tx = self.client.get(f"/api/transcripts/{self.tx.uuid}").json()
         self.assertNotIn("total_cost", tx["metrics"])
+        self.assertNotIn("persona_total_cost", tx["metrics"])
+        self.assertEqual(tx["metrics"]["persona_prompt_tokens"], 100)
+        self.assertEqual(tx["metrics"]["persona_completion_tokens"], 20)
         job = self.client.get(
             "/api/retrieve-synthetic-data", {"synthetic_job_id": str(self.job_a.uuid)}
         ).json()
         self.assertNotIn("total_cost", job["metrics"])
+        self.assertNotIn("persona_total_cost", job["metrics"])
+        self.assertEqual(job["metrics"]["persona_prompt_tokens"], 100)
         self.assertNotIn("total_cost", job["transcripts"]["items"][0]["metrics"] or {})
+        self.assertNotIn("persona_total_cost", job["transcripts"]["items"][0]["metrics"] or {})
 
     def test_transcript_detail_without_messages(self) -> None:
         resp = self.client.get(f"/api/transcripts/{self.tx.uuid}", {"include_messages": "false"})

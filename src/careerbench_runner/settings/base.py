@@ -218,6 +218,7 @@ PERSONA_BACKOFF_INITIAL_SECONDS = CAREERBENCH.persona.backoff_initial_seconds
 PERSONA_BACKOFF_MAX_SECONDS = CAREERBENCH.persona.backoff_max_seconds
 PERSONA_MAX_RETRY_AFTER_SECONDS = CAREERBENCH.persona.max_retry_after_seconds
 MAX_MESSAGES_PER_TRANSCRIPT = CAREERBENCH.persona.max_messages_per_transcript
+GENERATION_PROMPT_CACHE = CAREERBENCH.persona.prompt_cache
 
 JUDGE_MAX_WORKERS_PER_PROVIDER = CAREERBENCH.judge.max_workers_per_provider
 APPLICABILITY_LLM_PROVIDER = CAREERBENCH.judge.applicability_provider
@@ -225,6 +226,8 @@ APPLICABILITY_LLM = CAREERBENCH.judge.applicability_model
 JUDGE_PANEL = CAREERBENCH.judge.panel
 JUDGE_MODE = CAREERBENCH.judge.mode
 JUDGE_BATCH_POLL_S = CAREERBENCH.judge.batch_poll_s
+JUDGE_PROMPT_CACHE = CAREERBENCH.judge.prompt_cache
+OPENAI_PROMPT_CACHE_RETENTION = CAREERBENCH.judge.openai_prompt_cache_retention
 # Batch-mode eval runs live in provider batches; beat polls them (a no-op when none is open).
 CELERY_BEAT_SCHEDULE["evals-poll-batches"] = {"task": "evals.poll_batches", "schedule": float(JUDGE_BATCH_POLL_S)}
 

@@ -3,10 +3,29 @@ from __future__ import annotations
 
 from typing import Any
 
+from django.conf import settings
+
 from careerbench_runner.llm.config import persona_llm_or_default
 from careerbench_runner.conversation.prompts import PersonaPromptBuilder
 from careerbench_runner.llm.base import BaseLLMClient
 from careerbench_runner.llm.factory import create_llm_client
+from careerbench_runner.llm.usage import LLMUsage
+
+
+def cache_block_ends(blocks: list[str]) -> list[int]:
+    """Cumulative character offsets of every block except the trailing instructions.
+
+    The last offset is the cache breakpoint (end of the base on the first turn, or
+    end of the last history message on later turns). Instructions stay after it.
+    """
+    if len(blocks) < 2:
+        return []
+    ends: list[int] = []
+    offset = 0
+    for block in blocks[:-1]:
+        offset += len(block)
+        ends.append(offset)
+    return ends
 
 
 class PersonaAgent:
@@ -42,16 +61,19 @@ class PersonaAgent:
     def end_token(self) -> str:
         return self.prompt_builder.cfg.chat_end_token
 
-    async def next_message(self, history: list[dict[str, Any]]) -> tuple[str, bool]:
-        """Return ``(text, satisfied)``; ``text`` may be empty when the learner is done."""
+    async def next_message(self, history: list[dict[str, Any]]) -> tuple[str, bool, LLMUsage]:
+        """Return ``(text, satisfied, usage)``; ``text`` may be empty when the learner is done."""
         if history:
-            prompt = self.prompt_builder.build_continuation(self.script, history, self.goal_body)
+            blocks = self.prompt_builder.build_continuation_blocks(self.script, history, self.goal_body)
         else:
-            prompt = self.prompt_builder.build_initial(self.script, self.goal_body)
-        response = await self.llm_client.generate_completion(
+            blocks = self.prompt_builder.build_initial_blocks(self.script, self.goal_body)
+        prompt = "".join(blocks)
+        ends = cache_block_ends(blocks) if settings.GENERATION_PROMPT_CACHE else None
+        response, usage = await self.llm_client.generate_completion(
             prompt=prompt,
             model=self.persona_llm["model_identifier"],
             temperature=self.persona_llm["temperature"],
+            cache_block_ends=ends,
         )
         satisfied = self.end_token in response
-        return response.replace(self.end_token, "").strip(), satisfied
+        return response.replace(self.end_token, "").strip(), satisfied, usage

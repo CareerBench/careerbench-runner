@@ -2,8 +2,10 @@
 
 Keys are model identifiers; a dated identifier (``claude-haiku-4-5-20251001``)
 prices as its family entry (see ``CostCalculator``). ``cached_input`` is the
-rate for prompt-cache hits; cache-write premiums are not modelled, since
-CareerBench Runner does not write prompt caches. Anthropic rows follow the standard tier of
+rate for prompt-cache hits. Anthropic prompt-cache writes (eval rubrics, see
+``llm.anthropic_client.user_content``) are priced in ``CostCalculator`` as a
+multiple of the input rate (1.25x for the 5m TTL, 2x for 1h), so they need no
+column here; OpenAI has no write premium. Anthropic rows follow the standard tier of
 the model pricing page as of 2026-11-12; batch-mode judging applies its own
 discount on top (``llm.batch.BATCH_PRICE_FACTOR``).
 """

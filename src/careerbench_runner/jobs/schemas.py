@@ -211,6 +211,10 @@ class TranscriptMetricsSchema(Schema):
     avg_ttft_ms: float | None = None
     prompt_tokens: int
     completion_tokens: int
+    persona_prompt_tokens: int = 0
+    persona_completion_tokens: int = 0
+    persona_cached_tokens: int = 0
+    persona_reasoning_tokens: int = 0
 
 
 class TranscriptItemSchema(Schema):
@@ -242,6 +246,10 @@ class JobMetricsSchema(Schema):
     avg_ttft_ms: float | None = None
     prompt_tokens: int
     completion_tokens: int
+    persona_prompt_tokens: int = 0
+    persona_completion_tokens: int = 0
+    persona_cached_tokens: int = 0
+    persona_reasoning_tokens: int = 0
 
 
 class PaginatedTranscriptsSchema(Schema):

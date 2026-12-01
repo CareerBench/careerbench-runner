@@ -1,0 +1,110 @@
+{% extends "explorer/base.html" %}
+
+{% block title %}{{ summary.name }} &middot; {{ explorer_name }}{% endblock %}
+
+{% block body %}
+<main class="mx-auto flex max-w-[1360px] flex-col gap-5 px-10 pb-[72px] pt-6">
+  <div>
+    <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+      <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
+      <span class="text-field">/</span>
+      <span class="text-ink">{{ summary.name }}</span>
+    </div>
+    <div class="flex flex-wrap items-start justify-between gap-5">
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <h1 class="text-[34px] font-bold leading-[1.1] tracking-[-0.02em] text-ink">{{ summary.name }}</h1>
+          <span class="cb-badge {{ summary.status_bg }} {{ summary.status_fg }}">{{ summary.status_label|capfirst }}</span>
+          {% if summary.judge_mode == "batch" %}<span class="cb-badge cb-badge-draft" title="Judged through the providers' Batch API">batch</span>{% endif %}
+        </div>
+        <div class="mt-1.5 text-[12.5px] text-subtle">
+          Started {{ summary.date|date:"M j, H:i" }}{% if summary.duration %} &middot; took {{ summary.duration }}{% endif %}
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:runs_list' %}?target={{ summary.target_uuid }}"
+           title="Pick another run of the same target on the runs list, then Compare">Compare with another run</a>
+        <button type="button" class="cb-btn-secondary cb-btn-sm"
+                hx-get="{% url 'explorer:run_detail' summary.uuid %}"
+                hx-target="#modal-root" hx-swap="innerHTML">Run details</button>
+      </div>
+    </div>
+    {% with progress=summary.progress %}
+    {% if progress.is_active %}{% include "explorer/_run_progress.html" %}{% endif %}
+    {% endwith %}
+  </div>
+
+  {% url 'explorer:job_detail' summary.dataset_uuid as dataset_url %}
+  <section class="cb-card p-[20px_24px]" aria-labelledby="what-was-run">
+    <div class="flex flex-wrap items-baseline justify-between gap-3">
+      <h2 id="what-was-run" class="text-[15px] font-bold text-ink">What was run</h2>
+      <a class="cb-link text-[12.5px] font-semibold" href="{{ dataset_url }}">Open dataset &rarr;</a>
+    </div>
+    <div class="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[.08em] text-subtle">
+          <span class="h-1.5 w-1.5 flex-none rounded-full bg-[#5B7FB8]" aria-hidden="true"></span>Dataset
+        </div>
+        <div class="mt-1 break-words text-[13.5px] font-semibold leading-snug text-ink">{{ summary.dataset_name }}</div>
+        <div class="mt-0.5 text-[12px] leading-snug text-subtle">
+          {{ overview.dataset_conversation_count }} conversation{{ overview.dataset_conversation_count|pluralize }}
+          &middot; generated for {{ overview.dataset_total_label }}
+          (learner {{ overview.dataset_learner_label }} &middot; advisor {{ overview.dataset_coach_label }})
+        </div>
+      </div>
+      {% include "explorer/_meta_item.html" with label="Target tested" value=summary.target_name detail=summary.target_detail only %}
+      {% include "explorer/_meta_item.html" with label="Persona roleplay" value=summary.persona_model detail="Plays the learner · from the dataset" dot="bg-[#8A6FB8]" only %}
+      {% include "explorer/_meta_item.html" with label="Applicability gate" value=summary.gates_headline dot="bg-[#D9A55B]" only %}
+      {% include "explorer/_meta_item.html" with label="Judge panel" value=summary.judges_headline dot="bg-[#A9772F]" only %}
+      {% include "explorer/_meta_item.html" with label="Evals" value=summary.evals_label detail=summary.evals_detail dot="bg-dot" only %}
+      {% if overview.content_branch %}
+      {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_branch detail="@ "|add:overview.content_commit dot="bg-dot" only %}
+      {% elif overview.content_commit %}
+      {% include "explorer/_meta_item.html" with label="Content version" value=overview.content_commit mono=1 dot="bg-dot" only %}
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+    <div class="rounded-card px-5 py-4" style="background:{{ summary.pass_bg }};color:{{ summary.pass_fg }};">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] opacity-90">Pass rate{% if summary.is_active %} so far{% endif %}</div>
+      <div class="mt-1 text-[34px] font-bold leading-none">{% if summary.pass_pct is not None %}{{ summary.pass_pct }}%{% else %}&mdash;{% endif %}</div>
+      <div class="mt-1.5 text-[12px] opacity-90">{{ summary.buckets.passed }} of {{ summary.buckets.judged }} verdicts passed</div>
+    </div>
+    <div class="cb-card px-5 py-4">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Applied</div>
+      <div class="mt-1 text-[34px] font-bold leading-none text-ink">{% if summary.app_pct is not None %}{{ summary.app_pct }}%{% else %}&mdash;{% endif %}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">of {{ summary.buckets.tasks_total }} eval &times; conversation checks</div>
+    </div>
+    <div class="cb-card px-5 py-4">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Conversations</div>
+      <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ summary.conv_count }}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">{{ summary.persona_count }} persona{{ summary.persona_count|pluralize }} &times; {{ summary.goal_count }} goal{{ summary.goal_count|pluralize }}</div>
+    </div>
+    <div class="cb-card px-5 py-4">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Duration</div>
+      <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ summary.duration|default:"—" }}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">{% if summary.judge_mode == "batch" %}Batch API{% else %}Live calls{% endif %}</div>
+    </div>
+    {% with g=summary.grading %}
+    <div class="cb-card px-5 py-4"
+         title="Gate and judge spend, derived from the recorded tokens at today's prices{% if summary.judge_mode == 'batch' %}, with the Batch API discount{% endif %}">
+      <div class="font-mono text-[10px] uppercase tracking-[.08em] text-subtle">Cost{% if summary.is_active %} so far{% endif %}</div>
+      <div class="mt-1 text-[34px] font-bold leading-none text-ink">{{ g.total_label }}</div>
+      <div class="mt-1.5 text-[12px] text-subtle">Gate {{ g.gate_label }} &middot; judges {{ g.judges_label }}</div>
+      {% include "explorer/_costs_incomplete_note.html" with grading=g %}
+      {% if summary.is_active and summary.estimated_total_label %}
+      <div class="mt-0.5 text-[12px] text-subtle">est. {{ summary.estimated_total_label }} total</div>
+      {% endif %}
+      {% if g.unpriced_models %}
+      <div class="mt-0.5 text-[11.5px] text-warn-fg">No price on file for {{ g.unpriced_models|join:", " }}</div>
+      {% endif %}
+    </div>
+    {% endwith %}
+  </div>
+
+  <div id="run-tabs">
+    {% include "explorer/_run_tabs.html" %}
+  </div>
+</main>
+{% endblock %}

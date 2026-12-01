@@ -10,6 +10,7 @@ from django.test import SimpleTestCase
 
 from careerbench_runner.evals.schemas import JudgeVerdict
 from careerbench_runner.evals.services import EvalPairExecutor, write_judge_outcome
+from careerbench_runner.llm.usage import LLMUsage
 
 
 class _ColdRun:
@@ -42,7 +43,7 @@ class ParallelJudgeTests(SimpleTestCase):
 
         async def fake_run_judge(body, transcript, provider, model, effort):
             seen["effort"] = effort
-            return JudgeVerdict(passed=True, reasoning="ok")
+            return JudgeVerdict(passed=True, reasoning="ok"), LLMUsage()
 
         with (
             patch("careerbench_runner.evals.services.run_judge", fake_run_judge),
@@ -52,7 +53,9 @@ class ParallelJudgeTests(SimpleTestCase):
 
         self.assertIsNone(seen["effort"])
         write.assert_called_once()
-        self.assertIsInstance(write.call_args.args[1], JudgeVerdict)
+        outcome = write.call_args.args[1]
+        self.assertIsInstance(outcome, tuple)
+        self.assertIsInstance(outcome[0], JudgeVerdict)
 
 
 class FailedJudgeRowTests(SimpleTestCase):

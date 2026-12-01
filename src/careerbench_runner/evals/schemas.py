@@ -141,8 +141,18 @@ class EvalResultItemSchema(Schema):
     passed: bool | None = None
     error: bool = False
     reasoning: str | None = None
-    prompt_tokens: int = 0
-    completion_tokens: int = 0
+    applicability_prompt_tokens: int = 0
+    applicability_cached_tokens: int = 0
+    applicability_completion_tokens: int = 0
+    applicability_reasoning_tokens: int = 0
+    judge_prompt_tokens: int = 0
+    judge_cached_tokens: int = 0
+    judge_completion_tokens: int = 0
+    judge_reasoning_tokens: int = 0
+    cache_write_tokens: dict[str, dict[str, int]] = Field(
+        default_factory=dict,
+        description='Prompt-cache writes counted inside the prompt-token fields, per stage and TTL: {"judge": {"5m": n, "1h": n}}',
+    )
     created_at: datetime
     completed_at: datetime | None = None
 

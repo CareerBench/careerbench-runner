@@ -127,7 +127,8 @@ class TwoStageTests(BatchFixtureMixin, TestCase):
         self.assertEqual(judge_batch.requests_total, 2)
         gated_row.refresh_from_db()
         self.assertEqual((gated_row.applicable, gated_row.applicability_reasoning, gated_row.judge_provider), (True, "It applies.", "anthropic"))
-        self.assertEqual(gated_row.prompt_tokens, 500)  # the gate's usage lands on the stub
+        self.assertEqual(gated_row.applicability_prompt_tokens, 500)  # the gate's usage lands on the stub
+        self.assertEqual(gated_row.judge_prompt_tokens, 0)
         self.assertEqual(self.terminal, [])
 
         self.fake.end(judge_batch.provider_batch_id, [
@@ -141,9 +142,11 @@ class TwoStageTests(BatchFixtureMixin, TestCase):
         gated_row.refresh_from_db(); open_row.refresh_from_db()
         self.assertEqual((gated_row.passed, gated_row.reasoning, gated_row.status), (True, "Good.", EvalResultStatus.COMPLETED))
         self.assertEqual((open_row.passed, open_row.reasoning), (False, "Bad."))
-        self.assertEqual(gated_row.prompt_tokens, 2500)
-        self.assertEqual(gated_row.completion_tokens, 250)
-        # 2500 in x $3/M + 250 out x $15/M = 0.01125, at the batch half price.
+        self.assertEqual(gated_row.applicability_prompt_tokens, 500)
+        self.assertEqual(gated_row.applicability_completion_tokens, 50)
+        self.assertEqual(gated_row.judge_prompt_tokens, 2000)
+        self.assertEqual(gated_row.judge_completion_tokens, 200)
+        # Gate 500 in + 50 out, judge 2000 in + 200 out, at sonnet $3/$15 per MTok, batch half price.
         self.assertAlmostEqual(gated_row.total_cost, 0.005625, places=6)
 
     def test_the_byte_limit_splits_batches_in_both_stages(self) -> None:
@@ -282,7 +285,7 @@ class SubmitAndIngestRaceTests(BatchFixtureMixin, TestCase):
         self.assertTrue(service.ingest(stale, self.fake))
         self.assertFalse(service.ingest(stale, self.fake))  # the object still says open
         row.refresh_from_db()
-        self.assertEqual(row.prompt_tokens, 500)
+        self.assertEqual(row.applicability_prompt_tokens, 500)
         self.assertEqual(self.terminal, [run.uuid])
 
 
@@ -420,3 +423,84 @@ class ApiTests(BatchFixtureMixin, TestCase):
         self.assertEqual(pair.delay.call_count, 1)
         self.assertFalse(JudgeBatch.objects.filter(eval_run=run).exists())
         self.assertEqual(EvalResult.objects.get(eval_run=run).status, EvalResultStatus.PENDING)
+
+
+class PromptCacheOrderTests(BatchFixtureMixin, TestCase):
+    """Pairs sharing a rubric stay next to each other, and batch requests mark the rubric cacheable."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        persona = Persona.objects.create(user_persona="p2", slug="p2")
+        self.tx2 = Transcript.objects.create(parent_job=self.job, persona=persona, status=TranscriptStatus.COMPLETED)
+        self.gated2 = EvalDefinition.objects.create(
+            content_id=uuid.uuid4(), slug="gated2", name="Gated 2", judge_body="Second judge {{transcript}}",
+            applicability_body="Does the second apply? {{transcript}}", content_hash="h",
+        )
+
+    def start(self, judge_mode=JudgeMode.BATCH) -> EvalRun:
+        run = EvalRun.objects.create(
+            name="r", synthetic_job=self.job, judges=PANEL, judge_mode=judge_mode,
+            applicability_model="anthropic/claude-sonnet-4-6",
+        )
+        transcripts = [str(self.tx.uuid), str(self.tx2.uuid)]
+        start_eval_run(str(run.uuid), transcripts, [str(self.gated.content_id), str(self.gated2.content_id)])
+        return run
+
+    def test_stubs_are_eval_major(self) -> None:
+        with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
+            run = self.start(judge_mode=JudgeMode.SYNC)
+        rows = list(EvalResult.objects.filter(eval_run=run).order_by("pk"))
+        self.assertEqual([r.eval_definition_id for r in rows], [rows[0].eval_definition_id] * 2 + [rows[2].eval_definition_id] * 2)
+        dispatched = [c.args[0] for c in pair.delay.call_args_list]
+        self.assertEqual(dispatched, [str(r.uuid) for r in rows])
+
+    def test_batch_requests_are_grouped_by_eval_and_mark_the_rubric(self) -> None:
+        run = self.start()
+        (batch,) = JudgeBatch.objects.filter(eval_run=run)
+        requests = self.fake.submitted[batch.provider_batch_id]
+        prompts = [r.prompt for r in requests]
+        self.assertTrue(prompts[0].startswith("Does it apply?") and prompts[1].startswith("Does it apply?"))
+        self.assertTrue(prompts[2].startswith("Does the second apply?") and prompts[3].startswith("Does the second apply?"))
+        self.assertEqual([r.cacheable_prefix_chars for r in requests], [len("Does it apply? ")] * 2 + [len("Does the second apply? ")] * 2)
+
+        self.fake.end(batch.provider_batch_id, [ok(c, {"applicable": True, "reasoning": "yes"}) for c in self.fake.ids(batch.provider_batch_id)])
+        self.poll()
+        judge_batch = JudgeBatch.objects.get(eval_run=run, stage=JudgeBatchStage.JUDGE)
+        judge_prompts = [r.prompt for r in self.fake.submitted[judge_batch.provider_batch_id]]
+        self.assertEqual([p.split(" ")[0] for p in judge_prompts], ["Judge", "Judge", "Second", "Second"])
+
+    @override_settings(JUDGE_PROMPT_CACHE=False)
+    def test_the_kill_switch_sends_no_cacheable_prefix(self) -> None:
+        run = self.start()
+        (batch,) = JudgeBatch.objects.filter(eval_run=run)
+        self.assertEqual({r.cacheable_prefix_chars for r in self.fake.submitted[batch.provider_batch_id]}, {0})
+
+    def test_ingest_logs_the_cache_hit_rate_per_batch_and_eval(self) -> None:
+        run = self.start()
+        (batch,) = JudgeBatch.objects.filter(eval_run=run)
+        outcomes = [
+            BatchOutcome(c, "succeeded", data={"applicable": False, "reasoning": "no"},
+                         usage={"input_tokens": 100, "cache_read_input_tokens": 300, "cache_write_1h_tokens": 0})
+            for c in self.fake.ids(batch.provider_batch_id)
+        ]
+        self.fake.end(batch.provider_batch_id, outcomes)
+        with self.assertLogs("careerbench_runner.evals.batching", level="INFO") as logs:
+            self.poll()
+        cache_lines = [line for line in logs.output if "Prompt cache" in line]
+        self.assertEqual(len(cache_lines), 3)  # the batch, then each of its two evals
+        self.assertIn("1200 read, 0 written, 400 uncached prompt tokens (75% read from cache)", cache_lines[0])
+        self.assertTrue(any("eval gated2" in line for line in cache_lines))
+
+    def test_ingest_records_cache_writes_on_the_row(self) -> None:
+        run = self.start()
+        (batch,) = JudgeBatch.objects.filter(eval_run=run)
+        outcomes = [
+            BatchOutcome(c, "succeeded", data={"applicable": False, "reasoning": "no"},
+                         usage={"input_tokens": 100, "cache_write_1h_tokens": 3000})
+            for c in self.fake.ids(batch.provider_batch_id)
+        ]
+        self.fake.end(batch.provider_batch_id, outcomes)
+        self.poll()
+        for row in EvalResult.objects.filter(eval_run=run):
+            self.assertEqual(row.applicability_prompt_tokens, 3100)
+            self.assertEqual(row.cache_write_tokens, {"applicability": {"5m": 0, "1h": 3000}})

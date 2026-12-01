@@ -49,13 +49,20 @@ A transcript also records a `completion_reason` (`persona_satisfied`, `max_messa
 ## Metrics semantics
 
 Aggregated job metrics sum **completed** transcripts only: `message_count`,
-`prompt_tokens`, `completion_tokens`, and `avg_ttft_ms` as the mean of
-per-transcript means. They reflect the **advisor's** usage as reported by the
-target, never the persona LLM's. `total_cost` is recorded on transcripts and eval
-results but shown only in the Django admin, not in the Explorer or the API. On a
-transcript it is the advisor's cost only: what OpenRouter reported for an
-`openrouter` target, the token price for an `anthropic` one, nothing for `echo`.
-The persona's calls are not counted anywhere; your provider's console has them.
+advisor `prompt_tokens` / `completion_tokens`, persona `persona_*_tokens`, and
+`avg_ttft_ms` as the mean of per-transcript means. Unprefixed token fields are
+the **advisor's** usage as reported by the target. `persona_prompt_tokens`,
+`persona_completion_tokens`, `persona_cached_tokens`, and
+`persona_reasoning_tokens` are the learner (persona) LLM. `total_cost` (advisor)
+and `persona_total_cost` are recorded on transcripts. Prompt-cache writes count
+in the prompt-token columns and in `cache_write_tokens` by side and TTL
+(`{"persona": {"5m": n, "1h": n}, "advisor": {"5m": n, "1h": n}}`). The Explorer
+shows costs as a split (learner vs AI coach) on dataset cards and conversation
+pages; the public API still omits costs (token counts only). Advisor cost is
+only what the target reported (OpenRouter's figure, Anthropic token price,
+nothing for `echo`); many advisors return none. Either cost is null when it was
+never recorded (an advisor that reported nothing, or a learner that ran before
+per-turn learner tracking); the Explorer shows those as "unknown" rather than $0.
 
 ## Retention
 

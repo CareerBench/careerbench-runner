@@ -28,6 +28,11 @@ from typing import Any, ClassVar
 from django.conf import settings
 from pydantic import BaseModel
 
+from careerbench_runner.llm.anthropic_client import user_content
+from careerbench_runner.llm.base import prompt_cache_key
+from careerbench_runner.llm.openai_client import openai_cache_fields
+from careerbench_runner.llm.usage import anthropic_cache_writes
+
 logger = logging.getLogger(__name__)
 
 BATCH_PRICE_FACTOR = 0.5
@@ -49,10 +54,14 @@ class BatchRequest:
     schema: type[BaseModel]
     max_tokens: int = 2000
     effort: str | None = None
+    cacheable_prefix_chars: int = 0
 
     @property
     def size(self) -> int:
         return len(self.prompt.encode("utf-8")) + 512
+
+    def cache_key(self) -> str:
+        return prompt_cache_key(self.prompt, self.cacheable_prefix_chars)
 
 
 @dataclass(frozen=True)
@@ -113,6 +122,34 @@ def chunk_requests(requests: Sequence[BatchRequest]) -> list[list[BatchRequest]]
     return [c for c in chunks if c]
 
 
+def anthropic_cache_ttl(requests_sharing_prefix: int) -> str | None:
+    """The cache TTL for a group of requests of one batch that share a cacheable prefix.
+
+    A single request has nobody to share a cache write with, so it gets no hint.
+    Two requests may well run within five minutes of each other (a 5m write costs
+    1.25x input). Three or more get the 1h TTL Anthropic recommends for batches:
+    the batch runs them in no set order and over an unknown span, and the 2x
+    write is repaid by the 0.1x reads.
+    """
+    if requests_sharing_prefix <= 1:
+        return None
+    if requests_sharing_prefix == 2:
+        return "5m"
+    return "1h"
+
+
+def anthropic_cache_groups(requests: Sequence[BatchRequest]) -> dict[tuple[str, str | None, str], int]:
+    """How many requests of a batch share each (model, effort, cacheable prefix).
+
+    Thinking settings are part of Anthropic's cache key, so the effort splits groups.
+    """
+    sizes: dict[tuple[str, str | None, str], int] = {}
+    for request in requests:
+        key = (request.model, request.effort, request.cache_key())
+        sizes[key] = sizes.get(key, 0) + 1
+    return sizes
+
+
 class AnthropicBatchClient(BaseBatchClient):
     """Anthropic Message Batches over the synchronous SDK client (this runs in Celery)."""
 
@@ -133,17 +170,21 @@ class AnthropicBatchClient(BaseBatchClient):
         return self._client
 
     @staticmethod
-    def request_params(request: BatchRequest) -> dict[str, Any]:
-        """The Messages params for one request: the prompt plus the verdict schema as the output format."""
+    def request_params(request: BatchRequest, cache_ttl: str | None = None) -> dict[str, Any]:
+        """The Messages params for one request: the prompt plus the verdict schema as the output format.
+
+        With a ``cache_ttl``, the request's cacheable prefix is marked for prompt caching.
+        """
         from anthropic import transform_schema
 
         output_config: dict[str, Any] = {
             "format": {"type": "json_schema", "schema": transform_schema(request.schema)},
         }
+        content = user_content(request.prompt, request.cacheable_prefix_chars, cache_ttl)
         params: dict[str, Any] = {
             "model": request.model,
             "max_tokens": request.max_tokens,
-            "messages": [{"role": "user", "content": request.prompt}],
+            "messages": [{"role": "user", "content": content}],
             "output_config": output_config,
         }
         if request.effort:
@@ -152,9 +193,20 @@ class AnthropicBatchClient(BaseBatchClient):
         return params
 
     def submit(self, requests: Sequence[BatchRequest]) -> str:
-        batch = self.client.messages.batches.create(
-            requests=[{"custom_id": r.custom_id, "params": self.request_params(r)} for r in requests]
-        )
+        # Requests sharing a prefix run concurrently and in no set order, so cache hits
+        # are best-effort: siblings that start before the first write lands each pay a
+        # write. Possible future optimization (not built): if the logged hit rates are
+        # low, warm each prefix group with one request first (1h TTL) and submit the rest
+        # once it has answered. That needs a check that a cache entry written by the
+        # synchronous Messages API is read by Batch API requests, and it would have to
+        # run per chunk, since a 1h entry can age out before a later chunk starts.
+        group_sizes = anthropic_cache_groups(requests)
+        entries = []
+        for r in requests:
+            group_size = group_sizes[(r.model, r.effort, r.cache_key())]
+            params = self.request_params(r, anthropic_cache_ttl(group_size))
+            entries.append({"custom_id": r.custom_id, "params": params})
+        batch = self.client.messages.batches.create(requests=entries)
         logger.info("Submitted Anthropic batch %s with %d requests", batch.id, len(requests))
         return batch.id
 
@@ -179,10 +231,14 @@ class AnthropicBatchClient(BaseBatchClient):
         if kind == "succeeded":
             message = result.message
             usage = getattr(message, "usage", None)
+            write_5m, write_1h = anthropic_cache_writes(usage)
             usage_dict = {
                 "input_tokens": int(getattr(usage, "input_tokens", 0) or 0),
                 "output_tokens": int(getattr(usage, "output_tokens", 0) or 0),
                 "cache_read_input_tokens": int(getattr(usage, "cache_read_input_tokens", 0) or 0),
+                "reasoning_tokens": 0,
+                "cache_write_5m_tokens": write_5m,
+                "cache_write_1h_tokens": write_1h,
             }
             text = "".join(
                 block.text for block in message.content or [] if getattr(block, "type", "") == "text"
@@ -235,7 +291,11 @@ class OpenAIBatchClient(BaseBatchClient):
 
     @classmethod
     def request_body(cls, request: BatchRequest) -> dict[str, Any]:
-        """The Chat Completions body for one request: the prompt plus the verdict schema as the response format."""
+        """The Chat Completions body for one request: the prompt plus the verdict schema as the response format.
+
+        Caching is automatic on OpenAI; the body adds the same ``prompt_cache_key``
+        (and optional retention) as the synchronous client.
+        """
         body: dict[str, Any] = {
             "model": request.model,
             "messages": [{"role": "user", "content": request.prompt}],
@@ -249,6 +309,8 @@ class OpenAIBatchClient(BaseBatchClient):
             body["reasoning_effort"] = request.effort
         else:
             body["temperature"] = cls.TEMPERATURE
+        cache_fields = openai_cache_fields(request.prompt, request.cacheable_prefix_chars)
+        body.update(cache_fields)
         return body
 
     def submit(self, requests: Sequence[BatchRequest]) -> str:
@@ -334,10 +396,12 @@ class OpenAIBatchClient(BaseBatchClient):
             return BatchOutcome(custom_id, "errored", error=f"{code}: {message}".strip(": "), retryable=retryable)
         usage = body.get("usage") or {}
         cached = int((usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0)
+        reasoning = int((usage.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)
         usage_dict = {
             "input_tokens": int(usage.get("prompt_tokens") or 0) - cached,
             "output_tokens": int(usage.get("completion_tokens") or 0),
             "cache_read_input_tokens": cached,
+            "reasoning_tokens": reasoning,
         }
         choices = body.get("choices") or [{}]
         text = (choices[0].get("message") or {}).get("content") or ""

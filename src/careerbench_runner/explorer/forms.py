@@ -37,7 +37,8 @@ from careerbench_runner.targets.models import Target
 from careerbench_runner.targets.registry import registry
 from careerbench_runner.targets.schemas import TargetCreateSchema
 
-# The shipped LLM interfaces get real fields; any other interface takes a url and raw JSON options.
+# The shipped LLM interfaces get real fields; an interface with an ``options_form`` gets that form's
+# fields; any other interface takes a url and raw JSON options.
 LLM_INTERFACES = ("anthropic", "openrouter")
 
 # Mirrors AnthropicAdvisor.effort; not imported so the Explorer loads without the anthropic app installed.
@@ -78,7 +79,9 @@ def interface_tiles() -> list[InterfaceTile]:
     tiles = []
     for interface in registry.all():
         option_fields = LLM_OPTION_FIELDS.get(interface.key)
-        if option_fields is None:
+        if interface.options_form is not None:
+            summary = f"{len(interface.options_form.base_fields)} options"
+        elif option_fields is None:
             summary = "url and options"
         else:
             summary = f"{len(option_fields)} options"
@@ -118,7 +121,7 @@ class TargetForm(forms.Form):
         widget=forms.Textarea(attrs={"rows": 6}),
         help_text="Empty: the shipped neutral career-coaching prompt.",
     )
-    max_tokens = forms.IntegerField(required=False, min_value=1, help_text="Ceiling on each AI coach reply.")
+    max_tokens = forms.IntegerField(required=False, min_value=1, help_text="Ceiling on each advisor reply.")
     effort = forms.ChoiceField(
         required=False,
         choices=EFFORT_CHOICES,
@@ -127,7 +130,7 @@ class TargetForm(forms.Form):
     temperature = forms.FloatField(
         required=False, min_value=0, max_value=2, help_text="OpenRouter only. Empty: the provider's default."
     )
-    url = forms.CharField(required=False, max_length=500, help_text="Static targets: the AI coach's endpoint.")
+    url = forms.CharField(required=False, max_length=500, help_text="Static targets: the advisor's endpoint.")
     options_json = forms.CharField(
         required=False,
         label="Options (JSON)",
@@ -142,6 +145,19 @@ class TargetForm(forms.Form):
         # A test message checks the advisor's configuration; the name only matters when saving.
         if for_test_message:
             self.fields["name"].required = False
+        # Interfaces with their own options form, each bound to the same POST under its key as prefix.
+        self.interface_forms = {
+            interface.key: interface.options_form(self.data if self.is_bound else None, prefix=interface.key)
+            for interface in registry.all()
+            if interface.options_form is not None
+        }
+
+    def clean(self) -> dict[str, Any]:
+        cleaned = super().clean()
+        options_form = self.interface_forms.get(cleaned.get("interface", ""))
+        if options_form is not None and not options_form.is_valid():
+            self.add_error(None, "Check the options of this interface.")
+        return cleaned
 
     def clean_options_json(self) -> dict[str, Any]:
         raw = self.cleaned_data.get("options_json", "").strip()
@@ -159,6 +175,8 @@ class TargetForm(forms.Form):
         """The interface's creation options, as ``POST /api/targets`` takes them."""
         data = self.cleaned_data
         interface = data["interface"]
+        if interface in self.interface_forms:
+            return self.interface_forms[interface].options()
         if interface not in LLM_INTERFACES:
             return data["options_json"]
         options: dict[str, Any] = {"model": data["model"]}
@@ -302,7 +320,7 @@ class JobForm(forms.Form):
         min_value=1,
         max_value=50,
         label="Max turns",
-        help_text="Max turns: learner messages before a conversation stops, each answered by the AI coach.",
+        help_text="Max turns: learner messages before a conversation stops, each answered by the advisor.",
     )
     learner_provider = forms.ChoiceField(choices=LEARNER_PROVIDER_CHOICES, label="Learner provider")
     learner_model = forms.CharField(
@@ -484,7 +502,7 @@ def default_job_name(target: Target) -> str:
 def default_run_name(job: SyntheticJob) -> str:
     """"coach-baseline · echo · Nov 16", or with · v2 when that name is taken."""
     dataset = job.name or str(job.uuid)[:8]
-    target = job.target.name if job.target_id else "AI coach"
+    target = job.target.name if job.target_id else "Advisor"
     base = f"{dataset} · {target} · {today_label()}"
     taken = set(EvalRun.objects.exclude(name="").values_list("name", flat=True))
     return next_available_name(base, taken)

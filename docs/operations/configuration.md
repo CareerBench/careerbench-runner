@@ -95,6 +95,7 @@ locally, the container environment in a deployment).
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
 | `PERSONA_MAX_RETRY_AFTER_SECONDS` | `60.0` | Longest Retry-After honoured |
 | `MAX_MESSAGES_PER_TRANSCRIPT` | `40` | Messages (both sides) before a conversation stops with max_messages |
+| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (anthropic/*) advisor turns; 0 sends prompts without cache hints |
 
 ## Bench content
 
@@ -113,6 +114,8 @@ locally, the container environment in a deployment).
 | `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai and vertexai are optional additional ones |
 | `JUDGE_MODE` | `sync` | Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat) |
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
+| `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
+| `OPENAI_PROMPT_CACHE_RETENTION` | *(empty)* | OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent |
 
 ## Documentation
 
