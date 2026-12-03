@@ -15,8 +15,8 @@ from rest_framework_api_key.models import APIKey
 
 from careerbench_runner.content.models import ContentSnapshot
 from careerbench_runner.core.local_login import LOCAL_ADMIN_EMAIL
-from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
-from careerbench_runner.core.provider_keys import applied_keys
+from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey, ToolServerBinding
+from careerbench_runner.core.provider_keys import applied_keys, applied_tool_servers
 from careerbench_runner.explorer.tests.test_explorer import _TEST_STORAGES
 
 
@@ -187,7 +187,13 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
 
     def test_the_page_is_numbered_onboarding_steps(self) -> None:
         response = self.client.get("/settings/")
-        for heading in ("1 &middot; Bench content", "2 &middot; Provider keys", "3 &middot; Runner API keys"):
+        headings = (
+            "1 &middot; Bench content",
+            "2 &middot; Provider keys",
+            "3 &middot; Tool servers",
+            "4 &middot; Runner API keys",
+        )
+        for heading in headings:
             with self.subTest(heading=heading):
                 self.assertContains(response, heading)
         self.assertContains(response, "Not loaded yet")
@@ -231,6 +237,82 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
         response = self.save("anthropic", "   ")
         self.assertRedirects(response, "/settings/", fetch_redirect_response=False)
         self.assertFalse(ProviderKey.objects.exists())
+
+
+@override_settings(STORAGES=_TEST_STORAGES)
+class ToolServerTests(AdminClientMixin, TestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        content = Path(tempfile.mkdtemp())
+        schema = content / "evals" / "_schemas" / "content"
+        schema.mkdir(parents=True)
+        (schema / "tool_servers.yml").write_text(
+            "servers:\n  career_pathways:\n    description: O@W occupation pathways.\n"
+            "    default_url: https://mcp.default.example.org/\n    tools: {}\n",
+            encoding="utf-8",
+        )
+        self.enterContext(override_settings(CONTENT_PATH=str(content), JUDGE_TOOL_SERVERS={}))
+        # .env bindings come from settings.CAREERBENCH, which override_settings doesn't reach,
+        # so stand them in here rather than depend on the machine's own .env.
+        self.env = {}
+        self.enterContext(patch("careerbench_runner.core.provider_keys.env_tool_servers", lambda: self.env))
+        applied_tool_servers.clear()
+        self.addCleanup(applied_tool_servers.clear)
+
+    def save(self, url: str, api_key: str):
+        payload = {"action": "save_tool_server", "server": "career_pathways", "url": url, "api_key": api_key}
+        return self.client.post("/settings/", payload)
+
+    def test_a_server_the_content_names_is_listed_as_not_set(self) -> None:
+        response = self.client.get("/settings/")
+        self.assertContains(response, "career_pathways")
+        self.assertContains(response, "O@W occupation pathways.")
+        self.assertContains(response, "Not set")
+        self.assertContains(response, 'value="https://mcp.default.example.org/"')
+        self.assertNotIn("career_pathways", settings.JUDGE_TOOL_SERVERS)
+
+    def test_a_saved_server_shows_its_url_and_only_the_last_four_of_its_key(self) -> None:
+        self.save("https://mcp.example.org/", "oaw-secret-9876")
+        response = self.client.get("/settings/")
+        self.assertContains(response, "&hellip;9876")
+        self.assertContains(response, "https://mcp.example.org/")
+        self.assertNotContains(response, "oaw-secret-9876")
+
+    def test_a_saved_server_is_bound_from_the_next_request(self) -> None:
+        self.save("https://mcp.example.org/", "oaw-secret")
+        self.client.get("/settings/")
+        binding = settings.JUDGE_TOOL_SERVERS["career_pathways"]
+        self.assertEqual(binding, {"url": "https://mcp.example.org/", "authorization_token": "oaw-secret"})
+
+    def test_it_replaces_only_its_own_env_entry_and_keeps_the_env_cache_tools(self) -> None:
+        self.env["career_pathways"] = {"url": "https://old.example.org/", "authorization_token": "old", "cache_tools": ["lookup_occupation"]}
+        self.env["other"] = {"url": "https://other.example.org/"}
+        self.save("https://mcp.example.org/", "oaw-secret")
+        self.client.get("/settings/")
+        bound = settings.JUDGE_TOOL_SERVERS
+        self.assertEqual(bound["career_pathways"]["authorization_token"], "oaw-secret")
+        self.assertEqual(bound["career_pathways"]["cache_tools"], ["lookup_occupation"])
+        self.assertEqual(bound["other"], {"url": "https://other.example.org/"})
+
+    def test_removing_it_falls_back_to_the_env_file(self) -> None:
+        self.env["career_pathways"] = {"url": "https://env.example.org/", "authorization_token": "from-env"}
+        self.save("https://mcp.example.org/", "oaw-secret")
+        self.client.get("/settings/")
+        self.client.post("/settings/", {"action": "remove_tool_server", "server": "career_pathways"})
+        response = self.client.get("/settings/")
+        self.assertFalse(ToolServerBinding.objects.exists())
+        self.assertEqual(settings.JUDGE_TOOL_SERVERS["career_pathways"]["authorization_token"], "from-env")
+        self.assertContains(response, "from the .env")
+
+    def test_workers_pick_up_a_saved_server_when_a_task_starts(self) -> None:
+        ToolServerBinding.objects.create(server="career_pathways", binding={"url": "https://mcp.example.org/", "authorization_token": "k"})
+        task_prerun.send(sender=None, task_id="t", task=None)
+        self.assertIn("career_pathways", settings.JUDGE_TOOL_SERVERS)
+
+    def test_a_server_without_a_key_is_not_saved(self) -> None:
+        response = self.save("https://mcp.example.org/", "  ")
+        self.assertRedirects(response, "/settings/", fetch_redirect_response=False)
+        self.assertFalse(ToolServerBinding.objects.exists())
 
 
 @override_settings(STORAGES=_TEST_STORAGES)

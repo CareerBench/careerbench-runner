@@ -1,0 +1,127 @@
+{% extends "explorer/base.html" %}
+{% comment %}
+An eval declared as steps, across one run: the step graph, then one row per conversation and
+judge slot with one square per step (as Airflow's grid view does for task instances), and the
+verdict. A square opens that conversation's result at that step.
+{% endcomment %}
+{% block title %}{{ grid.name }} &middot; steps &middot; {{ run.name }}{% endblock %}
+
+{% block body %}
+<div class="mx-auto w-full max-w-[1360px] px-10 pb-20 pt-6">
+  <div class="mb-2 flex flex-wrap items-center gap-2 text-[13px] text-subtle">
+    <a class="cb-link" href="{% url 'explorer:runs_list' %}">Evaluation runs</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{% url 'explorer:run_overview' run.uuid %}">{{ run.name }}</a>
+    <span class="text-field">/</span>
+    <a class="cb-link" href="{% url 'explorer:evals' run.uuid %}">Criteria detail</a>
+    <span class="text-field">/</span>
+    <span class="text-ink">{{ grid.name }}</span>
+  </div>
+      <div class="mt-3 flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <div class="text-[13px] font-semibold uppercase tracking-[.08em] text-accent">Step grid</div>
+          <h1 class="mt-1 text-[26px] font-bold text-ink">{{ grid.name }}</h1>
+          <div class="mt-0.5 font-mono text-[12px] text-subtle">{{ grid.slug }} &middot; {{ grid.rows|length }} result{{ grid.rows|length|pluralize }}</div>
+        </div>
+        <div class="flex items-center gap-3">
+          <button type="button" class="cb-btn-secondary cb-btn-sm"
+                  hx-get="{% url 'explorer:eval_definition' run.uuid grid.content_id %}" hx-target="#modal-root" hx-swap="innerHTML">Criterion definition</button>
+          <a class="cb-btn-secondary cb-btn-sm" href="{% url 'explorer:bench_eval' grid.slug %}">Criterion page</a>
+        </div>
+      </div>
+
+      <section class="cb-card mt-5 px-6 py-5">
+        <div class="font-mono text-[11px] uppercase tracking-[.06em] text-subtle">Steps</div>
+        <div class="mt-2">{% include "explorer/_dag_graph.html" with graph=grid.graph legend=True %}</div>
+      </section>
+
+      <section class="cb-card mt-5 overflow-hidden">
+        {% if grid.rows %}
+        <div class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3">
+          <label class="cb-search">
+            <span class="cb-sr-only">Filter conversations</span>
+            <input type="search" data-row-filter placeholder="Filter by conversation id, persona or goal" autocomplete="off" class="w-[360px]">
+          </label>
+          <span class="text-[13px] text-subtle"><span data-row-count>{{ grid.rows|length }}</span> of {{ grid.rows|length }} rows</span>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-left text-[13px]">
+            <thead class="bg-tint">
+              <tr>
+                <th class="sticky left-0 z-10 min-w-[280px] border-b border-line bg-tint px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Conversation &middot; judge</th>
+                {% for col in grid.columns %}
+                <th class="cb-step-{{ col.type }} border-b border-line px-2 py-3 text-center align-bottom">
+                  <div class="flex flex-col items-center gap-1">
+                    <span class="max-w-[9.5rem] break-all font-mono text-[12px] font-semibold leading-snug text-ink">{{ col.id }}</span>
+                    <span class="cb-step-badge">{{ col.type_label }}</span>
+                  </div>
+                </th>
+                {% endfor %}
+                <th class="border-b border-line px-4 py-3 align-bottom text-[12px] font-semibold text-subtle">Verdict</th>
+              </tr>
+              <tr class="text-[11px] text-subtle">
+                <td class="sticky left-0 z-10 border-b border-line bg-tint px-4 py-2">ran &middot; skipped &middot; failed &middot; avg time &middot; cost</td>
+                {% for col in grid.columns %}
+                <td class="border-b border-line px-2 py-2 text-center font-mono" title="{{ col.ran }} ran, {{ col.skipped }} skipped, {{ col.errors }} failed, {{ col.not_run }} not run">
+                  <span class="text-pass-fg">{{ col.ran }}</span> &middot; {{ col.skipped }} &middot; <span class="{% if col.errors %}font-semibold text-fail-fg{% endif %}">{{ col.errors }}</span>
+                  {% if col.avg_duration %}<div>{{ col.avg_duration }}</div>{% endif %}
+                  {% if col.cost_label %}<div title="{{ col.tokens }} tokens in and out">{{ col.cost_label }}</div>{% endif %}
+                </td>
+                {% endfor %}
+                <td class="border-b border-line px-4 py-2"></td>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in grid.rows %}
+              <tr class="hover:bg-tint" data-row data-search="{{ row.transcript_uuid }} {{ row.persona|lower }} {{ row.goal|lower }}">
+                <td class="sticky left-0 z-10 border-b border-divider bg-white px-4 py-2.5">
+                  <a class="font-semibold text-ink hover:underline" href="{% url 'explorer:conversation' run.uuid row.transcript_uuid %}">{{ row.persona }} &times; {{ row.goal }}</a>
+                  <div class="select-all font-mono text-[11px] text-subtle" title="Conversation id">{{ row.transcript_uuid }}</div>
+                  <div class="font-mono text-[11px] text-subtle">{{ row.judge }}</div>
+                </td>
+                {% for cell in row.cells %}
+                <td class="border-b border-divider px-2 py-2.5 text-center">
+                  <button type="button" class="cb-status-sq cursor-pointer" data-status="{{ cell.status }}"
+                          title="{{ cell.step }}: {{ cell.label }}" aria-label="{{ cell.step }}: {{ cell.label }}"
+                          hx-get="{% url 'explorer:eval_result' run.uuid row.transcript_uuid grid.content_id %}?step={{ cell.step }}"
+                          hx-target="#modal-root" hx-swap="innerHTML"></button>
+                </td>
+                {% endfor %}
+                <td class="border-b border-divider px-4 py-2.5">
+                  <span class="rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
+                    {% if row.verdict == 'pass' %}bg-pass-bg text-pass-fg{% elif row.verdict == 'fail' %}bg-fail-bg text-fail-fg{% elif row.verdict == 'na' %}bg-na-bg text-na-fg{% elif row.verdict == 'pending' %}bg-track text-subtle{% else %}bg-warn-bg text-warn-fg{% endif %}">
+                    {% if row.verdict == 'pass' %}PASS{% elif row.verdict == 'fail' %}FAIL{% elif row.verdict == 'na' %}N/A{% elif row.verdict == 'pending' %}PENDING{% else %}ERR{% endif %}
+                  </span>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <div class="py-12 text-center text-sm text-subtle">No results for this criterion in this run yet.</div>
+        {% endif %}
+      </section>
+</div>
+<script>
+  (function () {
+    // Filter the grid's rows by conversation id, persona or goal; ?q= sets the filter on load.
+    var input = document.querySelector("[data-row-filter]");
+    if (!input) return;
+    var rows = document.querySelectorAll("[data-row]");
+    var count = document.querySelector("[data-row-count]");
+    function apply() {
+      var q = input.value.trim().toLowerCase(), shown = 0;
+      rows.forEach(function (row) {
+        var match = !q || row.getAttribute("data-search").indexOf(q) !== -1;
+        row.hidden = !match;
+        if (match) shown++;
+      });
+      count.textContent = shown;
+    }
+    input.value = new URLSearchParams(location.search).get("q") || "";
+    input.addEventListener("input", apply);
+    apply();
+  })();
+</script>
+{% endblock %}

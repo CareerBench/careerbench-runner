@@ -4,7 +4,7 @@
 
 {% block body %}
 <main class="mx-auto flex max-w-[960px] flex-col gap-7 px-10 pb-[72px] pt-6">
-  {% include "explorer/_page_intro.html" with title="Settings" lede="Three steps get a fresh runner ready: the bench content, provider keys and, if you script against the API, a runner API key. Then create a target." %}
+  {% include "explorer/_page_intro.html" with title="Settings" lede="A few steps get a fresh runner ready: the bench content, provider keys, tool servers for criteria that call them and, if you script against the API, a runner API key. Then create a target." %}
 
   {% if no_login %}
   <div class="rounded-tile bg-white px-5 py-4 text-[14px] text-ink-2 shadow-pill" role="note">
@@ -111,9 +111,57 @@
     </div>
   </section>
 
+  <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-tools">
+    <div class="flex flex-col gap-1.5">
+      <h2 id="step-tools" class="m-0 text-[20px] font-bold">3 &middot; Tool servers <span class="text-[15px] font-normal text-subtle">(optional)</span></h2>
+      <p class="m-0 text-[14px] text-ink-2">
+        Some criteria call an MCP tool server, such as Opportunity@Work&rsquo;s <span class="cb-mono">career_pathways</span>.
+        Without its URL and API key, those criteria are left out of a run. A server saved here replaces its entry in
+        <span class="cb-mono">JUDGE_TOOL_SERVERS</span> in .env and takes effect without a restart. Saved keys are never shown again.
+      </p>
+    </div>
+    <div class="flex flex-col">
+      {% for server in tool_servers %}
+      <div class="flex flex-col gap-2.5 border-t border-divider py-4 first:border-t-0 first:pt-0">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <span class="cb-mono text-[15px] font-bold">{{ server.server }}</span>
+          {% if server.source %}
+          <span class="cb-badge bg-accent-tint text-accent">Set</span>
+          {% if server.last_four %}<span class="cb-mono text-[12px] text-ink-2">&hellip;{{ server.last_four }}</span>{% endif %}
+          <span class="text-[13px] text-subtle">from the {{ server.source }}{% if server.uses_oauth %} (OAuth){% endif %}</span>
+          {% else %}
+          <span class="cb-badge bg-chip text-subtle">Not set</span>
+          {% endif %}
+        </div>
+        {% if server.description %}<p class="m-0 text-[13px] text-ink-2">{{ server.description }}</p>{% endif %}
+        <div class="flex flex-wrap items-center gap-2.5">
+          <form method="post" class="cb-form flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="save_tool_server">
+            <input type="hidden" name="server" value="{{ server.server }}">
+            <input type="url" name="url" value="{{ server.url }}" placeholder="https://mcp.example.org/" class="min-w-[220px] flex-1" aria-label="{{ server.server }} MCP URL">
+            <input type="password" name="api_key" autocomplete="off" placeholder="Paste a new API key" class="min-w-[200px] flex-1" aria-label="{{ server.server }} API key">
+            <button type="submit" class="cb-btn-primary cb-btn-sm">Save</button>
+          </form>
+          {% if server.source == "settings page" %}
+          <form method="post">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="remove_tool_server">
+            <input type="hidden" name="server" value="{{ server.server }}">
+            <button type="submit" class="cb-btn-secondary cb-btn-sm">Remove</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% empty %}
+      <p class="m-0 text-[14px] text-ink-2">No criterion names a tool server yet. Load the bench content first.</p>
+      {% endfor %}
+    </div>
+  </section>
+
   <section class="cb-card flex flex-col gap-5 p-8" aria-labelledby="step-api">
     <div class="flex flex-col gap-1.5">
-      <h2 id="step-api" class="m-0 text-[20px] font-bold">3 &middot; Runner API keys <span class="text-[15px] font-normal text-subtle">(optional)</span></h2>
+      <h2 id="step-api" class="m-0 text-[20px] font-bold">4 &middot; Runner API keys <span class="text-[15px] font-normal text-subtle">(optional)</span></h2>
       <p class="m-0 text-[14px] text-ink-2">
         Only needed for Swagger (<a class="cb-link" href="/api/docs">/api/docs</a>) and scripts; the runner&rsquo;s pages
         use your login. Send a key as <span class="cb-mono">Authorization: Api-Key &lt;key&gt;</span>.

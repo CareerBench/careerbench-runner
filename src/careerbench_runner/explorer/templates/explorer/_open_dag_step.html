@@ -1,0 +1,33 @@
+{% comment %}
+Open a collapsible step card when the URL hash names it, or when a graph / TOC link to it
+is clicked. Inside a definition modal, graph clicks stay in the modal (no hash jump).
+{% endcomment %}
+<script>
+  (function () {
+    var modal = document.currentScript.closest(".modal-overlay");
+    var root = modal || document;
+    function openStep(id) {
+      if (!id) return;
+      var card = document.getElementById(id);
+      if (!card || card.tagName !== "DETAILS") return;
+      if (modal && !modal.contains(card)) return;
+      card.open = true;
+      if (modal) card.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+    function openFromHash() {
+      if (location.hash.length > 1) openStep(decodeURIComponent(location.hash.slice(1)));
+    }
+    root.querySelectorAll(".cb-dag-node, .cb-toc a[href^='#'], .cb-step-card a[href^='#']").forEach(function (el) {
+      el.addEventListener("click", function (event) {
+        var href = el.getAttribute("href") || "";
+        if (href.charAt(0) !== "#") return;
+        openStep(decodeURIComponent(href.slice(1)));
+        if (modal) event.preventDefault();
+      });
+    });
+    if (!modal) {
+      openFromHash();
+      window.addEventListener("hashchange", openFromHash);
+    }
+  })();
+</script>

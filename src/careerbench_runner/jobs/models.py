@@ -293,6 +293,11 @@ class EvalRun(AbstractJob):
             "calls weren't recorded, so the run's grading cost undercounts."
         ),
     )
+    tool_servers = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="URL of each tool server the run's evals call, bound at submission ({name: url}; never a token).",
+    )
 
     objects = EvalRunManager()
 
@@ -367,6 +372,12 @@ class EvalResult(AbstractSubJob):
     )
     error = models.BooleanField(default=False)
     reasoning = models.TextField(blank=True, default="")
+    tool_calls = models.JSONField(
+        default=list, blank=True, help_text="An eval declared as steps: its steps' MCP tool calls: [{step, server, tool, input, result, is_error}]."
+    )
+    details = models.JSONField(
+        default=dict, blank=True, help_text="An eval declared as steps: each step's status, output, error and usage."
+    )
     # Prompt columns are non-cached input; cache reads are billed at a lower rate, so they're kept apart.
     applicability_prompt_tokens = models.IntegerField(default=0)
     applicability_cached_tokens = models.IntegerField(default=0)

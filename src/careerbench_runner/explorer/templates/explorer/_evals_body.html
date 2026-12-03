@@ -6,7 +6,7 @@
           hx-get="{% url 'explorer:eval_definition' run.uuid ev.content_id %}"
           hx-target="#modal-root" hx-swap="innerHTML">
     <div class="min-w-0">
-      <div class="text-sm font-semibold text-ink">{{ ev.name }}</div>
+      <div class="flex items-center gap-2 text-sm font-semibold text-ink">{{ ev.name }}{% if ev.is_dag %}<span class="cb-step-badge cb-step-python">steps</span>{% endif %}</div>
       <div class="font-mono text-[11px] text-subtle">{{ ev.slug }}</div>
     </div>
     <div class="min-w-[92px] text-right">

@@ -1,6 +1,6 @@
 {% comment %}
 One criterion's verdict on a graded conversation, with each judge's vote (or the gate's ruling
-when it didn't apply). Expects er (queries.ConvEvalResult) and run.
+when it didn't apply). Expects er (queries.ConvEvalResult), conv and run.
 {% endcomment %}
 <article class="cb-card p-[16px_20px]" data-eval-row data-status="{{ er.status }}" data-name="{{ er.name|lower }} {{ er.slug|lower }}">
   <div class="flex items-start justify-between gap-3">
@@ -44,4 +44,14 @@ when it didn't apply). Expects er (queries.ConvEvalResult) and run.
     </li>
     {% endfor %}
   </ul>
+
+  {% for call in er.tool_calls %}
+  <div class="mt-1 truncate font-mono text-[11px] {% if call.is_error %}text-fail-fg{% else %}text-subtle{% endif %}"
+       title="{{ call.stage }}: {{ call.tool }} {{ call.args }} &rarr; {{ call.result }}">{{ call.stage }} &middot; {{ call.tool }} {{ call.args }} &rarr; {{ call.result|default:"(no result)" }}</div>
+  {% endfor %}
+  {% if er.content_id %}
+  <button type="button" class="mt-2 text-[12px] font-semibold text-accent hover:underline"
+          hx-get="{% url 'explorer:eval_result' run.uuid conv.transcript_uuid er.content_id %}"
+          hx-target="#modal-root" hx-swap="innerHTML">Open each judge's working &rarr;</button>
+  {% endif %}
 </article>

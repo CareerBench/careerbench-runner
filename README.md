@@ -116,6 +116,7 @@ over `.env`.
 | `OPENAI_API_KEY` | Criteria whose LLM judges include OpenAI models. Each criterion's page in the Explorer lists its judges under **Judged by**. Without the key, those judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
 | `VERTEXAI_PROJECT_ID` | `vertexai/…` judges (Gemini on Vertex AI), which are off until `VERTEXAI_JUDGES_ENABLED=1`. Credentials come from `GCP_APP_CREDS_JSON` or Application Default Credentials |
+| `JUDGE_TOOL_SERVERS` | Criteria whose steps call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. Without a binding those criteria are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
 
 **Judges from other vendors.** A criterion's LLM judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes

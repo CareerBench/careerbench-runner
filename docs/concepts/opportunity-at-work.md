@@ -1,17 +1,19 @@
 # Opportunity@Work
 
 Opportunity@Work contributed a pathways eval and an MCP tool catalog to the
-bench. The eval asks whether an advisor's next-step job recommendations are
-realistic and desirable against O@W's reference list of observed career moves
-for STARs (workers Skilled Through Alternative Routes).
+bench. When the user asks where they could move from their current job, the eval
+asks whether the advisor's recommended next steps are realistic and desirable
+moves according to real, observed, upwardly mobile career pathways based on
+O@W's research on STARs (workers Skilled Through Alternative Routes).
 
 ## Research grounding
 
 Most CareerBench evals record Cohen's kappa in `validation_stats` after judge
 validation against expert human graders. This pathways eval is different: it is
-grounded in Opportunity@Work's STARs research rather than kappa stats. The
-studies below are the research that supports the framework and the scoring
-rules.
+grounded in Opportunity@Work's STARs research rather than kappa stats, so the
+Explorer shows its confidence as N/A and sorts it after strong and before
+moderate. The studies below are the research that supports the framework and the
+scoring rules.
 
 - [Navigating with the STARs](/docs/oaw/navigating-with-the-stars.pdf) —
   *Navigating with the STARs: Reimagining Equitable Pathways to Mobility*
@@ -27,15 +29,27 @@ The bench content lives in the sibling content repository
 
 | What | Where |
 |---|---|
-| Rubric (judge prompt) | `evals/grounded_next_step_recommendations/judge.md` |
-| MCP server and tool signatures | `evals/_schemas/content/tool_servers.yml` (`career_pathways`) |
+| Published eval (O@W's rubric, one model with tools) | `evals/grounded_next_step_recommendations/` (rubric in `prompts/judge.md`) |
+| Proposed step-by-step version | `evals/grounded_next_step_recommendations_dag/` |
+| MCP server and tool descriptions | `evals/_schemas/content/tool_servers.yml` (`career_pathways`) |
 
-The judge keeps O@W's applicability rules inside the same prompt (Step 1), then
-scores recommended transitions against `eval_recommended_pathways` (Step 2).
-The tool catalog names every tool on O@W's MCP server; a runner that can call
-tools binds the server name to an endpoint of its own. This first-pass
-inclusion shares the rubric and signatures; it does not wire MCP calls into the
-default judge panel.
+The published eval runs O@W's rubric as written. Its `judge` step is one Opus
+call that may use `lookup_occupation` and `eval_recommended_pathways`. It decides
+applicability (Step 1), scores each recommended transition against the pathways
+list (Step 2), and returns PASS, FAIL or N/A. A small Python step maps that label
+to the runner's verdict, so N/A conversations are recorded as not applicable.
+
+The step-by-step version splits the same rubric into model, tool and Python
+steps. It stays proposed while the two are compared.
+
+`tool_servers.yml` lists only the two tools the evals call, with O@W's
+descriptions. They are shown on the eval page. The judge model reads O@W's
+server's own descriptions at run time, so the two can differ until both are
+updated. A runner binds the server name to an endpoint of its own in
+`JUDGE_TOOL_SERVERS`.
+
+The `run_oaw_notebook_eval` command reads the same rubric from
+`Data/Rubric.md`. Keep it in sync with the content repo's `prompts/judge.md`.
 
 ## Related
 

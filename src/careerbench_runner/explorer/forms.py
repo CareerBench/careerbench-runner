@@ -217,6 +217,12 @@ class ProviderKeyForm(forms.Form):
     value = forms.CharField(label="API key", widget=forms.PasswordInput, strip=True)
 
 
+class ToolServerForm(forms.Form):
+    server = forms.CharField(max_length=128, strip=True)
+    url = forms.URLField(label="MCP URL", assume_scheme="https")
+    api_key = forms.CharField(label="API key", widget=forms.PasswordInput, strip=True)
+
+
 class RunnerApiKeyForm(forms.Form):
     name = forms.CharField(max_length=50, help_text="A label so you can tell keys apart, such as \"my laptop\".")
     read_only = forms.BooleanField(required=False, help_text="Read-only keys can fetch results but not start paid work.")

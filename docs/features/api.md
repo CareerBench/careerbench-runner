@@ -146,21 +146,24 @@ Newest first. Each item carries `target`, `target_options`, and per-status trans
 
 `POST /api/evaluate-job` → **202** / **429** / **400`
 
-Multi-panel LLM-as-judge. See [Bench content and evals](../concepts/evals-and-content.md).
+Multi-panel LLM-as-judge. See [Bench content and evals](../concepts/evals-and-content.md), and [Dynamic evals](../dynamic-evals/overview.md) for evals declared as steps.
 
 | Field | Notes |
 |-------|--------|
 | `eval_run_name`, `synthetic_job_id` | Required. Only the job's completed transcripts are judged |
-| `eval_ids`, `transcript_uuids` | Subsets; omit for all published evals / all completed transcripts |
+| `eval_ids`, `transcript_uuids` | Subsets; omit for all published evals / all completed transcripts. An eval that can't run on this deployment (a tool server not bound in `JUDGE_TOOL_SERVERS`, a decision step on an unknown or unconfigured decision provider (Fastino without `FASTINO_API_KEY`), a python step while `DAG_PYTHON_STEPS_ENABLED` is off, a non-Anthropic judge for llm steps that run on the judges' models) is **400** when named here and left out when all evals were asked for |
 | `judges`, `applicability_model`, `applicability_provider` | The panel (one model per provider, an `anthropic` judge required, `openai` and `vertexai` only as optional additional judges) and the run's applicability model (`anthropic` only; an eval's own `applicability.md` gate can use other judges). Each judge may carry `effort` (`low`/`medium`/`high`, Anthropic only). Omit: the job's `eval_spec` if it stored those fields, else `JUDGE_PANEL` / `APPLICABILITY_LLM` |
-| `judge_mode` | `sync` or `batch`. Omit: the job's `eval_spec`, else `JUDGE_MODE`. `sync`: one judge call per pair as it is dispatched, verdicts in minutes at full price. `batch`: the providers' Batch API, one batch per provider and model per stage (applicability first, then the judges of every pair that passed), polled by beat every `JUDGE_BATCH_POLL_S`; up to a day, usually well under an hour, half price, separate rate limits. A provider without a batch client (every vendor reached through OpenRouter) is served synchronously inside the same run. Requests the provider fails or expires are resubmitted once; invalid ones become error rows |
+| `judge_mode` | `sync` or `batch`. Omit: the job's `eval_spec`, else `JUDGE_MODE`. `sync`: one judge call per pair as it is dispatched, verdicts in minutes at full price. `batch`: the providers' Batch API, one batch per provider and model per stage (applicability first, then the judges of every pair that passed), polled by beat every `JUDGE_BATCH_POLL_S`; up to a day, usually well under an hour, half price, separate rate limits. A provider without a batch client (every vendor reached through OpenRouter) is served synchronously inside the same run, and so are evals declared as steps (their steps can't be batched). Requests the provider fails or expires are resubmitted once; invalid ones become error rows |
 
 `GET /api/retrieve-eval-run?eval_run_id=<uuid>&page=1&page_size=50`
 
 Each result item has `passed` (bool|null), `error` (bool), `applicable`, and for batch-judged rows the
-`prompt_tokens` and `completion_tokens` the provider reported. The run carries
-`judge_mode` and, for batch runs, `batches`: one entry per provider, model, stage and attempt with the
-provider's batch id, status (`open`, `ended`, `canceled`, `failed`) and request counts.
+`prompt_tokens` and `completion_tokens` the provider reported. Evals declared as steps add `details`
+(`steps`: each step's type, status, model, output, error and usage) and `tool_calls` (each
+`{step, server, tool, input, result, is_error}`, the result cut to 4,000 characters). The run carries `judge_mode`, `tool_servers` (the
+URL of each tool server its evals called, never a token) and, for batch runs, `batches`: one entry per provider, model,
+stage and attempt with the provider's batch id, status (`open`, `ended`, `canceled`, `failed`) and
+request counts.
 
 `POST /api/eval-runs/{eval_run_id}/cancel` → **202** / **404** / **409**
 
@@ -212,6 +215,6 @@ Response: `columns` (one per run, baseline first: overall `pass_pct`, `delta_pp`
 |------|---------|
 | 401 | Missing or invalid API key |
 | 403 | Read-only API key on a write route |
-| 400 | Unknown persona/goal, empty selection, nothing to resume, target not ready, malformed compare params, etc. |
+| 400 | Unknown persona/goal, empty selection, nothing to resume, target not ready, an eval that can't run on this deployment, malformed compare params, etc. |
 | 404 | Unknown job, eval_run, transcript, or target id |
 | 429 | A queue's admission cap is reached (`MAX_CONCURRENT_<QUEUE>`, e.g. `MAX_CONCURRENT_GEN`, `MAX_CONCURRENT_EVAL`); body names the `queue` |

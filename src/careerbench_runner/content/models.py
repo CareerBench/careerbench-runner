@@ -130,6 +130,11 @@ class EvalDefinition(UUIDModel, TimestampedModel):
             "frontmatter. Null: the run's applicability model."
         ),
     )
+    dag = models.JSONField(
+        null=True,
+        blank=True,
+        help_text="An eval declared as steps (eval.yml): the steps with every file they name inlined, and the verdict. Null for a judge.md eval.",
+    )
     content_hash = models.CharField(max_length=64)
     source_commit = models.CharField(max_length=64, blank=True, default="")
 

@@ -17,6 +17,7 @@ One browse card. The data attributes are what facets.js filters and sorts on.
   </div>
   <div class="mt-auto flex flex-col gap-2.5 border-t border-divider pt-3">
     {% if card.attributes %}{% include "explorer/_card_attributes.html" %}{% endif %}
+    {% if card.step_summary %}<span class="font-mono text-[12px] text-subtle">{{ card.step_summary }}</span>{% endif %}
     <div class="flex items-center justify-between gap-3">
       <span class="text-[13px]"><span class="font-semibold">Confidence</span> <span class="text-ink-2">{{ card.confidence_label }}</span></span>
       <span class="cb-meter" role="img" aria-label="Confidence {{ card.confidence_label }}">{% for on in card.meter %}<span{% if on %} class="on"{% endif %}></span>{% endfor %}</span>

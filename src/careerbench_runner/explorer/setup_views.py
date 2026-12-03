@@ -20,9 +20,10 @@ from careerbench_runner.content.labels import latest_snapshot
 from careerbench_runner.content.loader import ContentLoader
 from careerbench_runner.content.models import ContentStatus, EvalDefinition, GoalDefinition, Persona
 from careerbench_runner.core.local_login import no_login_applies
-from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey
-from careerbench_runner.core.provider_keys import key_statuses
-from careerbench_runner.explorer.forms import ProviderKeyForm, RunnerApiKeyForm, SetupForm
+from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey, ToolServerBinding
+from careerbench_runner.core.provider_keys import key_statuses, tool_server_binding, tool_server_statuses
+from careerbench_runner.explorer.bench_queries import load_tool_servers_catalog
+from careerbench_runner.explorer.forms import ProviderKeyForm, RunnerApiKeyForm, SetupForm, ToolServerForm
 
 
 def is_admin(user) -> bool:
@@ -100,6 +101,29 @@ def remove_provider_key(request: HttpRequest) -> HttpResponse:
     return redirect("explorer:settings")
 
 
+def save_tool_server(request: HttpRequest) -> HttpResponse:
+    form = ToolServerForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Enter the server's MCP URL and paste its API key before saving.")
+        return redirect("explorer:settings")
+    server = form.cleaned_data["server"]
+    binding = {"url": form.cleaned_data["url"], "authorization_token": form.cleaned_data["api_key"]}
+    # Keep the tools .env lets tool steps reuse; the Settings page has no field for them.
+    cache_tools = tool_server_binding(server).get("cache_tools")
+    if cache_tools:
+        binding["cache_tools"] = cache_tools
+    ToolServerBinding.objects.update_or_create(server=server, defaults={"binding": binding})
+    messages.success(request, f"{server} saved. The runner uses it from the next request or task.")
+    return redirect("explorer:settings")
+
+
+def remove_tool_server(request: HttpRequest) -> HttpResponse:
+    server = request.POST.get("server", "")
+    ToolServerBinding.objects.filter(server=server).delete()
+    messages.success(request, f"{server} removed. The runner falls back to .env, if it binds it.")
+    return redirect("explorer:settings")
+
+
 def create_runner_api_key(request: HttpRequest) -> dict:
     form = RunnerApiKeyForm(request.POST)
     if not form.is_valid():
@@ -165,6 +189,10 @@ def settings_page(request: HttpRequest) -> HttpResponse:
             return save_provider_key(request)
         if action == "remove_provider_key":
             return remove_provider_key(request)
+        if action == "save_tool_server":
+            return save_tool_server(request)
+        if action == "remove_tool_server":
+            return remove_tool_server(request)
         if action == "revoke_api_key":
             return revoke_runner_api_key(request)
         if action == "create_api_key":
@@ -173,6 +201,7 @@ def settings_page(request: HttpRequest) -> HttpResponse:
             extra_context = load_bench_content(request)
     context = {
         "key_statuses": key_statuses(),
+        "tool_servers": tool_server_statuses(load_tool_servers_catalog()),
         "api_key_form": RunnerApiKeyForm(),
         "runner_keys": runner_key_rows(),
         "content_path": settings.CONTENT_PATH,

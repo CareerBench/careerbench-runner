@@ -63,6 +63,48 @@ class ConfigTests(SimpleTestCase):
             Config.from_env({"CELERY_TASK_TIME_LIMIT": "soon"})
         self.assertIn("CELERY_TASK_TIME_LIMIT", str(ctx.exception))
 
+    def test_judge_tool_servers_bind_a_name_to_an_endpoint(self) -> None:
+        self.assertEqual(Config.from_env({}).judge.tool_servers, {})
+        cfg = Config.from_env(
+            {"JUDGE_TOOL_SERVERS": '{"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t0k"}}'}
+        )
+        self.assertEqual(
+            cfg.judge.tool_servers,
+            {"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t0k"}},
+        )
+        # A server needs no token when its endpoint is open.
+        cfg = Config.from_env({"JUDGE_TOOL_SERVERS": '{"open": {"url": "https://open.example.org/"}}'})
+        self.assertEqual(cfg.judge.tool_servers, {"open": {"url": "https://open.example.org/"}})
+
+    def test_judge_tool_servers_take_an_oauth_refresh_binding(self) -> None:
+        raw = '{"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}}'
+        self.assertEqual(
+            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers,
+            {"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}},
+        )
+
+    def test_judge_tool_servers_take_cache_tools(self) -> None:
+        raw = '{"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}}'
+        self.assertEqual(
+            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers,
+            {"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}},
+        )
+
+    def test_judge_tool_servers_reject_a_bad_shape(self) -> None:
+        for raw in (
+            "{not json",
+            "[]",
+            '{"x": {}}',
+            '{"x": {"url": "https://a/", "token": "t"}}',
+            '{"x": {"url": "https://a/", "cache_tools": "lookup"}}',
+            '{"x": {"url": "https://a/", "cache_tools": [""]}}',
+            '{"x": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c"}}}',
+            '{"x": {"url": "https://a/", "authorization_token": "t", "oauth": {"token_url": "u", "client_id": "c", "refresh_token": "r"}}}',
+        ):
+            with self.subTest(raw=raw), self.assertRaises(ConfigError) as ctx:
+                Config.from_env({"JUDGE_TOOL_SERVERS": raw})
+            self.assertIn("JUDGE_TOOL_SERVERS", str(ctx.exception))
+
     def test_reference_documents_every_variable(self) -> None:
         cfg = Config.from_env({})
         text = render(cfg.sections())

@@ -44,7 +44,7 @@ The main parts of the menu on the left:
 
 | Menu | What you can do |
 |---|---|
-| **Bench content** | Browse the quality criteria, personas and goals. Filter them by label, search them, and open any item to read it in full. |
+| **Bench content** | Browse the quality criteria, the dynamic criteria (criteria that judge in steps), personas and goals. Filter them by label, search them, and open any item to read it in full. |
 | **Run a benchmark** | Run the benchmark in three steps. Add the advisor you want to test as a **target**. Generate **synthetic data**: conversations between personas and the advisor. Then run **evaluations** to grade those conversations. |
 | **Explore results** | Look through each run's results, read the conversations and the judges' reasoning, and compare runs. |
 | **Settings** | Load the bench content, and add the API keys that running the benchmark needs. |

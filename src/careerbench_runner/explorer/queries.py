@@ -293,6 +293,7 @@ class EvalStat:
     slug: str
     name: str
     buckets: BucketCounts
+    is_dag: bool = False  # declared as steps: the run has a step grid for it
 
     @property
     def pass_pct(self) -> int | None:
@@ -506,6 +507,9 @@ def _per_eval_stats(
     qs = _apply_compare_scope(run.results.all(), goals=goals)
     grouped = pair_buckets(qs, ("eval_definition__content_id", "eval_definition__slug", "eval_definition__name"))
     stats: list[EvalStat] = []
+    dag_ids = set(
+        EvalDefinition.objects.filter(content_id__in=[key[0] for key in grouped], dag__isnull=False).values_list("content_id", flat=True)
+    )
     for (content_id, slug, name), buckets in grouped.items():
         stats.append(
             EvalStat(
@@ -513,6 +517,7 @@ def _per_eval_stats(
                 slug=slug or "?",
                 name=name or slug or "?",
                 buckets=buckets,
+                is_dag=content_id in dag_ids,
             )
         )
     stats.sort(key=lambda stat: stat.slug)
@@ -1736,6 +1741,34 @@ class FailingConversation:
     reasoning: str
 
 
+TOOL_CALL_TEXT_CAP = 160
+
+
+@dataclass(frozen=True)
+class ToolCallView:
+    """One MCP tool call an eval's step made, cut to a line."""
+
+    stage: str  # the step that made it
+    tool: str
+    args: str
+    result: str
+    is_error: bool
+
+
+def tool_call_views(res) -> list[ToolCallView]:
+    """The steps' tool calls in call order, as the conversation page lists them under the reasoning."""
+    return [
+        ToolCallView(
+            stage=str(call.get("step") or ""),
+            tool=str(call.get("tool") or ""),
+            args=json.dumps(call.get("input") or {}, ensure_ascii=False)[:TOOL_CALL_TEXT_CAP],
+            result=str(call.get("result") or "")[:TOOL_CALL_TEXT_CAP],
+            is_error=bool(call.get("is_error")),
+        )
+        for call in res.tool_calls or []
+    ]
+
+
 @dataclass
 class EvalDefinitionView:
     content_id: uuid.UUID
@@ -1748,6 +1781,8 @@ class EvalDefinitionView:
     applicability_body: str
     failing: list[FailingConversation]
     failing_total: int
+    graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
+    steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
 
 
 FAIL_SAMPLE_CAP = 25
@@ -1790,7 +1825,17 @@ def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionVie
     scope = (
         "Applicability-gated" if definition.applicability_body.strip() else "Always applicable"
     )
+    graph, steps = None, []
+    if definition.dag:
+        from careerbench_runner.explorer import dag_queries
+
+        scope = "Declared as steps"
+        graph = dag_queries.layout(definition.dag, href=lambda step_id: f"#def-step-{step_id}",
+                                   judge_config=definition.judge_config)
+        steps = dag_queries.step_definitions(definition.dag, judge_config=definition.judge_config)
     return EvalDefinitionView(
+        graph=graph,
+        steps=steps,
         content_id=definition.content_id,
         slug=definition.slug,
         name=definition.name or definition.slug,
@@ -1868,6 +1913,139 @@ class ConvVote:
 
 
 @dataclass
+class DetailField:
+    """One field of a step's output, laid out for reading: a value, or a table for a list of objects."""
+
+    name: str
+    hint: str = ""
+    value: str = ""
+    columns: list[str] = field(default_factory=list)
+    rows: list[list[str]] = field(default_factory=list)
+
+
+@dataclass
+class JudgeWorking:
+    """One judge slot's result for one conversation × eval: the verdict, and for an eval declared as steps, each step's."""
+
+    status: str  # pass | fail | na | error | pending
+    judge: str
+    reasoning: str
+    applicability_reasoning: str
+    graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
+    steps: list[Any] = field(default_factory=list)  # dag_queries.StepOutcome
+
+
+@dataclass
+class EvalResultView:
+    content_id: uuid.UUID
+    slug: str
+    name: str
+    transcript_uuid: uuid.UUID
+    slots: list[JudgeWorking]
+    is_dag: bool = False
+    focus_step: str = ""
+
+
+def _detail_text(value) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float):
+        return f"{value:.3g}"
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, ensure_ascii=False)
+    return str(value)
+
+
+def _schema_order(schema: dict) -> list[str]:
+    """Property names in the author's order. Postgres jsonb drops object key order, so ``required``
+    (an array, which keeps it) comes first, then any other properties."""
+    required = [str(key) for key in schema.get("required") or []]
+    return list(dict.fromkeys([*required, *(schema.get("properties") or {})]))
+
+
+def detail_fields(details: dict, schema: dict | None) -> list[DetailField]:
+    """A step's output in schema order.
+
+    Labels come from the schema's property descriptions; a list of objects becomes a table with
+    the item schema's columns. Keys the schema doesn't list follow, so nothing stored is hidden.
+    """
+    schema = schema or {}
+    properties = schema.get("properties") or {}
+    listed = [key for key in _schema_order(schema) if key in details]
+    order = listed + [key for key in details if key not in listed]
+    fields = []
+    for key in order:
+        value, spec = details[key], properties.get(key) or {}
+        item = DetailField(name=key, hint=str(spec.get("description") or ""))
+        if isinstance(value, list) and value and all(isinstance(entry, dict) for entry in value):
+            item_props = _schema_order(spec.get("items") or {})
+            item.columns = item_props + [k for entry in value for k in entry if k not in item_props]
+            item.columns = list(dict.fromkeys(item.columns))
+            item.rows = [[_detail_text(entry.get(column)) for column in item.columns] for entry in value]
+        elif isinstance(value, list):
+            item.value = ", ".join(_detail_text(entry) for entry in value) or "—"
+        else:
+            item.value = _detail_text(value)
+        fields.append(item)
+    return fields
+
+
+def build_eval_result(run: EvalRun, transcript_uuid: uuid.UUID, eval_id: uuid.UUID, focus_step: str = "") -> EvalResultView:
+    """Every judge slot's result for one conversation × eval, with each judge's working (or each step's)."""
+    definition = EvalDefinition.objects.get(content_id=eval_id)
+    results = run.results.filter(transcript__uuid=transcript_uuid, eval_definition=definition).order_by("vote_index", "created_at")
+    if not results:
+        raise EvalDefinition.DoesNotExist(f"no result for this conversation and eval in run {run.uuid}")
+    if definition.dag:
+        return _dag_eval_result(definition, results, transcript_uuid, focus_step)
+    slots = []
+    for res in results:
+        slots.append(
+            JudgeWorking(
+                status=_conv_status(res),
+                judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "—",
+                reasoning=(res.reasoning or "").strip(),
+                # An eval without a gate records a stock line here; only a real gate's reasoning is worth showing.
+                applicability_reasoning=(res.applicability_reasoning or "").strip() if definition.applicability_body else "",
+            )
+        )
+    return EvalResultView(
+        content_id=definition.content_id,
+        slug=definition.slug,
+        name=definition.name or definition.slug,
+        transcript_uuid=transcript_uuid,
+        slots=slots,
+    )
+
+
+def _dag_eval_result(definition: EvalDefinition, results, transcript_uuid: uuid.UUID, focus_step: str) -> EvalResultView:
+    """An eval declared as steps: per judge slot, the step graph coloured by status and every step's result."""
+    from careerbench_runner.explorer import dag_queries
+
+    spec = definition.dag
+    slots = []
+    for res in results:
+        anchor = f"slot{res.vote_index}-{res.judge_model}".replace("/", "-").replace(".", "-")
+        statuses = dag_queries.step_statuses(spec, res.details or {})
+        slots.append(
+            JudgeWorking(
+                status=_conv_status(res),
+                judge=f"{res.judge_provider}/{res.judge_model}".strip("/") or "—",
+                reasoning=(res.reasoning or "").strip(),
+                applicability_reasoning="",
+                graph=dag_queries.layout(spec, statuses, href=lambda step_id, a=anchor: f"#{a}-{step_id}"),
+                steps=[(anchor, outcome) for outcome in dag_queries.step_outcomes(spec, res.details or {}, res.tool_calls or [], detail_fields)],
+            )
+        )
+    return EvalResultView(
+        content_id=definition.content_id, slug=definition.slug, name=definition.name or definition.slug,
+        transcript_uuid=transcript_uuid, slots=slots, is_dag=True, focus_step=focus_step,
+    )
+
+
+@dataclass
 class ConvEvalResult:
     name: str
     slug: str
@@ -1878,6 +2056,7 @@ class ConvEvalResult:
     votes: list[ConvVote] = field(default_factory=list)  # every vote, when there is more than one
     gate_reasoning: str = ""  # why the criterion applies, shown once when the votes do not carry it
     gate_model: str = ""  # the gate that ruled it out, for a not-applicable criterion
+    tool_calls: list[ToolCallView] = field(default_factory=list)
 
     @property
     def panel_label(self) -> str:
@@ -1962,6 +2141,11 @@ class Conversation:
     def pass_fg(self) -> str:
         rate = None if self.pass_pct is None else self.pass_pct / 100.0
         return _rate_colors(rate)[1]
+
+
+def result_status(res) -> str:
+    """pass | fail | na | error | pending for one result row."""
+    return _conv_status(res)
 
 
 def _conv_status(res) -> str:
@@ -2064,6 +2248,7 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
                 votes=votes if len(votes) > 1 else [],
                 gate_reasoning=gate_reasoning,
                 gate_model=gate_model,
+                tool_calls=list(dict.fromkeys(view for res in rows for view in tool_call_views(res))),
             )
         )
     passed, failed, na, errors = counts["pass"], counts["fail"], counts["na"], counts["error"]

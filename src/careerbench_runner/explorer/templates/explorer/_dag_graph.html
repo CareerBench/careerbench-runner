@@ -1,0 +1,44 @@
+{% comment %}
+An eval's steps as a graph, left to right by dependency (dag_queries.layout). Each node links
+to its step's card on the same page. With statuses (a result), borders and dots show whether
+each step ran, was skipped, failed, or never ran.
+Expects: graph; optional: legend (bool), label.
+{% endcomment %}
+<div class="cb-dag rounded-[12px] border border-line bg-tint px-3 py-3">
+  <svg width="100%" style="max-width: {{ graph.width }}px; min-width: {{ graph.min_width }}px; height: auto;" viewBox="0 0 {{ graph.width }} {{ graph.height }}" role="img"
+       aria-label="{{ label|default:'The criterion’s steps' }}" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <marker id="cb-dag-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+        <path class="cb-dag-arrow" d="M0,0 L10,5 L0,10 z"></path>
+      </marker>
+    </defs>
+    {% for edge in graph.edges %}
+    <path class="cb-dag-edge{% if edge.muted %} muted{% endif %}" d="{{ edge.path }}" marker-end="url(#cb-dag-arrow)"></path>
+    {% endfor %}
+    {% for node in graph.nodes %}
+    <a href="{{ node.href }}" class="cb-dag-node cb-step-{{ node.type }}" data-status="{{ node.status }}" data-step="{{ node.id }}">
+      <title>{{ node.id }} · {{ node.type_label }} · {{ node.model }}{% if node.status %} · {{ node.status_label }}{% endif %}</title>
+      <rect class="body" x="{{ node.x }}" y="{{ node.y }}" width="{{ graph.node_w }}" height="{{ graph.node_h }}" rx="12"></rect>
+      <rect class="band" x="{{ node.x|add:2 }}" y="{{ node.y|add:2 }}" width="8" height="{{ graph.node_h|add:-4 }}" rx="5"></rect>
+      <text class="id" x="{{ node.text_x }}" y="{{ node.line1 }}">{{ node.id_short }}</text>
+      <text class="kind" x="{{ node.text_x }}" y="{{ node.line2 }}">{{ node.type_label }}</text>
+      <text class="model" x="{{ node.text_x }}" y="{{ node.line3 }}">{{ node.model_short }}</text>
+      {% if node.status %}<circle class="dot" cx="{{ node.dot_x }}" cy="{{ node.y|add:16 }}" r="5"></circle>{% endif %}
+    </a>
+    {% endfor %}
+  </svg>
+  {% if legend %}
+  <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-[12px] text-subtle">
+    <span class="cb-step-badge cb-step-llm">LLM call</span>
+    <span class="cb-step-badge cb-step-decision">Decision model</span>
+    <span class="cb-step-badge cb-step-python">Python function</span>
+    <span class="cb-step-badge cb-step-tool">Tool call</span>
+    {% if graph.nodes.0.status %}
+    <span class="ml-2 inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="ran"></span>Ran</span>
+    <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="skipped"></span>Skipped</span>
+    <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="error"></span>Failed</span>
+    <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="not_run"></span>Not run</span>
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

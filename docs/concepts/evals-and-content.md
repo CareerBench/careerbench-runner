@@ -114,10 +114,19 @@ and count against separate limits; they can take up to a day. Anthropic and
 OpenAI have batch clients, and so does Vertex AI once `VERTEXAI_BATCH_URI` names a
 Cloud Storage location for its input and output (without it, Vertex AI judges run
 synchronously). Judges on any other vendor (through OpenRouter) run
-synchronously inside a batch run, and so do gates with more than one judge.
-Only those synchronous judge rows count against `MAX_CONCURRENT_EVAL`: rows
-waiting on a provider batch take no worker, so a long batch run does not block
-new evaluations.
+synchronously inside a batch run, and so do gates with more than one judge and
+evals declared as steps. Only those synchronous judge rows count against
+`MAX_CONCURRENT_EVAL`: rows waiting on a provider batch take no worker, so a long
+batch run does not block new evaluations.
+
+## Dynamic evals
+
+An eval can also be declared as steps in an `eval.yml`: `llm` steps that may call tools on
+an MCP server, `decision` steps that classify with a confidence, `python` steps that do
+the arithmetic, and `tool` steps that call one MCP tool without a model, each step's output
+stored with the result. [Dynamic evals](../dynamic-evals/overview.md) explains when to use
+one, with [Evals declared as steps](../dynamic-evals/dags.md) and
+[Tool servers](../dynamic-evals/tool-servers.md).
 
 ### Prompt caching of the rubric
 

@@ -134,6 +134,18 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 API_KEY_CUSTOM_HEADER = "HTTP_AUTHORIZATION"
 AUTH_USER_MODEL = "core.User"
 
+# ── Caches ───────────────────────────────────────────────────────────────────
+# "default" is the per-process cache Django uses when CACHES is unset. Tool-step results go in
+# Redis instead, so a result one worker fetched serves every worker (DAG_TOOL_CACHE_TTL_S).
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "tool_results": {
+        "BACKEND": "django.core.cache.backends.redis.RedisCache",
+        "LOCATION": CAREERBENCH.celery.broker_url,
+        "KEY_PREFIX": "dag-tool",
+    },
+}
+
 # ── Celery ───────────────────────────────────────────────────────────────────
 CELERY_BROKER_URL = CAREERBENCH.celery.broker_url
 CELERY_RESULT_BACKEND = CAREERBENCH.celery.broker_url
@@ -229,6 +241,23 @@ JUDGE_MODE = CAREERBENCH.judge.mode
 JUDGE_BATCH_POLL_S = CAREERBENCH.judge.batch_poll_s
 JUDGE_PROMPT_CACHE = CAREERBENCH.judge.prompt_cache
 OPENAI_PROMPT_CACHE_RETENTION = CAREERBENCH.judge.openai_prompt_cache_retention
+JUDGE_TOOL_SERVERS = CAREERBENCH.judge.tool_servers
+JUDGE_TOOL_MAX_CONTINUATIONS = CAREERBENCH.judge.tool_max_continuations
+EVAL_DISPATCH_SEQUENTIAL = CAREERBENCH.judge.dispatch_sequential
+DAG_DECISION_PROVIDER = CAREERBENCH.dag.decision_provider
+DECISION_MODEL = CAREERBENCH.dag.decision_model
+FASTINO_API_KEY = CAREERBENCH.dag.fastino_api_key
+FASTINO_BASE_URL = CAREERBENCH.dag.fastino_base_url
+DECISION_TIMEOUT_S = CAREERBENCH.dag.decision_timeout_s
+DAG_PYTHON_STEPS_ENABLED = CAREERBENCH.dag.python_steps_enabled
+DAG_PYTHON_TIMEOUT_S = CAREERBENCH.dag.python_timeout_s
+DAG_TOOL_TIMEOUT_S = CAREERBENCH.dag.tool_timeout_s
+DAG_TOOL_MAX_ATTEMPTS = CAREERBENCH.dag.tool_max_attempts
+DAG_TOOL_RETRY_BACKOFF_S = CAREERBENCH.dag.tool_retry_backoff_s
+DAG_TOOL_RETRY_BACKOFF_MAX_S = CAREERBENCH.dag.tool_retry_backoff_max_s
+DAG_TOOL_CALL_PACE_S = CAREERBENCH.dag.tool_call_pace_s
+DAG_TOOL_CACHE_TTL_S = CAREERBENCH.dag.tool_cache_ttl_s
+DAG_MAX_STEPS = CAREERBENCH.dag.max_steps
 # Batch-mode eval runs live in provider batches; beat polls them (a no-op when none is open).
 CELERY_BEAT_SCHEDULE["evals-poll-batches"] = {"task": "evals.poll_batches", "schedule": float(JUDGE_BATCH_POLL_S)}
 

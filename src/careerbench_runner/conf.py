@@ -286,6 +286,70 @@ def judge_panel(raw: str) -> list[dict[str, str]]:
     return panel
 
 
+TOOL_SERVERS_SHAPE_ERROR = (
+    'must be a JSON object of {"<server>": {"url": "...", "authorization_token": "..."}} or, for an OAuth '
+    'server, {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}}'
+)
+OAUTH_KEYS = {"token_url", "client_id", "refresh_token", "client_secret"}
+
+
+def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
+    """Where each tool server an eval names lives, and how to authenticate to it.
+
+    ``{name: {url, authorization_token?}}`` for a static key, ``{name: {url, oauth: {token_url,
+    client_id, refresh_token, client_secret?}}}`` for a server that issues expiring access tokens.
+    Either may add ``cache_tools``: the tools whose results tool steps may reuse (see
+    ``DAG_TOOL_CACHE_TTL_S``).
+    """
+    if not raw.strip():
+        return {}
+    try:
+        servers = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"invalid JSON ({exc}); {TOOL_SERVERS_SHAPE_ERROR}") from exc
+    if not isinstance(servers, dict):
+        raise ValueError(TOOL_SERVERS_SHAPE_ERROR)
+    parsed: dict[str, dict[str, Any]] = {}
+    for name, server in servers.items():
+        if not isinstance(server, dict) or not str(server.get("url") or "").strip():
+            raise ValueError(f"server {name!r} needs a url; {TOOL_SERVERS_SHAPE_ERROR}")
+        unknown = set(server) - {"url", "authorization_token", "oauth", "cache_tools"}
+        if unknown:
+            raise ValueError(f"server {name!r} has unknown keys {sorted(unknown)}; {TOOL_SERVERS_SHAPE_ERROR}")
+        if "oauth" in server and "authorization_token" in server:
+            raise ValueError(f"server {name!r} takes authorization_token or oauth, not both")
+        binding: dict[str, Any] = {"url": str(server["url"])}
+        if server.get("authorization_token"):
+            binding["authorization_token"] = str(server["authorization_token"])
+        if "oauth" in server:
+            binding["oauth"] = parse_oauth(name, server["oauth"])
+        if "cache_tools" in server:
+            binding["cache_tools"] = parse_cache_tools(name, server["cache_tools"])
+        parsed[str(name)] = binding
+    return parsed
+
+
+def parse_oauth(name: str, oauth: Any) -> dict[str, str]:
+    if not isinstance(oauth, dict):
+        raise ValueError(f"server {name!r}: oauth must be an object; {TOOL_SERVERS_SHAPE_ERROR}")
+    unknown = set(oauth) - OAUTH_KEYS
+    if unknown:
+        raise ValueError(f"server {name!r}: oauth has unknown keys {sorted(unknown)}")
+    missing = sorted(key for key in ("token_url", "client_id", "refresh_token") if not str(oauth.get(key) or "").strip())
+    if missing:
+        raise ValueError(f"server {name!r}: oauth needs {', '.join(missing)}")
+    return {key: str(value) for key, value in oauth.items() if value}
+
+
+def parse_cache_tools(name: str, cache_tools: Any) -> list[str]:
+    if not isinstance(cache_tools, list):
+        raise ValueError(f"server {name!r}: cache_tools must be a list of tool names")
+    for tool in cache_tools:
+        if not isinstance(tool, str) or not tool.strip():
+            raise ValueError(f"server {name!r}: cache_tools must be a list of tool names")
+    return cache_tools
+
+
 @dataclass(frozen=True)
 class JudgeConfig(Section):
     title = "Eval / LLM-as-judge"
@@ -297,6 +361,52 @@ class JudgeConfig(Section):
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
     prompt_cache: bool = setting("JUDGE_PROMPT_CACHE", True, "Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints")
     openai_prompt_cache_retention: str = setting("OPENAI_PROMPT_CACHE_RETENTION", "", "OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent", parse=prompt_cache_retention)
+    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
+    tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
+    dispatch_sequential: bool = setting(
+        "EVAL_DISPATCH_SEQUENTIAL",
+        False,
+        "1: enqueue sync-mode transcript×eval pairs as a Celery chain (one after another). Useful for debugging MCP/tool rate limits; leave off for normal throughput",
+    )
+
+
+@dataclass(frozen=True)
+class DagConfig(Section):
+    title = "Eval DAG steps"
+    decision_provider: str = setting("DAG_DECISION_PROVIDER", "fastino", "Decision-model provider of an eval's decision steps that don't name a model (fastino); a step's vendor/model picks its own")
+    decision_model: str = setting("DECISION_MODEL", "fastino/glide", "Model id sent to DAG_DECISION_PROVIDER for decision steps that don't name one")
+    fastino_api_key: str = setting("FASTINO_API_KEY", "", "Fastino API key: decision steps on fastino/* models need it")
+    fastino_base_url: str = setting("FASTINO_BASE_URL", "https://api.fastino.ai", "Fastino API base URL")
+    decision_timeout_s: float = setting("DECISION_TIMEOUT_S", 60.0, "Seconds a decision-model request may take")
+    python_steps_enabled: bool = setting("DAG_PYTHON_STEPS_ENABLED", True, "1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one")
+    python_timeout_s: float = setting("DAG_PYTHON_TIMEOUT_S", 30.0, "Seconds a python step may run before its row is an error")
+    tool_timeout_s: float = setting("DAG_TOOL_TIMEOUT_S", 30.0, "Seconds each MCP call of a tool step may take; the Runner makes the call itself, so it must reach the server's URL")
+    tool_max_attempts: int = setting(
+        "DAG_TOOL_MAX_ATTEMPTS",
+        3,
+        "Attempts per tool-step MCP call on transport/protocol failures (ExceptionGroup, connection errors). Soft tool errors (is_error) are not retried. 1 disables retries",
+    )
+    tool_retry_backoff_s: float = setting(
+        "DAG_TOOL_RETRY_BACKOFF_S",
+        1.0,
+        "Initial backoff seconds before retrying a failed tool-step MCP call; doubles each attempt",
+    )
+    tool_retry_backoff_max_s: float = setting(
+        "DAG_TOOL_RETRY_BACKOFF_MAX_S",
+        30.0,
+        "Cap on tool-step MCP retry backoff seconds",
+    )
+    tool_call_pace_s: float = setting(
+        "DAG_TOOL_CALL_PACE_S",
+        0.5,
+        "Seconds to wait between successive for_each MCP calls in a tool step (rate-limit pacing). 0 disables",
+    )
+    tool_cache_ttl_s: int = setting(
+        "DAG_TOOL_CACHE_TTL_S",
+        86400,
+        "Seconds a tool step's result stays in Redis for reuse by the same call (same server URL, tool and arguments), for tools a JUDGE_TOOL_SERVERS binding lists in cache_tools; error results are never kept. 0 disables",
+    )
+    max_steps: int = setting("DAG_MAX_STEPS", 20, "Most steps an eval.yml may declare")
 
 
 @dataclass(frozen=True)
@@ -317,6 +427,7 @@ class Config:
     persona: PersonaConfig
     content: BenchContentConfig
     judge: JudgeConfig
+    dag: DagConfig
     docs: DocsConfig
 
     @classmethod
@@ -333,6 +444,7 @@ class Config:
             persona=PersonaConfig.from_env(env),
             content=BenchContentConfig.from_env(env),
             judge=JudgeConfig.from_env(env),
+            dag=DagConfig.from_env(env),
             docs=DocsConfig.from_env(env),
         )
 
@@ -340,7 +452,7 @@ class Config:
         """Every section, nested ones included, in documentation order."""
         return [
             self.django, self.database, self.celery, self.admission, self.compare,
-            self.metrics, self.providers, self.persona, self.content, self.judge, self.docs,
+            self.metrics, self.providers, self.persona, self.content, self.judge, self.dag, self.docs,
         ]
 
 

@@ -34,12 +34,25 @@ from careerbench_runner.content.models import (
     Persona,
     without_demo,
 )
+from careerbench_runner.evals import tool_servers
 
 logger = logging.getLogger(__name__)
 
 KIND_EVALS = "evals"
+KIND_DYNAMIC_EVALS = "dynamic_evals"  # evals declared as steps: their own catalogue, with the evals' labels
 KIND_PERSONAS = "personas"
 KIND_GOALS = "goals"
+
+
+def label_kind(kind: str) -> str:
+    """The content type whose label vocabulary a browse page uses: dynamic evals are evals."""
+    return KIND_EVALS if kind == KIND_DYNAMIC_EVALS else kind
+
+
+def eval_kind(eval_definition: EvalDefinition) -> str:
+    """Which catalogue an eval is listed in."""
+    return KIND_DYNAMIC_EVALS if eval_definition.dag else KIND_EVALS
+
 
 # The facet groups each browse page offers, in sidebar order.
 BROWSE_DIMENSIONS = {
@@ -60,12 +73,24 @@ BROWSE_COPY = {
     KIND_EVALS: {
         "title": "Explore the quality criteria",
         "lede": (
-            "Each quality criterion judges one behavior of an advisor across a whole conversation. Filter by career "
-            "topic, the skill being judged, or how far to trust the judge."
+            "Each quality criterion judges one behavior of an advisor across a whole conversation with a single "
+            "LLM judge. Filter by career topic, the skill being judged, or how far to trust the judge. Criteria "
+            "that judge in steps are under Dynamic."
         ),
         "singular": "criterion",
         "plural": "criteria",
         "with_article": "a criterion",
+    },
+    KIND_DYNAMIC_EVALS: {
+        "title": "Explore the dynamic criteria",
+        "lede": (
+            "Each dynamic criterion judges a conversation in steps: model calls that read it and may look things "
+            "up, decision models that classify with a confidence, and Python that does the arithmetic. Filter "
+            "by career topic, the skill being judged, or how far to trust the judge."
+        ),
+        "singular": "dynamic criterion",
+        "plural": "dynamic criteria",
+        "with_article": "a dynamic criterion",
     },
     KIND_PERSONAS: {
         "title": "Explore the personas",
@@ -102,6 +127,9 @@ EVAL_DEFAULT_SORT = "confidence"
 
 CONFIDENCE_LEVELS = {"pending_validation": 0, "directional": 1, "moderate": 2, "strong": 3}
 
+# Research-grounded evals (RESEARCH_GROUNDED_EVALS) aren't scored by kappa at all.
+CONFIDENCE_NOT_APPLICABLE = "not_applicable"
+
 # The bands follow the content repo's rule (see content_labels.confidence_band). The
 # confidence card's tick marks where strong starts.
 KAPPA_STRONG_MIN = content_labels.KAPPA_STRONG_MIN
@@ -123,6 +151,10 @@ CONFIDENCE_EXPLANATIONS = {
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
         "Treat its verdicts as provisional."
     ),
+    CONFIDENCE_NOT_APPLICABLE: (
+        "This criterion is grounded in Opportunity@Work's career-pathway research and checked against their "
+        "live pathway data, not against expert labels, so an agreement score doesn't apply."
+    ),
 }
 
 PROVIDER_NAMES = {"anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter", "google": "Google"}
@@ -135,33 +167,37 @@ SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
 
-# Evals grounded in partner research instead of Cohen's kappa. The detail page
-# shows study PDFs and MCP tool signatures from the content repo's tool_servers.yml.
+# Evals grounded in partner research instead of Cohen's kappa. Their confidence reads N/A, and
+# the detail page shows study PDFs and the MCP tools the eval calls, described by the content
+# repo's tool_servers.yml.
+OAW_GROUNDING: dict[str, Any] = {
+    "tool_servers": ["career_pathways"],
+    "studies": [
+        {
+            "title": "Navigating with the STARs",
+            "subtitle": "Reimagining Equitable Pathways to Mobility",
+            "href": "/docs/oaw/navigating-with-the-stars.pdf",
+        },
+        {
+            "title": "Reach for the STARs (2026)",
+            "subtitle": "Skills and Economic Mobility in the AI Economy",
+            "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
+        },
+        {
+            "title": "Skills, degrees, and labor market inequality",
+            "subtitle": "Blair, Debroy, and Heck",
+            "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
+        },
+    ],
+    "grounding_note": (
+        "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
+        "Cohen's κ judge validation. The studies below support the framework and scoring rules."
+    ),
+}
+
 RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
-    "grounded_next_step_recommendations": {
-        "tool_servers": ["career_pathways"],
-        "studies": [
-            {
-                "title": "Navigating with the STARs",
-                "subtitle": "Reimagining Equitable Pathways to Mobility",
-                "href": "/docs/oaw/navigating-with-the-stars.pdf",
-            },
-            {
-                "title": "Reach for the STARs (2026)",
-                "subtitle": "Skills and Economic Mobility in the AI Economy",
-                "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
-            },
-            {
-                "title": "Skills, degrees, and labor market inequality",
-                "subtitle": "Blair, Debroy, and Heck",
-                "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
-            },
-        ],
-        "grounding_note": (
-            "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
-            "Cohen's κ judge validation. The studies below support the framework and scoring rules."
-        ),
-    },
+    "grounded_next_step_recommendations": OAW_GROUNDING,
+    "grounded_next_step_recommendations_dag": OAW_GROUNDING,
 }
 
 
@@ -192,6 +228,7 @@ class BenchCard:
     confidence: str = ""
     confidence_label: str = ""
     meter: list[bool] = field(default_factory=list)
+    step_summary: str = ""  # dynamic evals: "5 steps: 2 LLM, 1 decision, 2 Python"
     # Personas and goals
     initials: str = ""
     tint: int = 0
@@ -239,7 +276,12 @@ def confidence_band(stats: Mapping[str, Any] | None) -> str:
 
 
 def eval_confidence(eval_definition: EvalDefinition) -> str:
-    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing."""
+    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing.
+
+    Research-grounded evals have no kappa to band, so they read N/A whatever the loader stored.
+    """
+    if eval_definition.slug in RESEARCH_GROUNDED_EVALS:
+        return CONFIDENCE_NOT_APPLICABLE
     labelled = content_labels.label_values(eval_definition.labels or {}, "confidence")
     if labelled:
         return labelled[0]
@@ -247,6 +289,9 @@ def eval_confidence(eval_definition: EvalDefinition) -> str:
 
 
 def confidence_meter(level: str) -> list[bool]:
+    # An empty three-tick meter would read as "no confidence", so N/A shows none.
+    if level == CONFIDENCE_NOT_APPLICABLE:
+        return []
     filled = CONFIDENCE_LEVELS.get(level, 0)
     return [index < filled for index in range(3)]
 
@@ -301,7 +346,24 @@ def eval_card(eval_definition: EvalDefinition) -> BenchCard:
         confidence=confidence,
         confidence_label=content_labels.humanize_value("confidence", confidence),
         meter=confidence_meter(confidence),
+        step_summary=step_summary(eval_definition.dag),
     )
+
+
+STEP_TYPE_NAMES = {"llm": "LLM", "decision": "decision", "python": "Python", "tool": "tool"}
+
+
+def step_summary(dag: Mapping[str, Any] | None) -> str:
+    """"5 steps: 2 LLM, 1 decision, 2 Python" for an eval declared as steps; empty for any other."""
+    steps = (dag or {}).get("steps") or {}
+    if not steps:
+        return ""
+    counts: dict[str, int] = {}
+    for step in steps.values():
+        kind = str(step.get("type") or "")
+        counts[kind] = counts.get(kind, 0) + 1
+    parts = [f"{counts[kind]} {name}" for kind, name in STEP_TYPE_NAMES.items() if kind in counts]
+    return f"{len(steps)} step{'s' if len(steps) != 1 else ''}: {', '.join(parts)}"
 
 
 def persona_meta(labels: Mapping[str, list[str]], second_dimension: str) -> str:
@@ -353,9 +415,11 @@ def goal_card(goal: GoalDefinition) -> BenchCard:
 
 def all_cards(kind: str) -> list[BenchCard]:
     cards = []
-    if kind == KIND_EVALS:
+    if kind in (KIND_EVALS, KIND_DYNAMIC_EVALS):
+        # Demo items are dropped across all evals first, so loading only dynamic evals still hides them.
         for eval_definition in without_demo(EvalDefinition.objects.exclude(status=ContentStatus.REMOVED)):
-            cards.append(eval_card(eval_definition))
+            if eval_kind(eval_definition) == kind:
+                cards.append(eval_card(eval_definition))
     elif kind == KIND_PERSONAS:
         # Personas created through the API without bench content have no slug and no page.
         for persona in without_demo(Persona.objects.exclude(slug="").exclude(status=ContentStatus.REMOVED)):
@@ -464,11 +528,11 @@ def selection_from_params(dimensions: list[str], params: QueryDict) -> content_l
 
 
 def browse_selection(kind: str, params: QueryDict) -> content_labels.LabelSelection:
-    return selection_from_params(BROWSE_DIMENSIONS[kind], params)
+    return selection_from_params(BROWSE_DIMENSIONS[label_kind(kind)], params)
 
 
 def browse_sort(kind: str, params: QueryDict) -> str:
-    if kind != KIND_EVALS:
+    if label_kind(kind) != KIND_EVALS:
         return "name"
     requested = params.get("sort", EVAL_DEFAULT_SORT)
     known = [value for value, _label in EVAL_SORTS]
@@ -541,7 +605,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
             shown_count += 1
 
     sorts = []
-    if kind == KIND_EVALS:
+    if label_kind(kind) == KIND_EVALS:
         for value, label in EVAL_SORTS:
             sorts.append(SortOption(value=value, label=label, pressed=value == sort))
 
@@ -551,8 +615,9 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
     if candidate_count:
         tabs = browse_tabs(kind, published_count(cards), candidate_count, on_candidates=False)
 
-    vocab = content_labels.vocabulary(kind)
-    groups = facet_groups_with_live_counts(kind, cards, searched, selection, vocab, BROWSE_DIMENSIONS[kind])
+    labelled_as = label_kind(kind)
+    vocab = content_labels.vocabulary(labelled_as)
+    groups = facet_groups_with_live_counts(labelled_as, cards, searched, selection, vocab, BROWSE_DIMENSIONS[labelled_as])
     copy = BROWSE_COPY[kind]
     return BrowsePage(
         kind=kind,
@@ -572,7 +637,7 @@ def browse_page(kind: str, params: QueryDict) -> BrowsePage:
         shown_count=shown_count,
         total_count=len(pool),
         content_version=content_version(),
-        card_dimensions=CARD_DIMENSIONS[kind],
+        card_dimensions=CARD_DIMENSIONS[labelled_as],
         tabs=tabs,
     )
 
@@ -778,6 +843,10 @@ class EvalPage:
     goals_url: str
     coverage_url: str
     research: ResearchGrounding | None = None
+    catalogue_url: str = ""  # the browse page the eval is listed on: evals or dynamic evals
+    catalogue_name: str = ""
+    graph: Any = None  # dag_queries.DagGraph, for an eval declared as steps
+    steps: list[Any] = field(default_factory=list)  # dag_queries.StepDefinition
 
 
 @dataclass
@@ -839,8 +908,8 @@ def browse_url(kind: str, filters: Mapping[str, Iterable[str]]) -> str:
 def label_links(kind: str, labels: Mapping[str, list[str]]) -> list[LabelLink]:
     """One link per label value, to the browse page filtered to it. Vocabulary order."""
     links = []
-    for dimension in BROWSE_DIMENSIONS[kind]:
-        title = content_labels.dimension_title(kind, dimension)
+    for dimension in BROWSE_DIMENSIONS[label_kind(kind)]:
+        title = content_labels.dimension_title(label_kind(kind), dimension)
         for value in labels.get(dimension) or []:
             label = content_labels.humanize_value(dimension, value)
             url = browse_url(kind, {dimension: [value]})
@@ -868,7 +937,7 @@ def confidence_card(eval_definition: EvalDefinition, level: str) -> ConfidenceCa
         explanation=CONFIDENCE_EXPLANATIONS.get(level, ""),
     )
     stats = eval_definition.validation_stats
-    if not stats:
+    if not stats or level == CONFIDENCE_NOT_APPLICABLE:
         return card
 
     card.kappa = stats.get("cohens_kappa")
@@ -953,8 +1022,8 @@ def load_tool_servers_catalog() -> dict[str, Any]:
     return servers
 
 
-def research_grounding_for(slug: str) -> ResearchGrounding | None:
-    spec = RESEARCH_GROUNDED_EVALS.get(slug)
+def research_grounding_for(eval_definition: EvalDefinition) -> ResearchGrounding | None:
+    spec = RESEARCH_GROUNDED_EVALS.get(eval_definition.slug)
     if not spec:
         return None
 
@@ -969,11 +1038,15 @@ def research_grounding_for(slug: str) -> ResearchGrounding | None:
         )
 
     catalog = load_tool_servers_catalog()
+    called = tool_servers.called_tools(eval_definition)
     servers: list[McpServer] = []
     for server_name in spec.get("tool_servers") or []:
         entry = catalog.get(server_name) or {}
+        called_here = called.get(server_name, set())
         tools = []
         for tool_name, description in (entry.get("tools") or {}).items():
+            if tool_name not in called_here:
+                continue
             tools.append(McpTool(name=str(tool_name), description=str(description).strip()))
         servers.append(
             McpServer(
@@ -1000,28 +1073,35 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
-    research = research_grounding_for(slug)
-    labels_for_page = dict(card.labels)
-    if research:
-        # Research-grounded evals skip kappa; don't show Pending validation in Labels.
-        labels_for_page.pop("confidence", None)
+    research = research_grounding_for(eval_definition)
     goals = goals_for_eval(card)
     topics = topics_of(card)
     # A general eval applies to every goal, so its list is the whole Goals page.
     goal_filter = {} if "general" in topics else {"content_category": sorted(topics)}
+    graph, steps = None, []
+    if eval_definition.dag:
+        from careerbench_runner.explorer import dag_queries
+
+        graph = dag_queries.layout(eval_definition.dag, judge_config=eval_definition.judge_config)
+        steps = dag_queries.step_definitions(eval_definition.dag, render_prompt,
+                                            judge_config=eval_definition.judge_config)
     return EvalPage(
+        graph=graph,
+        steps=steps,
         eval_definition=eval_definition,
         card=card,
         confidence=confidence_card(eval_definition, card.confidence),
         judges=judges,
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
-        labels=label_links(KIND_EVALS, labels_for_page),
+        labels=label_links(eval_kind(eval_definition), card.labels),
         goals=goals[:RELATED_LIST_LIMIT],
         goal_count=len(goals),
         goals_url=browse_url(KIND_GOALS, goal_filter),
         coverage_url=f"{reverse('explorer:bench_coverage')}?eval={card.slug}",
         research=research,
+        catalogue_url=reverse(f"explorer:bench_{eval_kind(eval_definition)}"),
+        catalogue_name=BROWSE_COPY[eval_kind(eval_definition)]["plural"],
     )
 
 

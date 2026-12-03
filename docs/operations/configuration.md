@@ -96,7 +96,7 @@ locally, the container environment in a deployment).
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
 | `PERSONA_MAX_RETRY_AFTER_SECONDS` | `60.0` | Longest Retry-After honoured |
 | `MAX_MESSAGES_PER_TRANSCRIPT` | `40` | Messages (both sides) before a conversation stops with max_messages |
-| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (anthropic/*) advisor turns; 0 sends prompts without cache hints |
+| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (`anthropic/*`) advisor turns; 0 sends prompts without cache hints |
 
 ## Bench content
 
@@ -117,6 +117,28 @@ locally, the container environment in a deployment).
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
 | `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
 | `OPENAI_PROMPT_CACHE_RETENTION` | *(empty)* | OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent |
+| `JUDGE_TOOL_SERVERS` | `{}` | JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic's MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can't be run |
+| `JUDGE_TOOL_MAX_CONTINUATIONS` | `5` | Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn) |
+| `EVAL_DISPATCH_SEQUENTIAL` | `0` | 1: enqueue sync-mode transcript×eval pairs as a Celery chain (one after another). Useful for debugging MCP/tool rate limits; leave off for normal throughput |
+
+## Eval DAG steps
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `DAG_DECISION_PROVIDER` | `fastino` | Decision-model provider of an eval's decision steps that don't name a model (fastino); a step's vendor/model picks its own |
+| `DECISION_MODEL` | `fastino/glide` | Model id sent to DAG_DECISION_PROVIDER for decision steps that don't name one |
+| `FASTINO_API_KEY` | *(empty)* | Fastino API key: decision steps on fastino/* models need it |
+| `FASTINO_BASE_URL` | `https://api.fastino.ai` | Fastino API base URL |
+| `DECISION_TIMEOUT_S` | `60.0` | Seconds a decision-model request may take |
+| `DAG_PYTHON_STEPS_ENABLED` | `1` | 1: run the python steps of DAG evals. They run in-process, so anyone who can merge to the content repo can run code here; 0 rejects evals that have one |
+| `DAG_PYTHON_TIMEOUT_S` | `30.0` | Seconds a python step may run before its row is an error |
+| `DAG_TOOL_TIMEOUT_S` | `30.0` | Seconds each MCP call of a tool step may take; the Runner makes the call itself, so it must reach the server's URL |
+| `DAG_TOOL_MAX_ATTEMPTS` | `3` | Attempts per tool-step MCP call on transport/protocol failures (ExceptionGroup, connection errors). Soft tool errors (is_error) are not retried. 1 disables retries |
+| `DAG_TOOL_RETRY_BACKOFF_S` | `1.0` | Initial backoff seconds before retrying a failed tool-step MCP call; doubles each attempt |
+| `DAG_TOOL_RETRY_BACKOFF_MAX_S` | `30.0` | Cap on tool-step MCP retry backoff seconds |
+| `DAG_TOOL_CALL_PACE_S` | `0.5` | Seconds to wait between successive for_each MCP calls in a tool step (rate-limit pacing). 0 disables |
+| `DAG_TOOL_CACHE_TTL_S` | `86400` | Seconds a tool step's result stays in Redis for reuse by the same call (same server URL, tool and arguments), for tools a JUDGE_TOOL_SERVERS binding lists in cache_tools; error results are never kept. 0 disables |
+| `DAG_MAX_STEPS` | `20` | Most steps an eval.yml may declare |
 
 ## Documentation
 
