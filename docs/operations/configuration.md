@@ -77,6 +77,11 @@ locally, the container environment in a deployment).
 | `OPENROUTER_API_KEY` | *(empty)* | OpenRouter API key (the openrouter target interface's advisor, an openrouter persona LLM); one saved on the Explorer's Settings page takes precedence |
 | `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | OpenRouter API root (its /models list and chat completions); OpenRouter only, use an anthropic target to call Claude directly |
 | `OPENROUTER_MAX_RETRIES` | `3` | Attempts per openrouter advisor reply on 429, 5xx and timeouts |
+| `VERTEXAI_JUDGES_ENABLED` | `0` | Allow vertexai (Gemini) judges; 0 rejects them in judge specs, JUDGE_PANEL and eval judge_config, and no job can call Vertex AI |
+| `GCP_APP_CREDS_JSON` | *(empty)* | Google service account key (the JSON itself) for vertexai judges; empty: Application Default Credentials |
+| `VERTEXAI_PROJECT_ID` | *(empty)* | Google Cloud project of vertexai judges (Gemini on Vertex AI) |
+| `VERTEXAI_LOCATION` | `global` | Vertex AI location of vertexai judges |
+| `VERTEXAI_BATCH_URI` | *(empty)* | gs://bucket/prefix where vertexai batch judging writes its input and reads its output; empty: vertexai judges run synchronously in batch-mode runs |
 | `PROVIDER_SHARED_COOLDOWN` | `1` | After a provider 429, hold every worker's calls to that model through Redis until its Retry-After passes (llm/ratelimit.py) |
 
 ## Persona LLM
@@ -107,7 +112,7 @@ locally, the container environment in a deployment).
 | `JUDGE_MAX_WORKERS_PER_PROVIDER` | `4` | Parallel judge calls per provider inside one eval pair |
 | `APPLICABILITY_LLM_PROVIDER` | `anthropic` | Provider of the applicability check (anthropic only) |
 | `APPLICABILITY_LLM` | `claude-sonnet-4-6` | Model of the applicability check |
-| `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai is an optional additional one |
+| `JUDGE_PANEL` | `[{"provider": "anthropic", "model_identifier": "claude-opus-4-6"}]` | JSON list of {provider, model_identifier}; at most one model per provider; must include an anthropic judge, openai and vertexai are optional additional ones |
 | `JUDGE_MODE` | `sync` | Default judge_mode for eval runs: sync (one call per pair) or batch (provider Batch API, polled by beat) |
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
 | `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
