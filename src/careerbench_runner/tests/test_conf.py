@@ -83,12 +83,21 @@ class ConfigTests(SimpleTestCase):
             {"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}},
         )
 
+    def test_judge_tool_servers_take_cache_tools(self) -> None:
+        raw = '{"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}}'
+        self.assertEqual(
+            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers,
+            {"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}},
+        )
+
     def test_judge_tool_servers_reject_a_bad_shape(self) -> None:
         for raw in (
             "{not json",
             "[]",
             '{"x": {}}',
             '{"x": {"url": "https://a/", "token": "t"}}',
+            '{"x": {"url": "https://a/", "cache_tools": "lookup"}}',
+            '{"x": {"url": "https://a/", "cache_tools": [""]}}',
             '{"x": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c"}}}',
             '{"x": {"url": "https://a/", "authorization_token": "t", "oauth": {"token_url": "u", "client_id": "c", "refresh_token": "r"}}}',
         ):

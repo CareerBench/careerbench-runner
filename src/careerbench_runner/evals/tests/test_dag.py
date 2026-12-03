@@ -12,8 +12,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 from asgiref.sync import async_to_sync
+from django.core.cache import caches
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase, override_settings
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from careerbench_runner.content.models import EvalDefinition, Persona
 from careerbench_runner.evals import tool_servers
@@ -443,8 +445,8 @@ class ToolStepTests(SimpleTestCase):
         result = self.run_step(client)
         self.assertEqual(client.calls, [("lookup", {"query": "nurse", "limit": 3, "codes": ["29-1141.00"]}),
                                         ("lookup", {"query": "welder", "limit": 3, "codes": ["29-1141.00"]})])
-        # One MCP session per call so a broken transport does not poison the next item.
-        self.assertEqual(len(client.servers), 2)
+        # One MCP session for the whole step: each session costs the server several requests.
+        self.assertEqual(len(client.servers), 1)
         self.assertEqual(client.servers[0]["authorization_token"], "t")
         self.assertEqual(result.output, [{"item": {"query": "nurse"}, "result": {"code": "NURSE"}},
                                          {"item": {"query": "welder"}, "result": {"code": "WELDER"}}])
@@ -508,6 +510,25 @@ class ToolStepTests(SimpleTestCase):
         self.assertEqual(result.output, {"code": "29-1141.00"})
 
     @override_settings(DAG_TOOL_MAX_ATTEMPTS=3, DAG_TOOL_RETRY_BACKOFF_S=0.01, DAG_TOOL_RETRY_BACKOFF_MAX_S=0.01)
+    def test_a_failure_part_way_retries_on_a_new_session_and_keeps_earlier_results(self) -> None:
+        tries = {"welder": 0}
+
+        async def flaky_welder(tool, arguments):
+            if arguments["query"] == "welder":
+                tries["welder"] += 1
+                if tries["welder"] == 1:
+                    raise httpx.ConnectError("dropped")
+            return await echo_query(tool, arguments)
+
+        client = FakeToolClient(flaky_welder)
+        with patch.object(dag_steps.asyncio, "sleep", new_callable=AsyncMock):
+            result = self.run_step(client)
+        self.assertEqual(len(client.servers), 2)
+        self.assertEqual([arguments["query"] for _tool, arguments in client.calls], ["nurse", "welder", "welder"])
+        self.assertEqual(result.output, [{"item": {"query": "nurse"}, "result": {"code": "NURSE"}},
+                                         {"item": {"query": "welder"}, "result": {"code": "WELDER"}}])
+
+    @override_settings(DAG_TOOL_MAX_ATTEMPTS=3, DAG_TOOL_RETRY_BACKOFF_S=0.01, DAG_TOOL_RETRY_BACKOFF_MAX_S=0.01)
     def test_soft_tool_errors_are_not_retried(self) -> None:
         tries = {"n": 0}
 
@@ -520,6 +541,76 @@ class ToolStepTests(SimpleTestCase):
                           arguments={"query": "steps.gate.output.codes.0"},
                           output_schema={"type": "object"})
         self.assertEqual(tries["n"], 1)
+
+
+LOCMEM_TOOL_CACHE = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    "tool_results": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache", "LOCATION": "dag-tool-tests"},
+}
+
+
+@override_settings(CACHES=LOCMEM_TOOL_CACHE, DAG_TOOL_CACHE_TTL_S=60, DAG_TOOL_CALL_PACE_S=0,
+                   JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t", "cache_tools": ["lookup"]}})
+class ToolResultCacheTests(SimpleTestCase):
+    run_step = ToolStepTests.run_step
+    GATE = ToolStepTests.GATE
+
+    def setUp(self) -> None:
+        caches["tool_results"].clear()
+
+    def test_a_repeat_call_is_answered_from_the_cache_without_the_server(self) -> None:
+        first = self.run_step(FakeToolClient(echo_query))
+        client = FakeToolClient(echo_query)
+        second = self.run_step(client)
+        self.assertEqual((client.calls, client.servers), ([], []))
+        self.assertEqual(second.output, first.output)
+        self.assertEqual(second.tool_results, first.tool_results)
+        self.assertEqual([call.get("cached") for call in first.tool_calls], [None, None])
+        self.assertEqual([call["cached"] for call in second.tool_calls], [True, True])
+        self.assertEqual(second.tool_calls[0]["result"], first.tool_calls[0]["result"])
+
+    def test_a_partial_hit_calls_the_server_for_the_rest_only(self) -> None:
+        self.run_step(FakeToolClient(echo_query), gate_output={"titles": [{"query": "nurse"}], "codes": ["c"]})
+        client = FakeToolClient(echo_query)
+        result = self.run_step(client, gate_output={"titles": [{"query": "nurse"}, {"query": "welder"}], "codes": ["c"]})
+        self.assertEqual([arguments["query"] for _tool, arguments in client.calls], ["welder"])
+        self.assertEqual([call.get("cached", False) for call in result.tool_calls], [True, False])
+
+    def test_error_results_are_not_kept(self) -> None:
+        async def fail_on_welder(tool, arguments):
+            if arguments["query"] == "welder":
+                return tool_result("unknown title", is_error=True)
+            return await echo_query(tool, arguments)
+
+        with self.assertRaises(StepError):
+            self.run_step(FakeToolClient(fail_on_welder))
+        client = FakeToolClient(echo_query)
+        self.run_step(client)
+        self.assertEqual([arguments["query"] for _tool, arguments in client.calls], ["welder"])
+
+    def test_different_arguments_are_different_entries(self) -> None:
+        self.run_step(FakeToolClient(echo_query))
+        client = FakeToolClient(echo_query)
+        self.run_step(client, gate_output={**self.GATE, "codes": ["other"]})
+        self.assertEqual(len(client.calls), 2)
+
+    def test_tools_the_binding_does_not_list_and_a_zero_ttl_are_not_cached(self) -> None:
+        uncached_binding = {"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}
+        for overrides in ({"JUDGE_TOOL_SERVERS": uncached_binding}, {"DAG_TOOL_CACHE_TTL_S": 0}):
+            with self.subTest(overrides), override_settings(**overrides):
+                caches["tool_results"].clear()
+                self.run_step(FakeToolClient(echo_query))
+                client = FakeToolClient(echo_query)
+                self.run_step(client)
+                self.assertEqual(len(client.calls), 2)
+
+    def test_an_unreachable_cache_falls_back_to_the_server(self) -> None:
+        broken = AsyncMock(side_effect=RedisConnectionError("down"))
+        client = FakeToolClient(echo_query)
+        with patch.object(caches["tool_results"], "aget", broken), patch.object(caches["tool_results"], "aset", broken):
+            result = self.run_step(client)
+        self.assertEqual(len(client.calls), 2)
+        self.assertEqual(result.output[0]["result"], {"code": "NURSE"})
 
 
 class FakeStep(dag_steps.StepType):

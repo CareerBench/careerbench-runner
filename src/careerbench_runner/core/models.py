@@ -175,6 +175,18 @@ class ProviderKey(TimestampedModel):
         return self.provider
 
 
+class ToolServerBinding(TimestampedModel):
+    """A tool server's endpoint saved on the Explorer's Settings page; it replaces that server's
+    entry in ``JUDGE_TOOL_SERVERS`` (see ``core/provider_keys.py``). ``binding`` has the same
+    shape as one ``JUDGE_TOOL_SERVERS`` entry. Not in the admin: it holds secrets."""
+
+    server = models.CharField(max_length=128, unique=True)
+    binding = models.JSONField()
+
+    def __str__(self) -> str:
+        return self.server
+
+
 class ToolServerToken(TimestampedModel):
     """The current OAuth tokens of a tool server bound with ``oauth`` in ``JUDGE_TOOL_SERVERS``.
 

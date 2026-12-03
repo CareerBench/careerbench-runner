@@ -68,6 +68,32 @@ reused, so the current refresh token is kept in the database (`ToolServerToken`)
 one worker refreshes at a time. Configure a new refresh token and the runner starts over
 from it. Never use the configured refresh token anywhere else once the runner has used it.
 
+### Caching a tool's results
+
+A binding may list tools whose results `tool` steps can reuse:
+
+```json
+{
+  "occupation_reference": {
+    "url": "https://mcp.example.org/",
+    "authorization_token": "...",
+    "cache_tools": ["find_occupation", "related_occupations"]
+  }
+}
+```
+
+A `tool` step calling one of these keeps each result in Redis for `DAG_TOOL_CACHE_TTL_S`
+seconds (a day by default; `0` turns caching off), keyed by the server's URL, the tool and
+its arguments. The same call within that time, from any worker, any conversation or any run,
+is answered from the cache without reaching the server. Error results are never kept. If
+Redis can't be reached, the call goes to the server as usual. Caching applies only to `tool`
+steps; `llm` steps' calls go through Anthropic and are never cached.
+
+List only tools that read data and answer the same request the same way. A cached result is
+as old as the TTL allows, so after the server's data changes, either wait out the TTL or
+clear the cache (`manage.py shell -c "from django.core.cache import caches;
+caches['tool_results'].clear()"`) before comparing runs.
+
 ## How the runner calls them
 
 An `llm` step calls the tools it allows through Anthropic's MCP connector: the runner sends
@@ -79,10 +105,11 @@ without a pinned `model` runs on each judge slot's model, so give the eval its o
 
 A `tool` step is the opposite: the runner connects to the server itself, over MCP's
 streamable HTTP transport with the same live token as a bearer header, makes the calls in
-order, each over its own session, and stops at the first error. So the URL must be reachable
+order over one session, and stops at the first error. So the URL must be reachable
 from the runner's workers, and the step runs the same whatever the judge's provider.
 `DAG_TOOL_TIMEOUT_S` bounds each call. A call that fails in transport (a dropped connection,
-a protocol error) is tried up to `DAG_TOOL_MAX_ATTEMPTS` times, waiting
+a protocol error, a rate limit) closes the session and is tried again on a new one, up to
+`DAG_TOOL_MAX_ATTEMPTS` times, waiting
 `DAG_TOOL_RETRY_BACKOFF_S` before the second try and twice as long before each next one, up to
 `DAG_TOOL_RETRY_BACKOFF_MAX_S`; an error result from the tool itself is not retried. A
 `for_each` step waits `DAG_TOOL_CALL_PACE_S` between calls, so a rate-limited server isn't
@@ -96,7 +123,7 @@ flooded. The step's time limit covers every call, retry and wait; past it the st
   out the ones that can't run here.
 - **Recording.** Every call is kept on the result row in `tool_calls`, each
   `{step, server, tool, input, result, is_error}` with the result cut to 4,000
-  characters; the step that made it keeps the whole result for the steps after it.
+  characters, plus `cached: true` when the cache answered it; the step that made it keeps the whole result for the steps after it.
   `GET /api/retrieve-eval-run` returns the calls, and the run's `tool_servers` (each
   server's URL, never its token). The Explorer lists the calls under each result's
   reasoning, and a result's panel shows each one in full under its step.

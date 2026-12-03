@@ -59,8 +59,8 @@ verdict:
 - **Tool steps** name a `server`, one `tool` and its `arguments`. Each argument is a
   reference, a literal, or (with `for_each`) a template like `"{{title.query}}"` filled from
   the current item; a template that is only `{{...}}` keeps the value's type. `for_each:
-  {in: <reference to a list>, as: <name>}` makes one call per item, in order, each over its
-  own connection; an empty or null list makes no call. The output is the parsed result (JSON when
+  {in: <reference to a list>, as: <name>}` makes one call per item, in order, all over one
+  session; an empty or null list makes no call. The output is the parsed result (JSON when
   the tool returned JSON, else its text), or with `for_each` a list of `{item, result}`, so a
   later step can tell which result answers which item; `tool_results.<tool>` is the results
   alone, one per call. A call whose result is an error fails the step.
@@ -157,5 +157,6 @@ on a few conversations.
 | `DAG_TOOL_MAX_ATTEMPTS` | `3` | Attempts per tool-step MCP call on transport/protocol failures; soft `is_error` results are not retried. `1` disables retries |
 | `DAG_TOOL_RETRY_BACKOFF_S` | `1` | Initial backoff seconds before a tool-step MCP retry; doubles each attempt |
 | `DAG_TOOL_RETRY_BACKOFF_MAX_S` | `30` | Cap on that backoff |
-| `DAG_TOOL_CALL_PACE_S` | `0.5` | Seconds between the calls of a `for_each` tool step; `0` disables |
+| `DAG_TOOL_CALL_PACE_S` | `0.5` | Seconds between the calls of a `for_each` tool step that reach the server; `0` disables |
+| `DAG_TOOL_CACHE_TTL_S` | `86400` | Seconds a tool step's result is reused for the same call, for tools the server's binding lists in `cache_tools` ([Tool servers](tool-servers.md)); `0` disables |
 | `DAG_MAX_STEPS` | `20` | Most steps an `eval.yml` may declare |

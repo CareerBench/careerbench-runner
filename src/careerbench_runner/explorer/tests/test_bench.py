@@ -112,6 +112,17 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
         cards = bench_queries.browse_page("evals", QueryDict("sort=name")).cards
         self.assertEqual(cards[0].slug, "draft_eval")
 
+    def test_research_grounded_eval_reads_na_and_sorts_after_strong(self) -> None:
+        make_eval("strong_eval", labels={"confidence": "strong"})
+        make_eval("moderate_eval", labels={"confidence": "moderate"})
+        make_eval("grounded_next_step_recommendations")
+        cards = bench_queries.browse_page("evals", QueryDict("")).cards
+        slugs = [card.slug for card in cards]
+        self.assertEqual(slugs[:3], ["strong_eval", "grounded_next_step_recommendations", "moderate_eval"])
+        grounded = cards[1]
+        self.assertEqual(grounded.confidence_label, "N/A")
+        self.assertEqual(grounded.meter, [])
+
     def test_facet_counts_ignore_their_own_group(self) -> None:
         page = bench_queries.browse_page("evals", QueryDict("content_category=general"))
         topics = next(group for group in page.groups if group.dimension == "content_category")
@@ -202,18 +213,26 @@ class BenchDetailTests(StaffClientMixin, TestCase):
             "  career_pathways:\n"
             "    description: O@W occupation pathways.\n"
             "    tools:\n"
-            "      lookup_occupation: Public. Search occupation codes.\n"
-            "      eval_recommended_pathways: Public. Reference next-step list.\n",
+            "      lookup_occupation: Search occupation codes.\n"
+            "      eval_recommended_pathways: Reference next-step list.\n"
+            "      search_jobs: Search for jobs.\n",
             encoding="utf-8",
         )
+        steps = {
+            "judge": {"type": "llm", "tools": [{"server": "career_pathways", "allow": ["lookup_occupation"]}]},
+            "reference": {"type": "tool", "server": "career_pathways", "tool": "eval_recommended_pathways"},
+        }
         make_eval(
             "grounded_next_step_recommendations",
             judge_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"},
-            judge_body="# Rubric\n\n{{transcript}}\n",
+            judge_body="",
+            dag={"steps": steps, "verdict": {}},
         )
         with self.settings(CONTENT_PATH=str(root)):
             html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
         self.assertNotIn("Pending validation", html)
+        self.assertIn("N/A", html)
+        self.assertNotIn("search_jobs", html)
         self.assertIn("Research grounding", html)
         self.assertIn("STARs studies", html)
         self.assertIn("/docs/oaw/navigating-with-the-stars.pdf", html)

@@ -86,12 +86,12 @@ locally, the container environment in a deployment).
 | `PERSONA_LLM_PROVIDER` | `anthropic` | anthropic, or openrouter (PERSONA_ROLEPLAYING_LLM is then an OpenRouter model id) |
 | `PERSONA_ROLEPLAYING_LLM` | `claude-sonnet-4-6` | Model that plays the learner; a job's persona_llm override takes precedence |
 | `PERSONA_TEMPERATURE` | `0.7` | Persona sampling temperature |
-| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (`anthropic/*`) advisor turns; 0 sends prompts without cache hints |
 | `PERSONA_MAX_RETRIES` | `5` | Total attempts per persona LLM call; empty or cut-off replies are retried too, and every attempt is billed |
 | `PERSONA_BACKOFF_INITIAL_SECONDS` | `2.0` | Backoff start for provider 429s |
 | `PERSONA_BACKOFF_MAX_SECONDS` | `60.0` | Backoff cap |
 | `PERSONA_MAX_RETRY_AFTER_SECONDS` | `60.0` | Longest Retry-After honoured |
 | `MAX_MESSAGES_PER_TRANSCRIPT` | `40` | Messages (both sides) before a conversation stops with max_messages |
+| `GENERATION_PROMPT_CACHE` | `1` | Provider prompt caching for persona completions and Anthropic/OpenRouter (`anthropic/*`) advisor turns; 0 sends prompts without cache hints |
 
 ## Bench content
 
@@ -112,7 +112,7 @@ locally, the container environment in a deployment).
 | `JUDGE_BATCH_POLL_S` | `60` | Seconds between beat polls of open judge batches |
 | `JUDGE_PROMPT_CACHE` | `1` | Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints |
 | `OPENAI_PROMPT_CACHE_RETENTION` | *(empty)* | OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent |
-| `JUDGE_TOOL_SERVERS` | `{}` | JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). llm steps reach the server through Anthropic's MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can't be run |
+| `JUDGE_TOOL_SERVERS` | `{}` | JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic's MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can't be run |
 | `JUDGE_TOOL_MAX_CONTINUATIONS` | `5` | Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn) |
 | `EVAL_DISPATCH_SEQUENTIAL` | `0` | 1: enqueue sync-mode transcript×eval pairs as a Celery chain (one after another). Useful for debugging MCP/tool rate limits; leave off for normal throughput |
 
@@ -132,6 +132,7 @@ locally, the container environment in a deployment).
 | `DAG_TOOL_RETRY_BACKOFF_S` | `1.0` | Initial backoff seconds before retrying a failed tool-step MCP call; doubles each attempt |
 | `DAG_TOOL_RETRY_BACKOFF_MAX_S` | `30.0` | Cap on tool-step MCP retry backoff seconds |
 | `DAG_TOOL_CALL_PACE_S` | `0.5` | Seconds to wait between successive for_each MCP calls in a tool step (rate-limit pacing). 0 disables |
+| `DAG_TOOL_CACHE_TTL_S` | `86400` | Seconds a tool step's result stays in Redis for reuse by the same call (same server URL, tool and arguments), for tools a JUDGE_TOOL_SERVERS binding lists in cache_tools; error results are never kept. 0 disables |
 | `DAG_MAX_STEPS` | `20` | Most steps an eval.yml may declare |
 
 ## Documentation

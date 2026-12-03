@@ -46,6 +46,7 @@ DIMENSION_TITLES = {
 VALUE_LABELS = {
     "unspecified": "Not specified",
     "pending_validation": "Pending validation",
+    "not_applicable": "N/A",
     "cover_letter": "Cover letter",
     "job_search": "Job search",
     "safety_and_trust": "Safety and trust",
@@ -56,7 +57,9 @@ TITLE_CASE_DIMENSIONS = frozenset({"region"})
 
 # Values of ordered dimensions, most important first (used for sorting cards).
 VALUE_ORDER = {
-    "confidence": ["strong", "moderate", "directional", "pending_validation"],
+    # not_applicable: grounded in partner research, so kappa doesn't apply; it sorts with the
+    # trusted evals rather than with the unvalidated ones.
+    "confidence": ["strong", "not_applicable", "moderate", "directional", "pending_validation"],
     "journey_stage": ["explore", "prepare", "get_the_job", "grow_on_the_job"],
     "realism": [
         "solo_validated_high",

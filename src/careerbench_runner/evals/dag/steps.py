@@ -16,15 +16,19 @@ A step type turns ``(step, inputs, run context)`` into a ``StepResult``. The thr
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import logging
 import threading
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
 from typing import Any, ClassVar
 
 from asgiref.sync import sync_to_async
 from django.conf import settings
+from django.core.cache import caches
 from jsonschema import Draft202012Validator
+from redis.exceptions import RedisError
 
 from careerbench_runner.evals.dag.refs import TEMPLATE, as_text, render, walk
 from careerbench_runner.evals.dag.spec import Step
@@ -371,20 +375,57 @@ def tool_step_time_limit(n_calls: int) -> float:
     return (per_call + backoff) * n_calls + pacing
 
 
-async def call_tool_with_retries(step: Step, server: dict[str, Any], arguments: dict[str, Any]) -> Any:
-    """One MCP call; retries transport/protocol failures with exponential backoff.
+class ToolSession:
+    """One MCP session shared by a tool step's calls, opened on first use and reopened after a failure.
 
-    Soft tool errors (``result.is_error``) are returned as-is and not retried. Each attempt
-    uses its own session so a broken transport does not poison later tries.
+    Opening a session costs the server several requests of its own (initialize, the event stream,
+    the closing delete), so a session per call multiplies the load on a rate-limited server.
+    """
+
+    def __init__(self, server: dict[str, Any]) -> None:
+        self.server = server
+        self.stack: AsyncExitStack | None = None
+        self.client: Any = None
+
+    async def connected(self) -> Any:
+        if self.client is not None:
+            return self.client
+        stack = AsyncExitStack()
+        client = await stack.enter_async_context(open_tool_client(self.server))
+        self.stack = stack
+        self.client = client
+        return client
+
+    async def close(self) -> None:
+        stack = self.stack
+        self.stack = None
+        self.client = None
+        if stack is None:
+            return
+        try:
+            await stack.aclose()
+        # Closing a session whose transport already broke raises whatever broke it (often an
+        # ExceptionGroup); the failure that matters was already raised by the call.
+        except Exception as exc:
+            logger.debug("closing a broken MCP session failed: %r", exc)
+
+
+async def call_tool_with_retries(step: Step, session: ToolSession, arguments: dict[str, Any]) -> Any:
+    """One MCP call on the step's session; retries transport/protocol failures with exponential backoff.
+
+    Soft tool errors (``result.is_error``) are returned as-is and not retried. A failed attempt
+    closes the session, so the retry (and every later call) gets a fresh one rather than a
+    broken transport.
     """
     attempts = tool_retry_attempts()
     last_exc: BaseException | None = None
     for attempt in range(attempts):
         try:
-            async with open_tool_client(server) as client:
-                return await client.call_tool(step.tool, arguments)
+            client = await session.connected()
+            return await client.call_tool(step.tool, arguments)
         except Exception as exc:
             last_exc = exc
+            await session.close()
             if attempt + 1 >= attempts:
                 break
             delay = tool_retry_delay(attempt)
@@ -402,24 +443,79 @@ async def call_tool_with_retries(step: Step, server: dict[str, Any], arguments: 
     raise last_exc
 
 
+class ToolResultCache:
+    """Tool results kept in Redis for tools the server's binding lists in ``cache_tools``.
+
+    A hit answers the call without contacting the server. Keys hold the server's URL, the tool and
+    the arguments (never the token), so a binding pointed at another endpoint starts empty.
+    """
+
+    def __init__(self, step: Step, server: dict[str, Any]) -> None:
+        binding = settings.JUDGE_TOOL_SERVERS.get(step.server) or {}
+        cache_tools = binding.get("cache_tools") or []
+        self.ttl_s = int(settings.DAG_TOOL_CACHE_TTL_S)
+        self.enabled = self.ttl_s > 0 and step.tool in cache_tools
+        self.url = server["url"]
+        self.tool = step.tool
+
+    def key(self, arguments: dict[str, Any]) -> str:
+        request = json.dumps({"url": self.url, "tool": self.tool, "arguments": arguments}, sort_keys=True)
+        return hashlib.sha256(request.encode()).hexdigest()
+
+    async def get(self, arguments: dict[str, Any]) -> dict[str, Any] | None:
+        """``{text, parsed}`` of an earlier call with these arguments, or None."""
+        if not self.enabled:
+            return None
+        try:
+            return await caches["tool_results"].aget(self.key(arguments))
+        except RedisError as exc:
+            logger.warning("tool result cache unavailable, calling %s: %r", self.tool, exc)
+            return None
+
+    async def put(self, arguments: dict[str, Any], text: str, parsed: Any) -> None:
+        if not self.enabled:
+            return
+        try:
+            await caches["tool_results"].aset(self.key(arguments), {"text": text, "parsed": parsed}, self.ttl_s)
+        except RedisError as exc:
+            logger.warning("tool result cache unavailable, not keeping %s result: %r", self.tool, exc)
+
+
 async def make_tool_calls(step: Step, server: dict[str, Any], planned: list[tuple[Any, dict[str, Any]]],
                           calls: list[dict[str, Any]], results: list[Any]) -> None:
-    """Every planned call in order, stopping at the first error result.
+    """Every planned call in order over one MCP session, stopping at the first error result.
 
     Fills ``calls`` and ``results`` as it goes, so a failure part-way keeps the calls already made.
-    A short pause between successful calls reduces MCP -32603 rate-limit failures on large for_each.
+    A call the cache answers is recorded with ``cached: true`` and never reaches the server; the
+    session opens only when a call does. A short pause between calls to the server reduces MCP
+    -32603 rate-limit failures on large for_each.
     """
     pace_s = max(0.0, float(getattr(settings, "DAG_TOOL_CALL_PACE_S", 0.0) or 0.0))
-    for index, (_item, arguments) in enumerate(planned):
-        if index > 0 and pace_s > 0:
-            await asyncio.sleep(pace_s)
-        result = await call_tool_with_retries(step, server, arguments)
-        text = "\n".join(tool_result_texts(result))
-        is_error = bool(result.is_error)
-        calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
-        if is_error:
-            return
-        results.append(parse_tool_result(result))
+    cache = ToolResultCache(step, server)
+    session = ToolSession(server)
+    calls_to_server = 0
+    try:
+        for _item, arguments in planned:
+            hit = await cache.get(arguments)
+            if hit is not None:
+                calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": hit["text"],
+                              "is_error": False, "cached": True})
+                results.append(hit["parsed"])
+                continue
+            if calls_to_server > 0 and pace_s > 0:
+                await asyncio.sleep(pace_s)
+            calls_to_server += 1
+            result = await call_tool_with_retries(step, session, arguments)
+            text = "\n".join(tool_result_texts(result))
+            is_error = bool(result.is_error)
+            calls.append({"server": step.server, "tool": step.tool, "input": arguments, "result": text, "is_error": is_error})
+            if is_error:
+                return
+            parsed = parse_tool_result(result)
+            results.append(parsed)
+            await cache.put(arguments, text, parsed)
+    finally:
+        await session.close()
 
 
 @registry.register

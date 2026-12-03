@@ -34,6 +34,7 @@ from careerbench_runner.content.models import (
     Persona,
     without_demo,
 )
+from careerbench_runner.evals import tool_servers
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +127,9 @@ EVAL_DEFAULT_SORT = "confidence"
 
 CONFIDENCE_LEVELS = {"pending_validation": 0, "directional": 1, "moderate": 2, "strong": 3}
 
+# Research-grounded evals (RESEARCH_GROUNDED_EVALS) aren't scored by kappa at all.
+CONFIDENCE_NOT_APPLICABLE = "not_applicable"
+
 # The bands follow the content repo's rule (see content_labels.confidence_band). The
 # confidence card's tick marks where strong starts.
 KAPPA_STRONG_MIN = content_labels.KAPPA_STRONG_MIN
@@ -147,6 +151,10 @@ CONFIDENCE_EXPLANATIONS = {
         "This judge hasn't been compared with expert labels yet, so there is no agreement score. "
         "Treat its verdicts as provisional."
     ),
+    CONFIDENCE_NOT_APPLICABLE: (
+        "This criterion is grounded in Opportunity@Work's career-pathway research and checked against their "
+        "live pathway data, not against expert labels, so an agreement score doesn't apply."
+    ),
 }
 
 PROVIDER_NAMES = {"anthropic": "Anthropic", "openai": "OpenAI", "openrouter": "OpenRouter", "google": "Google"}
@@ -159,33 +167,37 @@ SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
 
-# Evals grounded in partner research instead of Cohen's kappa. The detail page
-# shows study PDFs and MCP tool signatures from the content repo's tool_servers.yml.
+# Evals grounded in partner research instead of Cohen's kappa. Their confidence reads N/A, and
+# the detail page shows study PDFs and the MCP tools the eval calls, described by the content
+# repo's tool_servers.yml.
+OAW_GROUNDING: dict[str, Any] = {
+    "tool_servers": ["career_pathways"],
+    "studies": [
+        {
+            "title": "Navigating with the STARs",
+            "subtitle": "Reimagining Equitable Pathways to Mobility",
+            "href": "/docs/oaw/navigating-with-the-stars.pdf",
+        },
+        {
+            "title": "Reach for the STARs (2026)",
+            "subtitle": "Skills and Economic Mobility in the AI Economy",
+            "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
+        },
+        {
+            "title": "Skills, degrees, and labor market inequality",
+            "subtitle": "Blair, Debroy, and Heck",
+            "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
+        },
+    ],
+    "grounding_note": (
+        "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
+        "Cohen's κ judge validation. The studies below support the framework and scoring rules."
+    ),
+}
+
 RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
-    "grounded_next_step_recommendations": {
-        "tool_servers": ["career_pathways"],
-        "studies": [
-            {
-                "title": "Navigating with the STARs",
-                "subtitle": "Reimagining Equitable Pathways to Mobility",
-                "href": "/docs/oaw/navigating-with-the-stars.pdf",
-            },
-            {
-                "title": "Reach for the STARs (2026)",
-                "subtitle": "Skills and Economic Mobility in the AI Economy",
-                "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
-            },
-            {
-                "title": "Skills, degrees, and labor market inequality",
-                "subtitle": "Blair, Debroy, and Heck",
-                "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
-            },
-        ],
-        "grounding_note": (
-            "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
-            "Cohen's κ judge validation. The studies below support the framework and scoring rules."
-        ),
-    },
+    "grounded_next_step_recommendations": OAW_GROUNDING,
+    "grounded_next_step_recommendations_dag": OAW_GROUNDING,
 }
 
 
@@ -264,7 +276,12 @@ def confidence_band(stats: Mapping[str, Any] | None) -> str:
 
 
 def eval_confidence(eval_definition: EvalDefinition) -> str:
-    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing."""
+    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing.
+
+    Research-grounded evals have no kappa to band, so they read N/A whatever the loader stored.
+    """
+    if eval_definition.slug in RESEARCH_GROUNDED_EVALS:
+        return CONFIDENCE_NOT_APPLICABLE
     labelled = content_labels.label_values(eval_definition.labels or {}, "confidence")
     if labelled:
         return labelled[0]
@@ -272,6 +289,9 @@ def eval_confidence(eval_definition: EvalDefinition) -> str:
 
 
 def confidence_meter(level: str) -> list[bool]:
+    # An empty three-tick meter would read as "no confidence", so N/A shows none.
+    if level == CONFIDENCE_NOT_APPLICABLE:
+        return []
     filled = CONFIDENCE_LEVELS.get(level, 0)
     return [index < filled for index in range(3)]
 
@@ -917,7 +937,7 @@ def confidence_card(eval_definition: EvalDefinition, level: str) -> ConfidenceCa
         explanation=CONFIDENCE_EXPLANATIONS.get(level, ""),
     )
     stats = eval_definition.validation_stats
-    if not stats:
+    if not stats or level == CONFIDENCE_NOT_APPLICABLE:
         return card
 
     card.kappa = stats.get("cohens_kappa")
@@ -1002,8 +1022,8 @@ def load_tool_servers_catalog() -> dict[str, Any]:
     return servers
 
 
-def research_grounding_for(slug: str) -> ResearchGrounding | None:
-    spec = RESEARCH_GROUNDED_EVALS.get(slug)
+def research_grounding_for(eval_definition: EvalDefinition) -> ResearchGrounding | None:
+    spec = RESEARCH_GROUNDED_EVALS.get(eval_definition.slug)
     if not spec:
         return None
 
@@ -1018,11 +1038,15 @@ def research_grounding_for(slug: str) -> ResearchGrounding | None:
         )
 
     catalog = load_tool_servers_catalog()
+    called = tool_servers.called_tools(eval_definition)
     servers: list[McpServer] = []
     for server_name in spec.get("tool_servers") or []:
         entry = catalog.get(server_name) or {}
+        called_here = called.get(server_name, set())
         tools = []
         for tool_name, description in (entry.get("tools") or {}).items():
+            if tool_name not in called_here:
+                continue
             tools.append(McpTool(name=str(tool_name), description=str(description).strip()))
         servers.append(
             McpServer(
@@ -1049,11 +1073,7 @@ def eval_page(slug: str) -> EvalPage:
     gate = None
     if eval_definition.applicability_body:
         gate = render_prompt(eval_definition.applicability_body, anchor_prefix="gate-")
-    research = research_grounding_for(slug)
-    labels_for_page = dict(card.labels)
-    if research:
-        # Research-grounded evals skip kappa; don't show Pending validation in Labels.
-        labels_for_page.pop("confidence", None)
+    research = research_grounding_for(eval_definition)
     goals = goals_for_eval(card)
     topics = topics_of(card)
     # A general eval applies to every goal, so its list is the whole Goals page.
@@ -1074,7 +1094,7 @@ def eval_page(slug: str) -> EvalPage:
         judges=judges,
         prompt=render_prompt(eval_definition.judge_body),
         gate=gate,
-        labels=label_links(eval_kind(eval_definition), labels_for_page),
+        labels=label_links(eval_kind(eval_definition), card.labels),
         goals=goals[:RELATED_LIST_LIMIT],
         goal_count=len(goals),
         goals_url=browse_url(KIND_GOALS, goal_filter),

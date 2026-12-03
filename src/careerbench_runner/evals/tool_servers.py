@@ -31,6 +31,19 @@ def eval_server_names(eval_definition) -> list[str]:
     return list(dict.fromkeys(names))
 
 
+def called_tools(eval_definition) -> dict[str, set[str]]:
+    """``{server: tools}`` the eval's llm steps may call and its tool steps call."""
+    called: dict[str, set[str]] = {}
+    for step in ((getattr(eval_definition, "dag", None) or {}).get("steps") or {}).values():
+        for entry in step.get("tools") or []:
+            server = str(entry["server"])
+            called.setdefault(server, set()).update(str(tool) for tool in entry.get("allow") or [])
+        if step.get("type") == "tool" and step.get("server") and step.get("tool"):
+            server = str(step["server"])
+            called.setdefault(server, set()).add(str(step["tool"]))
+    return called
+
+
 def dag_problem(eval_definition, slots: list[dict[str, Any]] | None = None) -> str | None:
     """Why this deployment can't run a DAG eval (``slots``: the judge slots, when known), or None."""
     from careerbench_runner.evals.dag.spec import SpecError, parse_spec
