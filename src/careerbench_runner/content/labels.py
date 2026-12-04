@@ -75,11 +75,13 @@ VALUE_ORDER = {
 
 # Judge confidence, by the content repo's rule (evals/README.md#how-confidence-is-computed).
 # Cohen's kappa between a judge and expert labels on the test set sets a band. An eval with an
-# applicability gate takes the lower of its judge's band and its gate's band. The content repo
-# doesn't store the band, so the loader computes it (see ``loader.eval_labels``).
+# applicability gate takes the lower of its judge's band and its gate's band. An eval with
+# ``research_grounding`` is ``not_applicable`` instead. The content repo doesn't store the band,
+# so the loader computes it (see ``loader.eval_labels``).
 KAPPA_STRONG_MIN = 0.6
 KAPPA_MODERATE_MIN = 0.4
 CONFIDENCE_PENDING = "pending_validation"
+CONFIDENCE_NOT_APPLICABLE = "not_applicable"
 
 
 def confidence_band(stats: Mapping[str, Any] | None) -> str:
@@ -100,11 +102,14 @@ def eval_confidence_band(
     judge_stats: Mapping[str, Any] | None,
     applicability_stats: Mapping[str, Any] | None,
     has_applicability: bool,
+    research_grounding: str | None = None,
 ) -> str:
-    """The eval's band: the judge's, or the gate's when the gate's is lower.
+    """The eval's band: N/A when research-grounded, else the judge's, or the gate's when lower.
 
     A gate with no ``validation_stats`` counts as pending validation.
     """
+    if research_grounding:
+        return CONFIDENCE_NOT_APPLICABLE
     bands = [confidence_band(judge_stats)]
     if has_applicability:
         bands.append(confidence_band(applicability_stats))

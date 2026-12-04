@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import re
-import tempfile
 import uuid
-from pathlib import Path
 
 from django.http import QueryDict
 from django.test import SimpleTestCase, TestCase, override_settings
@@ -115,7 +113,11 @@ class BenchBrowseTests(StaffClientMixin, TestCase):
     def test_research_grounded_eval_reads_na_and_sorts_after_strong(self) -> None:
         make_eval("strong_eval", labels={"confidence": "strong"})
         make_eval("moderate_eval", labels={"confidence": "moderate"})
-        make_eval("grounded_next_step_recommendations")
+        make_eval(
+            "grounded_next_step_recommendations",
+            labels={"confidence": "not_applicable"},
+            research_grounding="oaw_stars",
+        )
         cards = bench_queries.browse_page("evals", QueryDict("")).cards
         slugs = [card.slug for card in cards]
         self.assertEqual(slugs[:3], ["strong_eval", "grounded_next_step_recommendations", "moderate_eval"])
@@ -204,44 +206,84 @@ class BenchDetailTests(StaffClientMixin, TestCase):
         self.assertIn("left: 57.0%; width: 43.0%;", html)
         self.assertIn('href="#gate-gate"', html)
 
-    def test_research_grounded_eval_shows_studies_and_mcp_tools(self) -> None:
-        root = Path(tempfile.mkdtemp())
-        schema = root / "evals" / "_schemas" / "content"
-        schema.mkdir(parents=True)
-        (schema / "tool_servers.yml").write_text(
-            "servers:\n"
-            "  career_pathways:\n"
-            "    description: O@W occupation pathways.\n"
-            "    tools:\n"
-            "      lookup_occupation: Search occupation codes.\n"
-            "      eval_recommended_pathways: Reference next-step list.\n"
-            "      search_jobs: Search for jobs.\n",
-            encoding="utf-8",
-        )
+    def make_grounded_eval(self) -> None:
         steps = {
             "judge": {"type": "llm", "tools": [{"server": "career_pathways", "allow": ["lookup_occupation"]}]},
             "reference": {"type": "tool", "server": "career_pathways", "tool": "eval_recommended_pathways"},
         }
         make_eval(
             "grounded_next_step_recommendations",
+            labels={"confidence": "not_applicable"},
+            research_grounding="oaw_stars",
             judge_config={"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"},
             judge_body="",
             dag={"steps": steps, "verdict": {}},
         )
-        with self.settings(CONTENT_PATH=str(root)):
-            html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
+
+    def research_vocabularies(self, tool_servers: dict | None = None) -> dict:
+        sources = {
+            "oaw_stars": {
+                "heading": "STARs studies",
+                "note": "Grounded in Opportunity@Work's STARs pathway research.",
+                "studies": [
+                    {
+                        "title": "Navigating with the STARs",
+                        "subtitle": "Reimagining Equitable Pathways to Mobility",
+                        "href": "https://www.opportunityatwork.org/topics/reports/navigating-with-the-stars",
+                    },
+                    {
+                        "title": "Reach for the STARs (2026)",
+                        "subtitle": "Skills and Economic Mobility in the AI Economy",
+                        "href": "https://www.opportunityatwork.org/topics/reports/reach-for-the-stars",
+                    },
+                ],
+                "position": 0,
+            }
+        }
+        vocabularies = {"research_sources": sources}
+        if tool_servers is not None:
+            vocabularies["tool_servers"] = tool_servers
+        return vocabularies
+
+    def test_research_grounded_eval_shows_studies_and_mcp_tools(self) -> None:
+        tool_servers = {
+            "career_pathways": {
+                "description": "O@W occupation pathways.",
+                "tools": {
+                    "lookup_occupation": "Search occupation codes.",
+                    "eval_recommended_pathways": "Reference next-step list.",
+                    "search_jobs": "Search for jobs.",
+                },
+                "position": 0,
+                "tool_order": ["lookup_occupation", "eval_recommended_pathways", "search_jobs"],
+            }
+        }
+        ContentSnapshot.objects.create(commit="3f2a91c0", vocabularies=self.research_vocabularies(tool_servers))
+        self.make_grounded_eval()
+        html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
         self.assertNotIn("Pending validation", html)
         self.assertIn("N/A", html)
         self.assertNotIn("search_jobs", html)
         self.assertIn("Research grounding", html)
         self.assertIn("STARs studies", html)
-        self.assertIn("/docs/oaw/navigating-with-the-stars.pdf", html)
-        self.assertIn("/docs/oaw/reach-for-the-stars-2026.pdf", html)
+        self.assertIn("https://www.opportunityatwork.org/topics/reports/navigating-with-the-stars", html)
+        self.assertIn("https://www.opportunityatwork.org/topics/reports/reach-for-the-stars", html)
         self.assertIn("MCP tools", html)
+        self.assertIn("career_pathways", html)
+        self.assertIn("O@W occupation pathways.", html)
+        self.assertIn("Search occupation codes.", html)
+        card = html[html.index('aria-label="MCP tools"'):]
+        self.assertLess(card.index("lookup_occupation"), card.index("eval_recommended_pathways"))
+        self.assertIn("claude-opus-5-5", html)
+
+    def test_mcp_tools_card_lists_the_eval_s_tools_before_a_load_describes_them(self) -> None:
+        ContentSnapshot.objects.create(commit="3f2a91c0", vocabularies=self.research_vocabularies())
+        self.make_grounded_eval()
+        html = self.client.get("/bench/evals/grounded_next_step_recommendations/").content.decode()
         self.assertIn("career_pathways", html)
         self.assertIn("lookup_occupation", html)
         self.assertIn("eval_recommended_pathways", html)
-        self.assertIn("claude-opus-5-5", html)
+        self.assertNotIn("No tools listed for this server.", html)
 
     def test_persona_page_shows_batch_realism(self) -> None:
         persona = make_persona("graded", labels={"realism": "batch_validated_medium"})

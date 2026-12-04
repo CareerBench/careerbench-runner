@@ -21,7 +21,7 @@ REF = re.compile(r"^(transcript|steps\.([a-z0-9_]+)\.(output|tool_results)(?:\.(
 TEMPLATE = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_.]*)\s*\}\}")
 LOOP_NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 RESERVED_LOOP_NAMES = ("transcript", "steps", "input")
-METADATA_KEYS = ("id", "name", "description", "status", "judge_config", "validation_stats")
+METADATA_KEYS = ("id", "name", "description", "status", "judge_config", "validation_stats", "research_grounding")
 STORED_KEYS = ("type", "needs", "when", "input", "model", "effort", "tools", "server", "tool", "arguments", "for_each")
 
 

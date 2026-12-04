@@ -145,6 +145,47 @@ def read_vocabulary(path: Path) -> dict[str, Any]:
     return dimensions
 
 
+def read_tool_servers(path: Path) -> dict[str, Any]:
+    """The ``servers`` mapping of ``tool_servers.yml``, or empty when the file is missing or malformed."""
+    if not path.exists():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError:
+        logger.exception("Failed reading tool servers at %s", path)
+        return {}
+    servers = data.get("servers") if isinstance(data, dict) else None
+    if not isinstance(servers, dict):
+        return {}
+    # Postgres jsonb reorders object keys, so record the file's order explicitly.
+    for position, spec in enumerate(servers.values()):
+        if not isinstance(spec, dict):
+            continue
+        spec["position"] = position
+        spec["tool_order"] = list(spec.get("tools") or {})
+    return servers
+
+
+def read_research_sources(path: Path) -> dict[str, Any]:
+    """The ``sources`` mapping of ``research_sources.yml``, or empty when the file is missing or malformed."""
+    if not path.exists():
+        return {}
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError:
+        logger.exception("Failed reading research sources at %s", path)
+        return {}
+    sources = data.get("sources") if isinstance(data, dict) else None
+    if not isinstance(sources, dict):
+        return {}
+    # Postgres jsonb reorders object keys, so record the file's order explicitly.
+    for position, spec in enumerate(sources.values()):
+        if not isinstance(spec, dict):
+            continue
+        spec["position"] = position
+    return sources
+
+
 def read_applicability(path: Path) -> tuple[str, dict[str, Any]]:
     """The gate prompt and its frontmatter; the frontmatter (its own judge_config) is not part of the prompt."""
     if not path.exists():
@@ -168,19 +209,30 @@ def content_status(meta: dict[str, Any]) -> str:
     return ContentStatus.PROPOSED
 
 
+def research_grounding_id(meta: dict[str, Any]) -> str:
+    """The source id from ``research_grounding``, or empty when unset or blank."""
+    value = meta.get("research_grounding")
+    if not isinstance(value, str):
+        return ""
+    return value.strip()
+
+
 def eval_labels(labels: dict[str, Any], judge_meta: dict[str, Any], applicability_path: Path) -> dict[str, Any]:
     """The eval's labels from eval_labels.yml, plus its ``confidence`` band.
 
-    The content repo doesn't store confidence. It follows from the ``validation_stats`` of
-    the judge and of the applicability gate. Adding it here lets the Explorer filter and
-    sort by it like any other label.
+    The content repo doesn't store confidence. It follows from ``research_grounding`` or from
+    the ``validation_stats`` of the judge and of the applicability gate. Adding it here lets
+    the Explorer filter and sort by it like any other label.
     """
     has_applicability = applicability_path.exists()
     applicability_stats = None
     if has_applicability:
         applicability_stats = frontmatter.load(applicability_path).metadata.get("validation_stats")
     confidence = content_labels.eval_confidence_band(
-        judge_meta.get("validation_stats"), applicability_stats, has_applicability
+        judge_meta.get("validation_stats"),
+        applicability_stats,
+        has_applicability,
+        research_grounding=research_grounding_id(judge_meta) or None,
     )
     return {**labels, "confidence": confidence}
 
@@ -279,6 +331,10 @@ class ContentLoader:
         # Candidate personas and goals use the bench vocabularies; candidate evals have their own themes.
         candidate_eval_vocabulary = self.content_root / CANDIDATES_DIR / "evals" / "_schemas" / "content" / "labels.yml"
         vocabularies["candidate_evals"] = read_vocabulary(candidate_eval_vocabulary)
+        tool_servers_file = self.content_root / "evals" / "_schemas" / "content" / "tool_servers.yml"
+        vocabularies["tool_servers"] = read_tool_servers(tool_servers_file)
+        research_sources_file = self.content_root / "evals" / "_schemas" / "content" / "research_sources.yml"
+        vocabularies["research_sources"] = read_research_sources(research_sources_file)
         ContentSnapshot.objects.create(commit=commit, branch=branch, vocabularies=vocabularies)
         return result
 
@@ -371,6 +427,7 @@ class ContentLoader:
                     "labels": eval_labels(labels.get(item_dir.name, {}), meta, item_dir / "applicability.md"),
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
+                    "research_grounding": research_grounding_id(meta),
                     "judge_body": post.content.strip(),
                     "applicability_body": applicability_body,
                     "applicability_judge_config": applicability_meta.get("judge_config"),
@@ -404,6 +461,7 @@ class ContentLoader:
                 "labels": eval_labels(labels.get(item_dir.name, {}), meta, item_dir / "applicability.md"),
                 "judge_config": meta.get("judge_config"),
                 "validation_stats": meta.get("validation_stats"),
+                "research_grounding": research_grounding_id(meta),
                 "judge_body": "",
                 "applicability_body": "",
                 "applicability_judge_config": None,

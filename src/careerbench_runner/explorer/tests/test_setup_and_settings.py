@@ -243,15 +243,17 @@ class ProviderKeyTests(AdminClientMixin, TestCase):
 class ToolServerTests(AdminClientMixin, TestCase):
     def setUp(self) -> None:
         super().setUp()
-        content = Path(tempfile.mkdtemp())
-        schema = content / "evals" / "_schemas" / "content"
-        schema.mkdir(parents=True)
-        (schema / "tool_servers.yml").write_text(
-            "servers:\n  career_pathways:\n    description: O@W occupation pathways.\n"
-            "    default_url: https://mcp.default.example.org/\n    tools: {}\n",
-            encoding="utf-8",
-        )
-        self.enterContext(override_settings(CONTENT_PATH=str(content), JUDGE_TOOL_SERVERS={}))
+        tool_servers = {
+            "career_pathways": {
+                "description": "O@W occupation pathways.",
+                "default_url": "https://mcp.default.example.org/",
+                "tools": {},
+                "position": 0,
+                "tool_order": [],
+            }
+        }
+        ContentSnapshot.objects.create(commit="3f2a91c0", vocabularies={"tool_servers": tool_servers})
+        self.enterContext(override_settings(JUDGE_TOOL_SERVERS={}))
         # .env bindings come from settings.CAREERBENCH, which override_settings doesn't reach,
         # so stand them in here rather than depend on the machine's own .env.
         self.env = {}

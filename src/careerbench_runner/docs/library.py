@@ -1,11 +1,11 @@
 """The documentation library: Markdown pages and Excalidraw diagrams from folders.
 
 Each root (``DOCS_ROOTS``; the repo's ``docs/`` by default) holds a ``nav.yaml``,
-Markdown pages, ``diagrams/*.excalidraw``, and optional ``oaw/*.pdf`` assets.
-The navs are merged in order, so a deployment that installs extra apps can add
-their documentation beneath the product's by appending a folder. Pages render at
-request time and are cached by file modification time, so the docs a deployment
-serves always describe the code it runs, with no build step.
+Markdown pages and ``diagrams/*.excalidraw``. The navs are merged in order, so a
+deployment that installs extra apps can add their documentation beneath the
+product's by appending a folder. Pages render at request time and are cached by
+file modification time, so the docs a deployment serves always describe the code
+it runs, with no build step.
 
 Markdown extras:
 
@@ -150,16 +150,6 @@ class DocsLibrary:
             p.stem for root in self.roots if (root / "diagrams").is_dir() for p in (root / "diagrams").glob("*.excalidraw")
         }
         return sorted(names)
-
-    def oaw_asset(self, name: str) -> Path | None:
-        """A file under ``oaw/`` in a docs root (e.g. a STARs study PDF)."""
-        if not re.fullmatch(r"[A-Za-z0-9_.-]+\.pdf", name):
-            return None
-        for root in self.roots:
-            path = root / "oaw" / name
-            if path.is_file():
-                return path
-        return None
 
     # ── rendering ────────────────────────────────────────────────────────────
 

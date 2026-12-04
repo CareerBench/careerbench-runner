@@ -120,6 +120,15 @@ class EvalDefinition(UUIDModel, TimestampedModel):
         help_text="The eval's own judge (single, majority_vote or panel) from judge.md frontmatter. Null: the deployment's JUDGE_PANEL.",
     )
     validation_stats = models.JSONField(null=True, blank=True, help_text="Agreement with expert labels, from judge.md frontmatter.")
+    research_grounding = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        help_text=(
+            "A source id from evals/_schemas/content/research_sources.yml. When set, confidence is "
+            "not_applicable and the Explorer shows that source's studies."
+        ),
+    )
     judge_body = models.TextField()
     applicability_body = models.TextField(blank=True, default="")
     applicability_judge_config = models.JSONField(
@@ -183,7 +192,10 @@ class ContentSnapshot(models.Model):
     """One row per content load: which commit is loaded and the label vocabularies it ships.
 
     Only the latest row is read. ``vocabularies`` maps ``personas``, ``goals`` and ``evals`` to the
-    ``dimensions`` block of that kind's ``_schemas/content/labels.yml`` (empty when the file is missing).
+    ``dimensions`` block of that kind's ``_schemas/content/labels.yml`` (empty when the file is missing),
+    ``tool_servers`` to the ``servers`` of ``evals/_schemas/content/tool_servers.yml``, and
+    ``research_sources`` to the ``sources`` of ``evals/_schemas/content/research_sources.yml``: kept
+    here because a deployment has no content checkout to read them from after the load.
     """
 
     commit = models.CharField(max_length=64)
