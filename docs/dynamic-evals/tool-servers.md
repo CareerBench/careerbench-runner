@@ -32,8 +32,16 @@ Later steps read what a tool returned with `steps.<id>.tool_results.<tool>`
 ## Declaring and binding a server
 
 The content repo declares each server and its tools in
-`evals/_schemas/content/tool_servers.yml`, but never says where a server runs. The
-deployment binds each name to an endpoint in `JUDGE_TOOL_SERVERS`:
+`evals/_schemas/content/tool_servers.yml`, but never says where a server runs. Each
+content load stores that file's servers with the loaded version (`ContentSnapshot`), since
+a deployed runner keeps no content checkout after the load. The Settings page lists one row
+per stored server, its URL pre-filled from the server's optional `default_url`, and an eval
+page describes the tools that eval's own steps call. Both show what the latest load stored,
+so load the content again after `tool_servers.yml` changes.
+
+The deployment binds each name to an endpoint, either on the Settings page (step 3, Tool
+servers: a URL and API key, which replace that server's `.env` entry) or in
+`JUDGE_TOOL_SERVERS`:
 
 ```json
 {

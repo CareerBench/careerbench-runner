@@ -8,17 +8,14 @@ from __future__ import annotations
 
 import html
 import json
-import logging
 import re
 import zlib
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 from urllib.parse import urlencode
 
 import markdown
-import yaml
 from django.conf import settings
 from django.db.models import Model
 from django.http import Http404, QueryDict
@@ -35,8 +32,6 @@ from careerbench_runner.content.models import (
     without_demo,
 )
 from careerbench_runner.evals import tool_servers
-
-logger = logging.getLogger(__name__)
 
 KIND_EVALS = "evals"
 KIND_DYNAMIC_EVALS = "dynamic_evals"  # evals declared as steps: their own catalogue, with the evals' labels
@@ -127,8 +122,8 @@ EVAL_DEFAULT_SORT = "confidence"
 
 CONFIDENCE_LEVELS = {"pending_validation": 0, "directional": 1, "moderate": 2, "strong": 3}
 
-# Research-grounded evals (RESEARCH_GROUNDED_EVALS) aren't scored by kappa at all.
-CONFIDENCE_NOT_APPLICABLE = "not_applicable"
+# Research-grounded evals (``research_grounding`` on the eval) aren't scored by kappa at all.
+CONFIDENCE_NOT_APPLICABLE = content_labels.CONFIDENCE_NOT_APPLICABLE
 
 # The bands follow the content repo's rule (see content_labels.confidence_band). The
 # confidence card's tick marks where strong starts.
@@ -152,8 +147,8 @@ CONFIDENCE_EXPLANATIONS = {
         "Treat its verdicts as provisional."
     ),
     CONFIDENCE_NOT_APPLICABLE: (
-        "This criterion is grounded in Opportunity@Work's career-pathway research and checked against their "
-        "live pathway data, not against expert labels, so an agreement score doesn't apply."
+        "This criterion is grounded in partner research rather than agreement with expert labels, "
+        "so an agreement score doesn't apply."
     ),
 }
 
@@ -166,40 +161,6 @@ AVATAR_TINTS = 5
 SIMILAR_PERSONA_DIMENSIONS = ["engagement_style", "career_stage"]
 
 RELATED_LIST_LIMIT = 8
-
-# Evals grounded in partner research instead of Cohen's kappa. Their confidence reads N/A, and
-# the detail page shows study PDFs and the MCP tools the eval calls, described by the content
-# repo's tool_servers.yml.
-OAW_GROUNDING: dict[str, Any] = {
-    "tool_servers": ["career_pathways"],
-    "studies": [
-        {
-            "title": "Navigating with the STARs",
-            "subtitle": "Reimagining Equitable Pathways to Mobility",
-            "href": "/docs/oaw/navigating-with-the-stars.pdf",
-        },
-        {
-            "title": "Reach for the STARs (2026)",
-            "subtitle": "Skills and Economic Mobility in the AI Economy",
-            "href": "/docs/oaw/reach-for-the-stars-2026.pdf",
-        },
-        {
-            "title": "Skills, degrees, and labor market inequality",
-            "subtitle": "Blair, Debroy, and Heck",
-            "href": "/docs/oaw/skills-degrees-and-labor-market.pdf",
-        },
-    ],
-    "grounding_note": (
-        "This criterion is grounded in Opportunity@Work's STARs pathway research rather than "
-        "Cohen's κ judge validation. The studies below support the framework and scoring rules."
-    ),
-}
-
-RESEARCH_GROUNDED_EVALS: dict[str, dict[str, Any]] = {
-    "grounded_next_step_recommendations": OAW_GROUNDING,
-    "grounded_next_step_recommendations_dag": OAW_GROUNDING,
-}
-
 
 # ── Cards ─────────────────────────────────────────────────────────────────────
 
@@ -276,15 +237,15 @@ def confidence_band(stats: Mapping[str, Any] | None) -> str:
 
 
 def eval_confidence(eval_definition: EvalDefinition) -> str:
-    """The band the loader stored with the labels (it folds in the applicability gate); the judge's alone if missing.
+    """The band the loader stored with the labels (it folds in research grounding and the applicability gate).
 
-    Research-grounded evals have no kappa to band, so they read N/A whatever the loader stored.
+    Falls back to the judge's ``validation_stats`` alone when the stored labels have no confidence.
     """
-    if eval_definition.slug in RESEARCH_GROUNDED_EVALS:
-        return CONFIDENCE_NOT_APPLICABLE
     labelled = content_labels.label_values(eval_definition.labels or {}, "confidence")
     if labelled:
         return labelled[0]
+    if eval_definition.research_grounding:
+        return CONFIDENCE_NOT_APPLICABLE
     return confidence_band(eval_definition.validation_stats)
 
 
@@ -824,6 +785,7 @@ class McpServer:
 
 @dataclass
 class ResearchGrounding:
+    heading: str
     note: str
     studies: list[StudyLink]
     tool_servers: list[McpServer]
@@ -1006,29 +968,49 @@ def deployment_judges_card() -> JudgesCard:
     )
 
 
+def server_position(item: tuple[str, Any]) -> int:
+    spec = item[1]
+    if not isinstance(spec, dict):
+        return 0
+    return int(spec.get("position") or 0)
+
+
 def load_tool_servers_catalog() -> dict[str, Any]:
-    """Servers and tools from the content repo's ``evals/_schemas/content/tool_servers.yml``."""
-    path = Path(settings.CONTENT_PATH) / "evals" / "_schemas" / "content" / "tool_servers.yml"
-    if not path.is_file():
-        return {}
-    try:
-        payload = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-    except (OSError, yaml.YAMLError):
-        logger.exception("Failed reading tool servers catalog at %s", path)
-        return {}
-    servers = payload.get("servers") or {}
-    if not isinstance(servers, dict):
-        return {}
-    return servers
+    """Servers and tools from the content repo's ``tool_servers.yml``, as of the latest content load."""
+    servers = content_labels.vocabulary("tool_servers")
+    ordered = sorted(servers.items(), key=server_position)
+    return dict(ordered)
+
+
+def tools_for_server(entry: dict[str, Any], called: set[str]) -> list[McpTool]:
+    """The tools the eval calls on one server: the catalog's order and descriptions, then any it doesn't describe."""
+    described = entry.get("tools") or {}
+    catalog_order = entry.get("tool_order") or list(described)
+    tools = []
+    for tool_name in catalog_order:
+        if tool_name in called:
+            description = str(described.get(tool_name) or "").strip()
+            tools.append(McpTool(name=str(tool_name), description=description))
+    for tool_name in sorted(called - set(catalog_order)):
+        tools.append(McpTool(name=tool_name, description=""))
+    return tools
 
 
 def research_grounding_for(eval_definition: EvalDefinition) -> ResearchGrounding | None:
-    spec = RESEARCH_GROUNDED_EVALS.get(eval_definition.slug)
-    if not spec:
+    """The content repo's research source for this eval, or None when it has none."""
+    source_id = (eval_definition.research_grounding or "").strip()
+    if not source_id:
+        return None
+
+    sources = content_labels.vocabulary("research_sources")
+    spec = sources.get(source_id)
+    if not isinstance(spec, dict):
         return None
 
     studies = []
     for study in spec.get("studies") or []:
+        if not isinstance(study, dict) or not study.get("title") or not study.get("href"):
+            continue
         studies.append(
             StudyLink(
                 title=str(study["title"]),
@@ -1040,24 +1022,19 @@ def research_grounding_for(eval_definition: EvalDefinition) -> ResearchGrounding
     catalog = load_tool_servers_catalog()
     called = tool_servers.called_tools(eval_definition)
     servers: list[McpServer] = []
-    for server_name in spec.get("tool_servers") or []:
+    for server_name in sorted(called):
         entry = catalog.get(server_name) or {}
-        called_here = called.get(server_name, set())
-        tools = []
-        for tool_name, description in (entry.get("tools") or {}).items():
-            if tool_name not in called_here:
-                continue
-            tools.append(McpTool(name=str(tool_name), description=str(description).strip()))
         servers.append(
             McpServer(
-                name=str(server_name),
+                name=server_name,
                 description=str(entry.get("description") or "").strip(),
-                tools=tools,
+                tools=tools_for_server(entry, called[server_name]),
             )
         )
 
     return ResearchGrounding(
-        note=str(spec.get("grounding_note") or ""),
+        heading=str(spec.get("heading") or "").strip() or source_id,
+        note=str(spec.get("note") or "").strip(),
         studies=studies,
         tool_servers=servers,
     )

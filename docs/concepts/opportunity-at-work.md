@@ -12,14 +12,16 @@ Most CareerBench evals record Cohen's kappa in `validation_stats` after judge
 validation against expert human graders. This pathways eval is different: it is
 grounded in Opportunity@Work's STARs research rather than kappa stats, so the
 Explorer shows its confidence as N/A and sorts it after strong and before
-moderate. The studies below are the research that supports the framework and the
-scoring rules.
+moderate. The study list, note and heading live in the content repo's
+`evals/_schemas/content/research_sources.yml` (`oaw_stars`); both pathways evals
+declare `research_grounding: oaw_stars`. The studies below are the research that
+supports the framework and the scoring rules.
 
-- [Navigating with the STARs](/docs/oaw/navigating-with-the-stars.pdf) —
+- [Navigating with the STARs](https://www.opportunityatwork.org/topics/reports/navigating-with-the-stars) —
   *Navigating with the STARs: Reimagining Equitable Pathways to Mobility*
-- [Reach for the STARs (2026)](/docs/oaw/reach-for-the-stars-2026.pdf) —
+- [Reach for the STARs (2026)](https://www.opportunityatwork.org/topics/reports/reach-for-the-stars) —
   *Reach for the STARs: Skills and Economic Mobility in the AI Economy*
-- [Skills, degrees, and labor market inequality](/docs/oaw/skills-degrees-and-labor-market.pdf) —
+- [Skills, degrees, and labor market inequality](https://www.nber.org/papers/w28991) —
   Blair, Debroy, and Heck
 
 ## Rubric and MCP tools (in the content repo)
@@ -31,6 +33,7 @@ The bench content lives in the sibling content repository
 |---|---|
 | Published eval (O@W's rubric, one model with tools) | `evals/grounded_next_step_recommendations/` (rubric in `prompts/judge.md`) |
 | Proposed step-by-step version | `evals/grounded_next_step_recommendations_dag/` |
+| Research sources (STARs studies) | `evals/_schemas/content/research_sources.yml` (`oaw_stars`) |
 | MCP server and tool descriptions | `evals/_schemas/content/tool_servers.yml` (`career_pathways`) |
 
 The published eval runs O@W's rubric as written. Its `judge` step is one Opus

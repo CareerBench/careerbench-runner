@@ -201,6 +201,75 @@ class LabelsDraftsAndJudgeConfigLoaderTests(TestCase):
         snapshot = ContentSnapshot.objects.latest("loaded_at")
         self.assertEqual(snapshot.vocabularies["candidate_evals"], {})
 
+    def test_the_tool_servers_are_stored_in_the_file_order(self) -> None:
+        (self.root / "evals" / "_schemas" / "content" / "tool_servers.yml").write_text(TOOL_SERVERS)
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "tool servers")
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        servers = snapshot.vocabularies["tool_servers"]
+        self.assertEqual(servers["career_pathways"]["position"], 0)
+        self.assertEqual(servers["job_board"]["position"], 1)
+        self.assertEqual(servers["career_pathways"]["default_url"], "https://mcp.example.org/")
+        self.assertEqual(servers["career_pathways"]["tool_order"], ["lookup_occupation", "eval_recommended_pathways"])
+        self.assertEqual(servers["career_pathways"]["tools"]["lookup_occupation"], "Search occupation codes.")
+
+    def test_a_content_commit_without_tool_servers_stores_none(self) -> None:
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        self.assertEqual(snapshot.vocabularies["tool_servers"], {})
+
+    def test_the_research_sources_are_stored_in_the_file_order(self) -> None:
+        (self.root / "evals" / "_schemas" / "content" / "research_sources.yml").write_text(RESEARCH_SOURCES)
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "research sources")
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        sources = snapshot.vocabularies["research_sources"]
+        self.assertEqual(sources["oaw_stars"]["position"], 0)
+        self.assertEqual(sources["partner_b"]["position"], 1)
+        self.assertEqual(sources["oaw_stars"]["heading"], "STARs studies")
+        self.assertEqual(
+            sources["oaw_stars"]["studies"][0]["href"],
+            "https://www.opportunityatwork.org/topics/reports/navigating-with-the-stars",
+        )
+
+    def test_a_content_commit_without_research_sources_stores_none(self) -> None:
+        ContentLoader(self.root).load()
+        snapshot = ContentSnapshot.objects.latest("loaded_at")
+        self.assertEqual(snapshot.vocabularies["research_sources"], {})
+
+
+TOOL_SERVERS = """servers:
+  career_pathways:
+    description: O@W occupation pathways.
+    default_url: https://mcp.example.org/
+    tools:
+      lookup_occupation: Search occupation codes.
+      eval_recommended_pathways: Reference next-step list.
+  job_board:
+    description: Job listings.
+    tools:
+      search_jobs: Search for jobs.
+"""
+
+
+RESEARCH_SOURCES = """sources:
+  oaw_stars:
+    heading: STARs studies
+    note: Grounded in Opportunity@Work's STARs pathway research.
+    studies:
+      - title: Navigating with the STARs
+        subtitle: Reimagining Equitable Pathways to Mobility
+        href: https://www.opportunityatwork.org/topics/reports/navigating-with-the-stars
+  partner_b:
+    heading: Partner B studies
+    note: Another partner's research.
+    studies:
+      - title: A study
+        href: https://example.org/study
+"""
+
 
 CANDIDATE_THEMES = """dimensions:
   theme:
@@ -270,6 +339,34 @@ class EvalConfidenceLoaderTests(TestCase):
                 "gate_unvalidated": "pending_validation",
             },
         )
+
+
+class ResearchGroundingLoaderTests(TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        eval_dir = self.root / "evals" / "grounded"
+        eval_dir.mkdir(parents=True)
+        (eval_dir / "judge.md").write_text(
+            f"---\nid: {uuid.uuid4()}\nname: Grounded\nstatus: published\n"
+            "research_grounding: oaw_stars\n---\nDid the advisor do the thing?\n"
+        )
+        schemas = self.root / "evals" / "_schemas" / "content"
+        schemas.mkdir(parents=True)
+        (schemas / "research_sources.yml").write_text(RESEARCH_SOURCES)
+        _git(self.root, "init", "-q")
+        _git(self.root, "add", ".")
+        _git(self.root, "commit", "-q", "-m", "content")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_research_grounding_sets_not_applicable_confidence(self) -> None:
+        result = ContentLoader(self.root).load()
+        self.assertEqual(result.evals.errors, [])
+        row = EvalDefinition.objects.get(slug="grounded")
+        self.assertEqual(row.research_grounding, "oaw_stars")
+        self.assertEqual(row.labels["confidence"], "not_applicable")
 
 
 class CandidateLoaderTests(TestCase):
