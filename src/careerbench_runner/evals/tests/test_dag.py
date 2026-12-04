@@ -492,6 +492,23 @@ class ToolStepTests(SimpleTestCase):
         with self.assertRaisesRegex(StepError, "calling ref.lookup failed: .*refused"):
             self.run_step(client)
 
+    @override_settings(DAG_TOOL_MAX_ATTEMPTS=1)
+    def test_an_auth_failure_points_at_settings(self) -> None:
+        client = FakeToolClient(echo_query, connect_error=httpx.HTTPStatusError(
+            "Unauthorized",
+            request=httpx.Request("POST", "https://mcp.test/"),
+            response=httpx.Response(401, request=httpx.Request("POST", "https://mcp.test/")),
+        ))
+        with self.assertRaisesRegex(StepError, "Tool server 'ref' rejected authentication.*Explorer → Settings"):
+            self.run_step(client)
+
+    def test_an_auth_error_result_points_at_settings(self) -> None:
+        async def unauthorized(tool, arguments):
+            return tool_result("401 Unauthorized: invalid api key", is_error=True)
+
+        with self.assertRaisesRegex(StepError, "Tool server 'ref' rejected authentication.*Explorer → Settings"):
+            self.run_step(FakeToolClient(unauthorized))
+
     @override_settings(DAG_TOOL_MAX_ATTEMPTS=3, DAG_TOOL_RETRY_BACKOFF_S=0.01, DAG_TOOL_RETRY_BACKOFF_MAX_S=0.01)
     def test_a_transient_failure_is_retried(self) -> None:
         tries = {"n": 0}
@@ -763,17 +780,31 @@ class PairExecutionTests(DagEvalFixture, TestCase):
 
 
 class GuardTests(DagEvalFixture, TestCase):
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, FASTINO_API_KEY="k")
     def test_runnable(self) -> None:
         self.assertIsNone(tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertEqual(tool_servers.endpoints([self.dag_eval]), {"ref": "https://mcp.test/"})
 
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "auth": "none"}}, FASTINO_API_KEY="k")
+    def test_auth_none_is_runnable(self) -> None:
+        self.assertIsNone(tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
+
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
+    def test_a_url_without_credentials_needs_an_api_key(self) -> None:
+        problem = tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}])
+        self.assertIn("has no API key", problem)
+        self.assertIn("Explorer → Settings", problem)
+        self.assertIn("no API key", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
+
     @override_settings(JUDGE_TOOL_SERVERS={})
     def test_an_unbound_server_in_a_step(self) -> None:
         with override_settings(FASTINO_API_KEY="k"):
-            self.assertIn("ref", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
+            problem = tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}])
+            self.assertIn("ref", problem)
+            self.assertIn("not configured", problem)
+            self.assertIn("Explorer → Settings", problem)
 
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, FASTINO_API_KEY="k")
     def test_an_unbound_server_in_a_tool_step(self) -> None:
         dag = stored_spec(**{"steps.lookups": {**LOOKUPS, "server": "pathways"}})
         EvalDefinition.objects.filter(pk=self.dag_eval.pk).update(dag=dag)
@@ -782,20 +813,20 @@ class GuardTests(DagEvalFixture, TestCase):
         self.assertIn("pathways", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertIn("pathways", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
 
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="")
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, FASTINO_API_KEY="")
     def test_a_decision_step_needs_the_key(self) -> None:
         self.assertIn("FASTINO_API_KEY", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
         self.assertIn("FASTINO_API_KEY", tool_servers.find_unrunnable_evals([self.dag_eval])[0])
 
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, DAG_DECISION_PROVIDER="nope", DECISION_MODEL="nope/m1")
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, DAG_DECISION_PROVIDER="nope", DECISION_MODEL="nope/m1")
     def test_a_decision_step_on_an_unknown_provider(self) -> None:
         self.assertIn("Unknown decision provider: 'nope'", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
 
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k", DAG_PYTHON_STEPS_ENABLED=False)
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, FASTINO_API_KEY="k", DAG_PYTHON_STEPS_ENABLED=False)
     def test_python_steps_switched_off(self) -> None:
         self.assertIn("DAG_PYTHON_STEPS_ENABLED", tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}]))
 
-    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/"}}, FASTINO_API_KEY="k")
+    @override_settings(JUDGE_TOOL_SERVERS={"ref": {"url": "https://mcp.test/", "authorization_token": "t"}}, FASTINO_API_KEY="k")
     def test_slot_llm_steps_need_anthropic_judges(self) -> None:
         problem = tool_servers.run_problem(self.dag_eval, [{"provider": "anthropic"}, {"provider": "openai"}])
         self.assertIn("every judge must be anthropic", problem)

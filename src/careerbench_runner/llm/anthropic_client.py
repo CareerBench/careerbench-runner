@@ -13,7 +13,12 @@ from pydantic import BaseModel
 from careerbench_runner.llm.errors import AnthropicError, ToolLoopError
 from careerbench_runner.llm.base import BaseLLMClient
 from careerbench_runner.llm.ratelimit import RateLimitGuard
-from careerbench_runner.llm.retry import log_persona_retry, persona_backoff_seconds
+from careerbench_runner.llm.retry import (
+    is_mcp_auth_error,
+    log_persona_retry,
+    mcp_auth_error_message,
+    persona_backoff_seconds,
+)
 from careerbench_runner.llm.usage import LLMUsage, usage_from_anthropic
 
 logger = logging.getLogger(__name__)
@@ -428,6 +433,9 @@ class AnthropicClient(BaseLLMClient):
             try:
                 return await client.beta.messages.create(model=model, messages=messages, **create_kwargs)
             except Exception as exc:
+                # Bad MCP credentials never recover on retry; fail with a Settings pointer.
+                if is_mcp_auth_error(exc):
+                    raise ToolLoopError(mcp_auth_error_message(exc), tool_call_log(blocks)) from exc
                 if attempt >= max_attempts:
                     raise ToolLoopError(str(exc), tool_call_log(blocks)) from exc
                 await self._backoff("generate_with_tools", model, attempt, max_attempts, exc)

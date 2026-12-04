@@ -134,6 +134,12 @@
           {% endif %}
         </div>
         {% if server.description %}<p class="m-0 text-[13px] text-ink-2">{{ server.description }}</p>{% endif %}
+        {% if not server.credentials_ready and server.required_by %}
+        <p class="m-0 text-[13px] text-ink-2">
+          Required by {{ server.required_by }} published eval{{ server.required_by|pluralize }};
+          runs that need it will be skipped or fail until configured.
+        </p>
+        {% endif %}
         <div class="flex flex-wrap items-center gap-2.5">
           <form method="post" class="cb-form flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
             {% csrf_token %}

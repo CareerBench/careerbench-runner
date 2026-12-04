@@ -121,6 +121,8 @@ class ToolServerStatus:
     url: str
     last_four: str
     uses_oauth: bool
+    required_by: int = 0
+    credentials_ready: bool = False
 
 
 def tool_server_binding(server: str) -> dict[str, Any]:
@@ -133,8 +135,11 @@ def tool_server_binding(server: str) -> dict[str, Any]:
 
 def tool_server_statuses(catalog: dict[str, Any]) -> list[ToolServerStatus]:
     """One row per server the content names (``catalog``) or a binding has; keys show only their last four."""
+    from careerbench_runner.evals.tool_servers import binding_needs_auth, published_eval_counts_by_server
+
     saved = dict(ToolServerBinding.objects.values_list("server", "binding"))
     from_env = env_tool_servers()
+    required_by = published_eval_counts_by_server()
     names = list(catalog)
     for name in [*from_env, *saved]:
         if name not in names:
@@ -155,6 +160,7 @@ def tool_server_statuses(catalog: dict[str, Any]) -> list[ToolServerStatus]:
         token = binding.get("authorization_token") or ""
         # Until it's bound, offer the bench's default_url so people only paste their key.
         url = binding.get("url") or str(entry.get("default_url") or "")
+        credentials_ready = bool(binding.get("url")) and not binding_needs_auth(binding)
         statuses.append(
             ToolServerStatus(
                 server=name,
@@ -163,6 +169,8 @@ def tool_server_statuses(catalog: dict[str, Any]) -> list[ToolServerStatus]:
                 url=url,
                 last_four=token[-4:],
                 uses_oauth="oauth" in binding,
+                required_by=required_by.get(name, 0),
+                credentials_ready=credentials_ready,
             )
         )
     return statuses

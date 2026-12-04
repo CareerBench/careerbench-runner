@@ -5,7 +5,8 @@ step's ``server`` and ``tool`` in ``eval.yml``); it never says where the server 
 deployment binds each name to a URL and a token (static, or OAuth kept fresh by ``tool_auth``)
 in ``JUDGE_TOOL_SERVERS``. llm steps reach the server through Anthropic's MCP connector, so
 they run only on Anthropic models; tool steps call it from the Runner itself, so the Runner's
-own network must reach the URL. An eval runs only where every server it names is bound.
+own network must reach the URL. An eval runs only where every server it names is bound and
+authenticated (unless the binding sets ``auth: none`` for a deliberately open server).
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ from typing import Any
 from django.conf import settings
 
 TOOL_PROVIDER = "anthropic"
+SETTINGS_HINT = "under Explorer → Settings"
 
 
 def server_names(tools: list[dict[str, Any]] | None) -> list[str]:
@@ -80,6 +82,61 @@ def unbound_servers(eval_definition) -> list[str]:
     return [name for name in eval_server_names(eval_definition) if name not in bound]
 
 
+def binding_needs_auth(endpoint: dict[str, Any]) -> bool:
+    """True when a bound server has no usable credentials and is not marked open."""
+    if endpoint.get("auth") == "none":
+        return False
+    if endpoint.get("authorization_token") or "oauth" in endpoint:
+        return False
+    return True
+
+
+def auth_missing_servers(eval_definition) -> list[str]:
+    """Servers this eval names that are bound but have neither a token nor oauth (and not ``auth: none``)."""
+    bound = settings.JUDGE_TOOL_SERVERS
+    missing = []
+    for name in eval_server_names(eval_definition):
+        endpoint = bound.get(name)
+        if endpoint is not None and binding_needs_auth(endpoint):
+            missing.append(name)
+    return missing
+
+
+def configuration_problem(eval_definition) -> str | None:
+    """Why tool-server binding blocks this eval on this deployment, or None."""
+    unbound = unbound_servers(eval_definition)
+    if unbound:
+        names = ", ".join(unbound)
+        verb = "is" if len(unbound) == 1 else "are"
+        return (
+            f"Eval {eval_definition.slug!r} can't run: tool server {names} {verb} not configured. "
+            f"Add its URL (and API key) {SETTINGS_HINT}."
+        )
+    missing = auth_missing_servers(eval_definition)
+    if missing:
+        names = ", ".join(missing)
+        return (
+            f"Eval {eval_definition.slug!r} can't run: tool server {names} has no API key. "
+            f"Set it {SETTINGS_HINT}."
+        )
+    return None
+
+
+def auth_failed_message(server: str, detail: str = "") -> str:
+    """Runtime text when a tool server rejects authentication."""
+    base = f"Tool server {server!r} rejected authentication"
+    if detail:
+        base = f"{base} ({detail})"
+    return f"{base}. Check the API key or OAuth tokens {SETTINGS_HINT}."
+
+
+def looks_like_auth_failure(text: str) -> bool:
+    """Heuristic for tool-step HTTP / MCP bodies that mean bad credentials."""
+    lowered = text.lower()
+    markers = ("401", "403", "unauthorized", "authentication", "forbidden", "invalid api key", "invalid token")
+    return any(marker in lowered for marker in markers)
+
+
 def bind(tools: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
     """The prompt's tools with each server's endpoint: ``[{name, url, authorization_token?, allow}]``."""
     from careerbench_runner.evals.tool_auth import access_token
@@ -103,10 +160,7 @@ def run_problem(eval_definition, slots: list[dict[str, Any]]) -> str | None:
     problem = dag_problem(eval_definition, slots)
     if problem:
         return problem
-    unbound = unbound_servers(eval_definition)
-    if unbound:
-        return f"{eval_definition.slug} calls tool server {', '.join(unbound)}, which JUDGE_TOOL_SERVERS doesn't bind"
-    return None
+    return configuration_problem(eval_definition)
 
 
 def describe_tools(tools: list[dict[str, Any]] | None) -> str:
@@ -131,10 +185,18 @@ def find_unrunnable_evals(evals: Iterable) -> list[str]:
         if problem:
             problems.append(f"evals/{problem}")
             continue
-        unbound = unbound_servers(eval_definition)
-        if unbound:
-            problems.append(
-                f"evals/{eval_definition.slug}: can't run here: tool server {', '.join(unbound)} "
-                "isn't bound in JUDGE_TOOL_SERVERS"
-            )
+        config = configuration_problem(eval_definition)
+        if config:
+            problems.append(f"evals/{eval_definition.slug}: can't run here: {config}")
     return problems
+
+
+def published_eval_counts_by_server() -> dict[str, int]:
+    """How many published evals name each tool server (for Settings hints)."""
+    from careerbench_runner.content.models import ContentStatus, EvalDefinition
+
+    counts: dict[str, int] = {}
+    for eval_definition in EvalDefinition.objects.filter(status=ContentStatus.PUBLISHED).only("dag"):
+        for name in eval_server_names(eval_definition):
+            counts[name] = counts.get(name, 0) + 1
+    return counts

@@ -135,15 +135,24 @@ class LlmStep(StepType):
         if provider != tool_servers.TOOL_PROVIDER:
             raise StepError(f"step {step.id!r}: llm steps run on {tool_servers.TOOL_PROVIDER} models, not {provider}")
         prompt = render_prompt(step.prompt or "", transcript, inputs)
-        servers = await sync_to_async(tool_servers.bind)(step.tools) if step.tools else []
         usage: dict[str, int] = {}
         client = create_llm_client(provider, thinking_effort=effort)
         try:
+            servers = await sync_to_async(tool_servers.bind)(step.tools) if step.tools else []
             output, calls = await client.generate_json_with_tools(
                 prompt, model, step.output_schema, servers, max_tokens=4000, result_max_chars=None, usage=usage
             )
         except Exception as exc:
-            raise StepError(f"step {step.id!r}: {exc}", tool_calls=stored_calls(getattr(exc, "tool_calls", []))) from exc
+            from careerbench_runner.evals.tool_auth import ToolAuthError
+            from careerbench_runner.llm.retry import is_mcp_auth_error, mcp_auth_error_message
+
+            detail = str(exc)
+            if isinstance(exc, ToolAuthError):
+                server_name = next((str(entry["server"]) for entry in step.tools or []), "unknown")
+                detail = tool_servers.auth_failed_message(server_name, detail)
+            elif is_mcp_auth_error(exc):
+                detail = mcp_auth_error_message(exc)
+            raise StepError(f"step {step.id!r}: {detail}", tool_calls=stored_calls(getattr(exc, "tool_calls", []))) from exc
         finally:
             await client.aclose()
         stored = stored_calls(calls)
@@ -533,25 +542,38 @@ class ToolStep(StepType):
             check_output(step, [])
             return StepResult(output=[], model=model)
 
-        bound = await sync_to_async(tool_servers.bind)(step.server_entries())
         calls: list[dict[str, Any]] = []
         results: list[Any] = []
         time_limit = tool_step_time_limit(len(planned))
         try:
+            bound = await sync_to_async(tool_servers.bind)(step.server_entries())
             async with asyncio.timeout(time_limit):
                 await make_tool_calls(step, bound[0], planned, calls, results)
         except TimeoutError as exc:
             raise StepError(f"step {step.id!r}: {step.server} didn't answer within {time_limit:g}s",
                             tool_calls=stored_calls(calls)) from exc
-        # The MCP client reports transport and protocol failures from its task group, often as an
-        # ExceptionGroup, so there is no narrower type to catch; the row records the message.
         except Exception as exc:
-            raise StepError(f"step {step.id!r}: calling {step.server}.{step.tool} failed: {exc!r}",
+            from careerbench_runner.evals.tool_auth import ToolAuthError
+
+            # The MCP client reports transport and protocol failures from its task group, often as an
+            # ExceptionGroup, so there is no narrower type to catch; the row records the message.
+            detail = repr(exc)
+            if isinstance(exc, ToolAuthError) or tool_servers.looks_like_auth_failure(detail):
+                raise StepError(
+                    f"step {step.id!r}: {tool_servers.auth_failed_message(step.server, detail)}",
+                    tool_calls=stored_calls(calls),
+                ) from exc
+            raise StepError(f"step {step.id!r}: calling {step.server}.{step.tool} failed: {detail}",
                             tool_calls=stored_calls(calls)) from exc
 
         stored = stored_calls(calls)
         if calls[-1]["is_error"]:
             message = calls[-1]["result"][:500]
+            if tool_servers.looks_like_auth_failure(message):
+                raise StepError(
+                    f"step {step.id!r}: {tool_servers.auth_failed_message(step.server, message)}",
+                    tool_calls=stored,
+                )
             raise StepError(f"step {step.id!r}: {step.tool} returned an error: {message}", tool_calls=stored)
         if step.for_each:
             output = []
