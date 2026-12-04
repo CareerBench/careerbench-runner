@@ -27,18 +27,12 @@ Expects: graph; optional: legend (bool), label.
     </a>
     {% endfor %}
   </svg>
-  {% if legend %}
+  {% if legend and graph.nodes.0.status %}
   <div class="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1.5 px-1 text-[12px] text-subtle">
-    <span class="cb-step-badge cb-step-llm">LLM call</span>
-    <span class="cb-step-badge cb-step-decision">Decision model</span>
-    <span class="cb-step-badge cb-step-python">Python function</span>
-    <span class="cb-step-badge cb-step-tool">Tool call</span>
-    {% if graph.nodes.0.status %}
-    <span class="ml-2 inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="ran"></span>Completed</span>
+    <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="ran"></span>Completed</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="skipped"></span>Skipped</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="error"></span>Failed</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="not_run"></span>Not run</span>
-    {% endif %}
   </div>
   {% endif %}
 </div>
