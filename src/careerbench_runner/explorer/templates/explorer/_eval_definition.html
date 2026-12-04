@@ -23,6 +23,7 @@
         <div><span class="text-subtle">Applicability</span>&nbsp; <strong class="font-semibold text-ink">{% if st.appl_pct is not None %}{{ st.appl_pct }}%{% else %}&mdash;{% endif %}</strong></div>
         <div><span class="text-subtle">Pass</span>&nbsp; <strong class="font-semibold text-ink">{{ st.buckets.passed }}</strong></div>
         <div><span class="text-subtle">Fail</span>&nbsp; <strong class="font-semibold text-ink">{{ st.buckets.failed }}</strong></div>
+        <div><span class="text-subtle">Errors</span>&nbsp; <strong class="font-semibold {% if st.buckets.errors %}text-danger{% else %}text-ink{% endif %}">{{ st.buckets.errors }}</strong></div>
         <div><span class="text-subtle">N/A</span>&nbsp; <strong class="font-semibold text-ink">{{ st.buckets.not_applicable }}</strong></div>
       </div>
 
@@ -48,7 +49,7 @@
       {% endif %}
 
       <div class="font-mono mt-5 text-[11px] uppercase tracking-[.06em] text-subtle">
-        Failing conversations &middot; showing {{ view.failing|length }} of {{ view.failing_total }}
+        Problem conversations &middot; showing {{ view.failing|length }} of {{ view.failing_total }}
       </div>
       {% if view.failing %}
       <div class="mt-2 overflow-hidden rounded-[11px] border border-line">
@@ -56,6 +57,11 @@
         <a class="block border-b border-divider px-3.5 py-2.5 text-[12.5px] text-ink last:border-b-0 hover:bg-tint"
            href="{% url 'explorer:conversation' run.uuid fc.transcript_uuid %}">
           <div class="font-semibold">
+            {% if fc.kind == "error" %}
+            <span class="mr-1.5 rounded px-1.5 py-px text-[10px] font-bold uppercase bg-warn-bg text-warn-fg">ERR</span>
+            {% else %}
+            <span class="mr-1.5 rounded px-1.5 py-px text-[10px] font-bold uppercase bg-fail-bg text-fail-fg">FAIL</span>
+            {% endif %}
             {{ fc.persona_label }} &times; {{ fc.goal_label }}
             <span class="font-normal text-subtle">&middot; {{ fc.judge }}</span>
           </div>
@@ -64,7 +70,7 @@
         {% endfor %}
       </div>
       {% else %}
-      <div class="mt-2 text-xs italic text-subtle">No failing conversations for this criterion.</div>
+      <div class="mt-2 text-xs italic text-subtle">No failing or errored conversations for this criterion.</div>
       {% endif %}
     </div>
   </div>

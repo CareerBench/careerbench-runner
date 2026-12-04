@@ -1,7 +1,7 @@
 {% comment %}
 An eval's steps as a graph, left to right by dependency (dag_queries.layout). Each node links
 to its step's card on the same page. With statuses (a result), borders and dots show whether
-each step ran, was skipped, failed, or never ran.
+each step completed, was skipped, failed, or never ran — not whether the criterion passed.
 Expects: graph; optional: legend (bool), label.
 {% endcomment %}
 <div class="cb-dag rounded-[12px] border border-line bg-tint px-3 py-3">
@@ -34,7 +34,7 @@ Expects: graph; optional: legend (bool), label.
     <span class="cb-step-badge cb-step-python">Python function</span>
     <span class="cb-step-badge cb-step-tool">Tool call</span>
     {% if graph.nodes.0.status %}
-    <span class="ml-2 inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="ran"></span>Ran</span>
+    <span class="ml-2 inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="ran"></span>Completed</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="skipped"></span>Skipped</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="error"></span>Failed</span>
     <span class="inline-flex items-center gap-1.5"><span class="cb-status-sq" data-status="not_run"></span>Not run</span>

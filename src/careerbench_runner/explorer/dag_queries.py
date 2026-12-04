@@ -26,7 +26,8 @@ from careerbench_runner.llm.cost import pricing_for
 from careerbench_runner.llm.usage import usage_from_batch_dict
 
 STEP_TYPE_LABELS = {"llm": "LLM call", "decision": "Decision model", "python": "Python function", "tool": "Tool call"}
-STATUS_LABELS = {"ran": "Ran", "skipped": "Skipped", "error": "Failed", "not_run": "Not run"}
+# "Completed" for ran: the step executed; criterion PASS/FAIL is a separate verdict badge.
+STATUS_LABELS = {"ran": "Completed", "skipped": "Skipped", "error": "Failed", "not_run": "Not run"}
 CONDITION_OPS = {"eq": "=", "ne": "≠", "lt": "<", "le": "≤", "gt": ">", "ge": "≥", "in": "in"}
 
 NODE_W, NODE_H, COL_GAP, ROW_GAP, PAD = 168, 60, 52, 20, 8

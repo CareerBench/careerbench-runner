@@ -155,6 +155,12 @@
                   class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
             Fail <span class="opacity-70">{{ conv.failed }}</span>
           </button>
+          {% if conv.errors %}
+          <button type="button" data-status-filter="error"
+                  class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
+            Error <span class="opacity-70">{{ conv.errors }}</span>
+          </button>
+          {% endif %}
           <button type="button" data-status-filter="na"
                   class="rounded-[7px] px-2.5 py-1 text-xs font-semibold text-subtle">
             N/A <span class="opacity-70">{{ conv.not_applicable }}</span>
@@ -172,7 +178,7 @@
                class="w-[150px] rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink outline-none focus:border-ink">
         <select data-eval-sort
                 class="cursor-pointer rounded-lg border border-line bg-white px-2.5 py-1.5 text-[12.5px] text-ink">
-          <option value="status">Failures first, then passes, then n/a</option>
+          <option value="status">Errors and failures first, then passes, then n/a</option>
           <option value="name">Sort: name</option>
         </select>
       </div>
@@ -287,7 +293,7 @@
       rows.forEach(function (row) {
         var st = row.getAttribute('data-status') || '';
         var name = row.getAttribute('data-name') || '';
-        var okStatus = statusFilter === 'all' || st === statusFilter || (statusFilter === 'fail' && st === 'error');
+        var okStatus = statusFilter === 'all' || st === statusFilter;
         var okSearch = !q || name.indexOf(q) !== -1;
         var show = okStatus && okSearch;
         row.classList.toggle('hidden', !show);
