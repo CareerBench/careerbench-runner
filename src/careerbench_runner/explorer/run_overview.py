@@ -8,7 +8,7 @@ from __future__ import annotations
 import csv
 import io
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from django.db.models import Count, Q, Sum
 
@@ -20,9 +20,11 @@ from careerbench_runner.explorer.bench_queries import eval_confidence, first_lab
 from careerbench_runner.explorer.cost_estimate import format_reported_usd
 from careerbench_runner.explorer.pricing_display import GradingCost, format_precise_usd, grading_costs
 from careerbench_runner.explorer.queries import (
+    ErrorSummary,
     RunSummary,
     _pct,
     _rate_colors,
+    build_error_summary,
     build_run_summary,
     content_snapshot_at,
 )
@@ -101,6 +103,7 @@ class RunOverview:
     dataset_learner_unknown: int = 0
     # Conversations missing either side's cost, for the combined total.
     dataset_cost_unknown: int = 0
+    error_summary: ErrorSummary = field(default_factory=lambda: ErrorSummary(count=0))
 
     @property
     def content_branch(self) -> str:
@@ -241,6 +244,7 @@ def build_run_overview(run: EvalRun) -> RunOverview:
         dataset_coach_unknown=generation["coach_unknown"],
         dataset_learner_unknown=generation["learner_unknown"],
         dataset_cost_unknown=generation["cost_unknown"],
+        error_summary=build_error_summary(run),
     )
 
 

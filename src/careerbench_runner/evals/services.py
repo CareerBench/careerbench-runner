@@ -185,7 +185,7 @@ class EvalRunSubmissionService:
             .strip()
             .lower()
         )
-        evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges)
+        evals, skipped_evals = self._runnable_evals(evals, bool(payload.eval_ids), judge_source, judges)
         eval_judges = resolve_eval_judges(evals, judge_source)
         gate_slots = resolve_eval_gates(evals, judge_source)
 
@@ -227,6 +227,7 @@ class EvalRunSubmissionService:
             judges_total=most_judge_calls(run, evals),
             tasks_total=tasks_total,
             judge_source=judge_source,
+            skipped_evals=skipped_evals,
         )
 
     @staticmethod
@@ -253,28 +254,29 @@ class EvalRunSubmissionService:
     @staticmethod
     def _runnable_evals(
         evals: list[EvalDefinition], named: bool, judge_source: str, judges: list[dict[str, Any]]
-    ) -> list[EvalDefinition]:
+    ) -> tuple[list[EvalDefinition], list[dict[str, str]]]:
         """Evals declared as steps need what their steps use: tool servers bound, Anthropic judges, keys.
 
         A named eval that can't run here rejects the run. When every published eval was
-        asked for, the ones that can't run here are left out, so an unbound tool server
-        never blocks the rest of the bench.
+        asked for, the ones that can't run here are left out (returned as skipped_evals),
+        so an unbound tool server never blocks the rest of the bench.
         """
-        problems = {}
+        problems: dict[Any, str] = {}
         for eval_definition in evals:
             slots = eval_judge_slots(eval_definition, judge_source, judges)
             problem = tool_servers.run_problem(eval_definition, slots)
             if problem:
                 problems[eval_definition.pk] = problem
         if not problems:
-            return evals
+            return evals, []
         if named:
             raise ValueError("; ".join(problems.values()))
         runnable = [e for e in evals if e.pk not in problems]
+        skipped = [{"slug": e.slug, "reason": problems[e.pk]} for e in evals if e.pk in problems]
         if not runnable:
             raise ValueError("No published eval can run here: " + "; ".join(problems.values()))
         logger.info("Leaving out evals that can't run here: %s", "; ".join(problems.values()))
-        return runnable
+        return runnable, skipped
 
     @staticmethod
     def _latest_commit(evals: list[EvalDefinition]) -> str:

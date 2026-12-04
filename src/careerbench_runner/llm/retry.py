@@ -3,12 +3,20 @@ from __future__ import annotations
 
 import logging
 import math
+import re
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from types import SimpleNamespace
 
 from django.conf import settings
 from tenacity import wait_exponential_jitter
+
+# Anthropic MCP connector: "mcp_servers[0] 'career_pathways': Authentication error while ..."
+_MCP_SERVER_AUTH_RE = re.compile(
+    r"mcp_servers\[\d+\]\s+'([^']+)':\s*Authentication error",
+    re.IGNORECASE,
+)
+_MCP_AUTH_PHRASE = "authentication error while communicating with mcp server"
 
 
 def parse_retry_after(raw: str | None) -> float | None:
@@ -55,6 +63,44 @@ def is_rate_limit_error(exc: BaseException) -> bool:
     if response is not None and getattr(response, "status_code", None) == 429:
         return True
     return False
+
+
+def _exc_status_code(exc: BaseException) -> int | None:
+    status = getattr(exc, "status_code", None)
+    if isinstance(status, int):
+        return status
+    code = getattr(exc, "code", None)
+    if isinstance(code, int):
+        return code
+    response = getattr(exc, "response", None)
+    response_status = getattr(response, "status_code", None) if response is not None else None
+    return response_status if isinstance(response_status, int) else None
+
+
+def is_mcp_auth_error(exc: BaseException) -> bool:
+    """True when Anthropic's MCP connector could not authenticate to a tool server.
+
+    These are configuration problems, not transients: retrying burns attempts and only
+    shows up in worker logs while the eval looks stuck.
+    """
+    text = str(exc)
+    lowered = text.lower()
+    status = _exc_status_code(exc)
+    if _MCP_SERVER_AUTH_RE.search(text) or _MCP_AUTH_PHRASE in lowered:
+        return True
+    if status in (401, 403) and "mcp" in lowered:
+        return True
+    return False
+
+
+def mcp_auth_error_message(exc: BaseException) -> str:
+    """User-facing text for an MCP connector authentication failure."""
+    match = _MCP_SERVER_AUTH_RE.search(str(exc))
+    name = match.group(1) if match else "unknown"
+    return (
+        f"Tool server {name!r} rejected authentication via Anthropic's MCP connector. "
+        "Check its API key under Explorer → Settings."
+    )
 
 
 def _retry_after_from_exc(exc: BaseException) -> float | None:

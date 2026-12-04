@@ -273,6 +273,22 @@ class ToolServerTests(AdminClientMixin, TestCase):
         self.assertContains(response, 'value="https://mcp.default.example.org/"')
         self.assertNotIn("career_pathways", settings.JUDGE_TOOL_SERVERS)
 
+    def test_unset_server_required_by_published_evals_shows_a_hint(self) -> None:
+        from careerbench_runner.content.models import ContentStatus, EvalDefinition
+
+        EvalDefinition.objects.create(
+            content_id="11111111-1111-1111-1111-111111111111",
+            slug="needs-pathways",
+            name="Needs pathways",
+            content_hash="hint1",
+            judge_body="x",
+            status=ContentStatus.PUBLISHED,
+            dag={"steps": {"look": {"type": "tool", "server": "career_pathways", "tool": "lookup"}}},
+        )
+        response = self.client.get("/settings/")
+        self.assertContains(response, "Required by 1 published eval")
+        self.assertContains(response, "skipped or fail until configured")
+
     def test_a_saved_server_shows_its_url_and_only_the_last_four_of_its_key(self) -> None:
         self.save("https://mcp.example.org/", "oaw-secret-9876")
         response = self.client.get("/settings/")

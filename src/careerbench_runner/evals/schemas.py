@@ -118,6 +118,11 @@ class EvalRunSubmissionSchema(Schema):
     )
 
 
+class SkippedEvalSchema(Schema):
+    slug: str
+    reason: str
+
+
 class EvalRunAcceptedSchema(Schema):
     eval_run_id: uuid.UUID
     status: str
@@ -128,6 +133,10 @@ class EvalRunAcceptedSchema(Schema):
     judges_total: int = Field(..., description="The most judge calls any one conversation × eval pair makes.")
     tasks_total: int
     judge_source: str = "override"
+    skipped_evals: list[SkippedEvalSchema] = Field(
+        default_factory=list,
+        description="Published evals left out of this run because this deployment can't run them (e.g. tool server not configured).",
+    )
 
 
 class EvalResultItemSchema(Schema):

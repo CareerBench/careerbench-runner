@@ -100,6 +100,22 @@ class LayoutTests(SimpleTestCase):
         graph = dag_queries.layout(SPEC, statuses)
         self.assertEqual({n.id: n.status for n in graph.nodes}, statuses)
         self.assertEqual(sum(edge.muted for edge in graph.edges), 3)  # gate->extract, extract->match, reference->match
+        # Execution status is "Completed", not pass/fail — criterion verdict is separate.
+        self.assertEqual(dag_queries.STATUS_LABELS["ran"], "Completed")
+        ran_node = next(n for n in graph.nodes if n.status == "ran")
+        self.assertEqual(ran_node.status_label, "Completed")
+
+    def test_ran_status_css_is_neutral_not_pass_green(self) -> None:
+        from pathlib import Path
+
+        css = (Path(dag_queries.__file__).resolve().parent / "static" / "explorer" / "explorer.css").read_text()
+        # Completed (ran) uses mid slate; pass green / accent teal stay off execution status.
+        self.assertIn('.cb-dag-node[data-status="ran"] .body { stroke: #5F6B6F; }', css)
+        self.assertIn('.cb-status-sq[data-status="ran"] { background: #5F6B6F; }', css)
+        self.assertNotIn('data-status="ran"] .body { stroke: #2E9A62', css)
+        self.assertNotIn('data-status="ran"] { background: #2E9A62', css)
+        self.assertNotIn('data-status="ran"] .body { stroke: #2F6F68', css)
+        self.assertNotIn('data-status="ran"] { background: #2F6F68', css)
 
     def test_step_definitions_keep_the_declared_order_and_read_conditions(self) -> None:
         single = {"type": "single", "model": "anthropic/claude-opus-5-5", "effort": "medium"}
@@ -220,6 +236,50 @@ class DagPagesTests(TestCase):
         self.assertIn(reverse("explorer:eval_steps", args=[self.run.uuid, self.eval.content_id]), body)
         self.assertIn('id="def-step-match"', body)
 
+    def test_the_definition_modal_lists_errored_conversations_with_their_reasoning(self) -> None:
+        EvalResult.objects.filter(transcript=self.txs[1]).update(
+            reasoning="DAG step failed: Tool server 'career_pathways' rejected authentication. Check its API key under Explorer → Settings."
+        )
+        body = self.get("eval_definition", self.run.uuid, self.eval.content_id)
+        self.assertIn("Errors", body)
+        self.assertIn(">1</strong>", body)  # errors count in the stats row
+        self.assertIn("Problem conversations", body)
+        self.assertIn(">ERR</span>", body)
+        self.assertIn("career_pathways", body)
+        self.assertIn("Explorer → Settings", body)
+
+    def test_the_conversation_card_for_a_dag_eval_reads_as_steps(self) -> None:
+        body = self.get("conversation", self.run.uuid, self.txs[0].uuid)
+        self.assertIn("Steps", body)
+        self.assertIn("Open steps", body)
+        self.assertNotIn("Open each judge's working", body)
+        self.assertNotIn("Applicability gate", body)
+        self.assertIn("gate", body)
+        self.assertIn("score", body)
+
+    def test_an_errored_dag_card_shows_reasoning_and_an_error_filter(self) -> None:
+        EvalResult.objects.filter(transcript=self.txs[1]).update(
+            reasoning="DAG step failed: Tool server 'ref' rejected authentication via Anthropic's MCP connector. Check its API key under Explorer → Settings."
+        )
+        body = self.get("conversation", self.run.uuid, self.txs[1].uuid)
+        self.assertIn('data-status-filter="error"', body)
+        self.assertIn("Steps · error", body)
+        self.assertIn("Tool server", body)
+        self.assertIn("rejected authentication", body)
+        self.assertIn("Explorer → Settings", body)
+        self.assertIn("Open steps", body)
+
+    def test_the_run_overview_banners_errored_pairs(self) -> None:
+        EvalResult.objects.filter(transcript=self.txs[1]).update(
+            reasoning="DAG step failed: Tool server 'ref' rejected authentication. Check its API key under Explorer → Settings."
+        )
+        body = self.get("run_overview", self.run.uuid)
+        self.assertIn("pair errored", body)
+        self.assertIn("Tool server", body)
+        self.assertIn("rejected authentication", body)
+        self.assertIn("Check tool servers in Settings", body)
+        self.assertIn(">Errors</div>", body)
+
     def test_the_result_panel_shows_each_steps_result_and_focuses_one(self) -> None:
         body = self.get("eval_result", self.run.uuid, self.txs[0].uuid, self.eval.content_id, query="?step=match")
         for expected in ("Designers (2630)", "uncertain", "1,500 in", "1 tool call", "1/2 supported", 'data-status="ran"'):
@@ -227,11 +287,53 @@ class DagPagesTests(TestCase):
         match_card = body[body.index('<details id="slot0-claude-opus-5-5-match"'):]
         self.assertIn("data-focus", match_card[:300])
         self.assertNotIn("data-focus", body[body.index('<details id="slot0-claude-opus-5-5-gate"'):][:300])
+        # Verdict chip vs step execution: pass/fail lives on the badge; graph legend says Completed.
+        self.assertIn("Criterion verdict", body)
+        self.assertIn("bg-pass-bg text-pass-fg", body)
+        self.assertIn("PASS", body)
+        self.assertIn("How the steps ran", body)
+        self.assertIn(">Completed</span>", body)
+        self.assertNotIn(">Ran</span>", body)
 
     def test_a_failed_step_is_open_with_its_error(self) -> None:
         body = self.get("eval_result", self.run.uuid, self.txs[1].uuid, self.eval.content_id)
         self.assertIn("raised ZeroDivisionError()", body)
         self.assertIn('data-status="error"', body)
+        self.assertIn("Criterion verdict", body)
+        self.assertIn("bg-warn-bg text-warn-fg", body)
+        self.assertIn("ERR", body)
+
+    def test_na_and_fail_verdicts_keep_badge_colors_while_steps_show_completed(self) -> None:
+        na_tx = Transcript.objects.create(
+            parent_job=self.run.synthetic_job, persona=self.txs[0].persona, status=TranscriptStatus.COMPLETED
+        )
+        fail_tx = Transcript.objects.create(
+            parent_job=self.run.synthetic_job, persona=self.txs[0].persona, status=TranscriptStatus.COMPLETED
+        )
+        gate_ran = {"gate": "ran", "extract": "skipped", "reference": "skipped", "match": "skipped", "score": "skipped"}
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=na_tx, eval_definition=self.eval, eval_tree="h",
+            status=EvalResultStatus.COMPLETED, judge_provider="anthropic", judge_model="claude-opus-5-5",
+            applicable=False, passed=None, reasoning="Gate said not applicable", details=details(gate_ran),
+        )
+        EvalResult.objects.create(
+            eval_run=self.run, transcript=fail_tx, eval_definition=self.eval, eval_tree="h",
+            status=EvalResultStatus.COMPLETED, judge_provider="anthropic", judge_model="claude-opus-5-5",
+            applicable=True, passed=False, reasoning="Score failed the rule",
+            details=details({"gate": "ran", "extract": "ran", "reference": "ran", "match": "ran", "score": "ran"}),
+        )
+        na_body = self.get("eval_result", self.run.uuid, na_tx.uuid, self.eval.content_id)
+        self.assertIn("Criterion verdict", na_body)
+        self.assertIn("N/A", na_body)
+        self.assertIn("bg-na-bg text-na-fg", na_body)
+        self.assertIn('data-status="ran"', na_body)
+        self.assertIn(">Completed</span>", na_body)
+
+        fail_body = self.get("eval_result", self.run.uuid, fail_tx.uuid, self.eval.content_id)
+        self.assertIn("FAIL", fail_body)
+        self.assertIn("bg-fail-bg text-fail-fg", fail_body)
+        self.assertIn(">Completed</span>", fail_body)
+        self.assertIn('data-status="ran"', fail_body)
 
     def test_the_step_grid_has_a_row_per_result_and_a_column_per_step(self) -> None:
         body = self.get("eval_steps", self.run.uuid, self.eval.content_id)

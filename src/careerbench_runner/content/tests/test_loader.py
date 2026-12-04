@@ -634,7 +634,7 @@ class DagEvalLoaderTests(TestCase):
     def tearDown(self) -> None:
         self.tmp.cleanup()
 
-    @override_settings(JUDGE_TOOL_SERVERS={"occupation_reference": {"url": "https://mcp.example.org/"}})
+    @override_settings(JUDGE_TOOL_SERVERS={"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t"}})
     def test_an_eval_yml_is_stored_with_its_files_inlined(self) -> None:
         result = ContentLoader(self.root).load()
         self.assertEqual((result.evals.errors, result.evals.warnings), ([], []))

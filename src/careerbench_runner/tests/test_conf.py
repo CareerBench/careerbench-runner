@@ -72,9 +72,11 @@ class ConfigTests(SimpleTestCase):
             cfg.judge.tool_servers,
             {"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t0k"}},
         )
-        # A server needs no token when its endpoint is open.
+        # URL-only still parses; admission treats it as missing an API key unless auth is "none".
         cfg = Config.from_env({"JUDGE_TOOL_SERVERS": '{"open": {"url": "https://open.example.org/"}}'})
         self.assertEqual(cfg.judge.tool_servers, {"open": {"url": "https://open.example.org/"}})
+        cfg = Config.from_env({"JUDGE_TOOL_SERVERS": '{"open": {"url": "https://open.example.org/", "auth": "none"}}'})
+        self.assertEqual(cfg.judge.tool_servers, {"open": {"url": "https://open.example.org/", "auth": "none"}})
 
     def test_judge_tool_servers_take_an_oauth_refresh_binding(self) -> None:
         raw = '{"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}}'
@@ -100,6 +102,8 @@ class ConfigTests(SimpleTestCase):
             '{"x": {"url": "https://a/", "cache_tools": [""]}}',
             '{"x": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c"}}}',
             '{"x": {"url": "https://a/", "authorization_token": "t", "oauth": {"token_url": "u", "client_id": "c", "refresh_token": "r"}}}',
+            '{"x": {"url": "https://a/", "auth": "basic"}}',
+            '{"x": {"url": "https://a/", "auth": "none", "authorization_token": "t"}}',
         ):
             with self.subTest(raw=raw), self.assertRaises(ConfigError) as ctx:
                 Config.from_env({"JUDGE_TOOL_SERVERS": raw})

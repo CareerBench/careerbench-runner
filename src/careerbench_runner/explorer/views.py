@@ -882,6 +882,9 @@ def evaluation_new(request: HttpRequest) -> HttpResponse:
     else:
         pairs = accepted.tasks_total
         messages.success(request, f"Evaluation started: {pairs} pair{'s' if pairs != 1 else ''} queued.")
+        if accepted.skipped_evals:
+            left_out = "; ".join(f"{item.slug}: {item.reason}" for item in accepted.skipped_evals)
+            messages.warning(request, f"Left out evals that can't run here: {left_out}")
         return redirect("explorer:evals", accepted.eval_run_id)
     return render_evaluation_new(request, form)
 

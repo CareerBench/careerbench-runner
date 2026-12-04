@@ -1739,6 +1739,79 @@ class FailingConversation:
     goal_label: str
     judge: str
     reasoning: str
+    kind: str = "failed"  # failed | error
+
+
+ERROR_REASONING_PREFIXES = ("DAG step failed: ", "Judge call or parse failed: ")
+ERROR_SUMMARY_GROUP_LIMIT = 3
+SETTINGS_HINT_MARKERS = ("settings", "api key", "tool server", "explorer → settings")
+
+
+def display_error_reasoning(text: str) -> str:
+    """Reasoning for banners: collapse whitespace and drop the standard failure prefixes."""
+    cleaned = " ".join((text or "").split())
+    for prefix in ERROR_REASONING_PREFIXES:
+        if cleaned.startswith(prefix):
+            return cleaned[len(prefix) :]
+    return cleaned
+
+
+def reasoning_points_to_settings(text: str) -> bool:
+    lowered = (text or "").lower()
+    return any(marker in lowered for marker in SETTINGS_HINT_MARKERS)
+
+
+@dataclass
+class ErrorReasonGroup:
+    count: int
+    text: str
+    full_text: str
+
+    @property
+    def points_to_settings(self) -> bool:
+        return reasoning_points_to_settings(self.full_text) or reasoning_points_to_settings(self.text)
+
+
+@dataclass
+class ErrorSummary:
+    count: int
+    groups: list[ErrorReasonGroup] = field(default_factory=list)
+
+    @property
+    def points_to_settings(self) -> bool:
+        return any(group.points_to_settings for group in self.groups)
+
+
+def build_error_summary(run: EvalRun, *, group_limit: int = ERROR_SUMMARY_GROUP_LIMIT) -> ErrorSummary:
+    """Pair-level error count plus the most common distinct reason strings on errored rows."""
+    pair_error_count = overall_buckets(run.results.all()).errors
+    if pair_error_count == 0:
+        return ErrorSummary(count=0)
+
+    # One reason per conversation × eval pair (first errored vote's reasoning).
+    by_pair: dict[tuple[Any, Any], str] = {}
+    for eval_id, transcript_id, reasoning in (
+        run.results.filter(error=True)
+        .exclude(reasoning="")
+        .order_by("pk")
+        .values_list("eval_definition_id", "transcript_id", "reasoning")
+    ):
+        by_pair.setdefault((eval_id, transcript_id), reasoning)
+
+    tallies: Counter[str] = Counter()
+    full_by_display: dict[str, str] = {}
+    for reasoning in by_pair.values():
+        display = display_error_reasoning(reasoning)
+        if not display:
+            continue
+        tallies[display] += 1
+        full_by_display.setdefault(display, reasoning.strip())
+
+    groups = [
+        ErrorReasonGroup(count=count, text=text, full_text=full_by_display[text])
+        for text, count in tallies.most_common(group_limit)
+    ]
+    return ErrorSummary(count=pair_error_count, groups=groups)
 
 
 TOOL_CALL_TEXT_CAP = 160
@@ -1788,6 +1861,23 @@ class EvalDefinitionView:
 FAIL_SAMPLE_CAP = 25
 
 
+def _problem_conversation(res) -> FailingConversation:
+    tx = res.transcript
+    judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
+    kind = "error" if (res.error or res.status == EvalResultStatus.FAILED) else "failed"
+    reasoning = (res.reasoning or res.applicability_reasoning or "").strip()
+    if kind == "error":
+        reasoning = display_error_reasoning(reasoning) or reasoning
+    return FailingConversation(
+        transcript_uuid=tx.uuid,
+        persona_label=(tx.persona.slug or str(tx.persona.uuid)[:8]),
+        goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
+        judge=judge or "—",
+        reasoning=reasoning,
+        kind=kind,
+    )
+
+
 def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionView:
     definition = EvalDefinition.objects.get(content_id=eval_id)
     stat = EvalStat(
@@ -1797,6 +1887,13 @@ def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionVie
         buckets=overall_buckets(run.results.filter(eval_definition=definition)),
     )
 
+    related = ("transcript", "transcript__persona", "transcript__goal")
+    error_qs = (
+        run.results.filter(eval_definition=definition)
+        .filter(Q(error=True) | Q(status=EvalResultStatus.FAILED))
+        .select_related(*related)
+        .order_by("transcript__persona__slug")
+    )
     fail_qs = (
         run.results.filter(
             eval_definition=definition,
@@ -1804,23 +1901,21 @@ def build_eval_definition(run: EvalRun, eval_id: uuid.UUID) -> EvalDefinitionVie
             passed=False,
             error=False,
         )
-        .select_related("transcript", "transcript__persona", "transcript__goal")
+        .exclude(status=EvalResultStatus.FAILED)
+        .select_related(*related)
         .order_by("transcript__persona__slug")
     )
-    failing_total = fail_qs.count()
+    error_total = error_qs.count()
+    fail_total = fail_qs.count()
+    failing_total = error_total + fail_total
     failing: list[FailingConversation] = []
-    for res in fail_qs[:FAIL_SAMPLE_CAP]:
-        tx = res.transcript
-        judge = f"{res.judge_provider}/{res.judge_model}".strip("/")
-        failing.append(
-            FailingConversation(
-                transcript_uuid=tx.uuid,
-                persona_label=(tx.persona.slug or str(tx.persona.uuid)[:8]),
-                goal_label=(tx.goal.name or tx.goal.slug) if tx.goal else "(no goal)",
-                judge=judge or "—",
-                reasoning=(res.reasoning or res.applicability_reasoning or "").strip(),
-            )
-        )
+    # Errors first so auth / infrastructure failures surface above ordinary fails.
+    for res in error_qs[:FAIL_SAMPLE_CAP]:
+        failing.append(_problem_conversation(res))
+    remaining = FAIL_SAMPLE_CAP - len(failing)
+    if remaining > 0:
+        for res in fail_qs[:remaining]:
+            failing.append(_problem_conversation(res))
 
     scope = (
         "Applicability-gated" if definition.applicability_body.strip() else "Always applicable"
@@ -1910,6 +2005,20 @@ class ConvVote:
     judge: str
     status: str  # pass | fail | na | error | pending
     reasoning: str
+
+
+@dataclass
+class StepStripItem:
+    """One step on the conversation card's compact status strip for a DAG eval."""
+
+    id: str
+    status: str  # ran | skipped | error | not_run
+
+    @property
+    def status_label(self) -> str:
+        from careerbench_runner.explorer.dag_queries import STATUS_LABELS
+
+        return STATUS_LABELS.get(self.status, self.status)
 
 
 @dataclass
@@ -2057,10 +2166,18 @@ class ConvEvalResult:
     gate_reasoning: str = ""  # why the criterion applies, shown once when the votes do not carry it
     gate_model: str = ""  # the gate that ruled it out, for a not-applicable criterion
     tool_calls: list[ToolCallView] = field(default_factory=list)
+    is_dag: bool = False
+    step_strip: list[StepStripItem] = field(default_factory=list)
 
     @property
     def panel_label(self) -> str:
-        """"Single judge", "Majority of 3 judges · 2 of 3 pass", or "Applicability gate" when it didn't apply."""
+        """"Steps" / "Gate step" for DAGs; else judge-panel wording for classic evals."""
+        if self.is_dag:
+            if self.status == "na":
+                return "Gate step"
+            if self.status == "error":
+                return "Steps · error"
+            return "Steps"
         if self.status == "na":
             return "Applicability gate"
         if not self.votes:
@@ -2237,18 +2354,24 @@ def build_conversation(run: EvalRun, transcript_uuid: uuid.UUID) -> Conversation
         gate_model = ""
         if status == "na":
             gate_model = gate_model_for(run, definition.content_id)
+        is_dag = bool(definition.dag)
+        reasoning = _dag_card_reasoning(rows, status, definition) if is_dag else _pick_verdict(rows, status)
+        step_strip = dag_step_strip(definition, rows[0].details) if is_dag else []
         eval_results.append(
             ConvEvalResult(
                 name=definition.name or definition.slug,
                 slug=definition.slug,
                 status=status,
-                reasoning=_pick_verdict(rows, status),
+                reasoning=reasoning,
                 judge=", ".join(vote.judge for vote in votes),
                 content_id=definition.content_id,
                 votes=votes if len(votes) > 1 else [],
                 gate_reasoning=gate_reasoning,
                 gate_model=gate_model,
-                tool_calls=list(dict.fromkeys(view for res in rows for view in tool_call_views(res))),
+                # Classic cards keep a tool-call preview; DAG cards use the step strip instead.
+                tool_calls=[] if is_dag else list(dict.fromkeys(view for res in rows for view in tool_call_views(res))),
+                is_dag=is_dag,
+                step_strip=step_strip,
             )
         )
     passed, failed, na, errors = counts["pass"], counts["fail"], counts["na"], counts["error"]
@@ -2963,6 +3086,52 @@ def _pick_verdict(results: list, status: str) -> str:
         if text:
             return text
     return _GENERIC_VERDICT.get(status, "")
+
+
+def dag_step_strip(definition: EvalDefinition, details: dict[str, Any] | None) -> list[StepStripItem]:
+    """Ordered step ids with their stored status, for the conversation card strip."""
+    if not definition.dag:
+        return []
+    from careerbench_runner.explorer import dag_queries
+
+    statuses = dag_queries.step_statuses(definition.dag, details or {})
+    return [StepStripItem(id=step_id, status=status) for step_id, status in statuses.items()]
+
+
+def _gate_step_reasoning(details: dict[str, Any] | None) -> str:
+    """Richer N/A text from the gate step's output when the row only has a generic placeholder."""
+    gate = ((details or {}).get("steps") or {}).get("gate") or {}
+    if gate.get("error"):
+        return str(gate["error"]).strip()
+    output = gate.get("output")
+    if isinstance(output, dict):
+        for key in ("reasoning", "reason", "explanation"):
+            value = output.get(key)
+            if value:
+                return str(value).strip()
+    return ""
+
+
+def _dag_card_reasoning(rows: list, status: str, definition: EvalDefinition) -> str:
+    """Verdict text for a DAG card: prefer real gate/error text over 'Decided by the eval's steps.'"""
+    base = _pick_verdict(rows, status)
+    if status == "error":
+        return display_error_reasoning(base) or base
+    if status == "na":
+        from_gate = _gate_step_reasoning(rows[0].details if rows else None)
+        if from_gate:
+            return from_gate
+        app = next(
+            (res.applicability_reasoning.strip() for res in rows if (res.applicability_reasoning or "").strip()),
+            "",
+        )
+        if app:
+            return app
+    if base and base != "Decided by the eval's steps.":
+        return base
+    if status == "na":
+        return base or "The gate step ruled this criterion out."
+    return base
 
 
 def _eval_pass_pct(

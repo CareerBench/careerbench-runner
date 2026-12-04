@@ -817,8 +817,9 @@ input[type="radio"] { accent-color: var(--accent); }
 .cb-dag-node:focus-visible .body { stroke: var(--accent); }
 .cb-dag-node:focus-visible { outline: none; }
 .cb-dag-node .dot { stroke-width: 1.5; }
-.cb-dag-node[data-status="ran"] .body { stroke: #2E9A62; }
-.cb-dag-node[data-status="ran"] .dot { fill: #2E9A62; stroke: #2E9A62; }
+/* "ran" = step completed (execution), not criterion PASS — mid slate, not teal/green. */
+.cb-dag-node[data-status="ran"] .body { stroke: #5F6B6F; }
+.cb-dag-node[data-status="ran"] .dot { fill: #5F6B6F; stroke: #5F6B6F; }
 .cb-dag-node[data-status="error"] .body { stroke: #C94A3A; fill: #FBF1EE; }
 .cb-dag-node[data-status="error"] .dot { fill: #C94A3A; stroke: #C94A3A; }
 .cb-dag-node[data-status="skipped"] .body { stroke: #C3C9C4; stroke-dasharray: 5 4; }
@@ -837,7 +838,7 @@ input[type="radio"] { accent-color: var(--accent); }
   border: 1.5px solid transparent;
   vertical-align: middle;
 }
-.cb-status-sq[data-status="ran"] { background: #2E9A62; }
+.cb-status-sq[data-status="ran"] { background: #5F6B6F; }
 .cb-status-sq[data-status="error"] { background: #C94A3A; }
 .cb-status-sq[data-status="skipped"] {
   background: repeating-linear-gradient(135deg, #EEF0EC 0 3px, #DCE0DB 3px 6px);

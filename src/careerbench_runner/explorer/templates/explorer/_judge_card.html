@@ -1,6 +1,7 @@
 {% comment %}
-One criterion's verdict on a graded conversation, with each judge's vote (or the gate's ruling
-when it didn't apply). Expects er (queries.ConvEvalResult), conv and run.
+One criterion's verdict on a graded conversation. Classic evals list judge votes and tool
+calls; DAG evals show a step status strip and open the steps modal.
+Expects er (queries.ConvEvalResult), conv and run.
 {% endcomment %}
 <article class="cb-card p-[16px_20px]" data-eval-row data-status="{{ er.status }}" data-name="{{ er.name|lower }} {{ er.slug|lower }}">
   <div class="flex items-start justify-between gap-3">
@@ -14,7 +15,7 @@ when it didn't apply). Expects er (queries.ConvEvalResult), conv and run.
       {% endif %}
       <div class="font-mono text-[11px] text-subtle">{{ er.slug }}</div>
       <div class="mt-1 inline-flex items-center gap-1.5 text-[11.5px] text-subtle">
-        <span class="h-1.5 w-1.5 rounded-full {% if er.status == 'na' %}bg-[#D9A55B]{% else %}bg-[#A9772F]{% endif %}" aria-hidden="true"></span>{{ er.panel_label }}
+        <span class="h-1.5 w-1.5 rounded-full {% if er.status == 'na' %}bg-[#D9A55B]{% elif er.status == 'error' %}bg-warn-fg{% else %}bg-[#A9772F]{% endif %}" aria-hidden="true"></span>{{ er.panel_label }}
       </div>
     </div>
     <span class="mt-0.5 flex-none rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-[.04em]
@@ -27,6 +28,30 @@ when it didn't apply). Expects er (queries.ConvEvalResult), conv and run.
   <div class="mt-2 text-xs leading-snug text-subtle"><span class="font-semibold">Applicability check:</span> {{ er.gate_reasoning }}</div>
   {% endif %}
 
+  {% if er.is_dag %}
+  {% if er.reasoning %}
+  <p class="mt-3 whitespace-pre-wrap text-[13px] leading-snug {% if er.status == 'error' %}rounded-[10px] bg-danger-soft px-3 py-2 text-danger{% else %}text-ink-2{% endif %}">{{ er.reasoning }}</p>
+  {% endif %}
+  {% if er.step_strip %}
+  <div class="mt-3 flex flex-wrap items-center gap-1.5" aria-label="Step statuses">
+    {% for step in er.step_strip %}
+    {% if not forloop.first %}<span class="text-[11px] text-subtle" aria-hidden="true">→</span>{% endif %}
+    <span class="inline-flex items-center gap-1 rounded-md border border-line bg-tint px-1.5 py-0.5 font-mono text-[11px]
+      {% if step.status == 'error' %}border-danger/40 text-danger{% elif step.status == 'ran' %}text-ink{% else %}text-subtle{% endif %}"
+          title="{{ step.id }} · {{ step.status_label }}">
+      <span class="cb-status-sq" data-status="{{ step.status }}"></span>
+      {{ step.id }}
+    </span>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if er.content_id %}
+  <button type="button" class="mt-2 text-[12px] font-semibold text-accent hover:underline"
+          hx-get="{% url 'explorer:eval_result' run.uuid conv.transcript_uuid er.content_id %}"
+          hx-target="#modal-root" hx-swap="innerHTML">Open steps &rarr;</button>
+  {% endif %}
+
+  {% else %}
   <ul class="mt-3 flex list-none flex-col gap-2.5 p-0">
     {% for vote in er.card_votes %}
     <li class="rounded-[10px] bg-tint px-3 py-2.5">
@@ -53,5 +78,6 @@ when it didn't apply). Expects er (queries.ConvEvalResult), conv and run.
   <button type="button" class="mt-2 text-[12px] font-semibold text-accent hover:underline"
           hx-get="{% url 'explorer:eval_result' run.uuid conv.transcript_uuid er.content_id %}"
           hx-target="#modal-root" hx-swap="innerHTML">Open each judge's working &rarr;</button>
+  {% endif %}
   {% endif %}
 </article>

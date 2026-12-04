@@ -48,8 +48,9 @@ steps. It stays proposed while the two are compared.
 `tool_servers.yml` lists only the two tools the evals call, with O@W's
 descriptions. They are shown on the eval page. The judge model reads O@W's
 server's own descriptions at run time, so the two can differ until both are
-updated. A runner binds the server name to an endpoint of its own in
-`JUDGE_TOOL_SERVERS`.
+updated. The runner's `.env.example` binds `career_pathways` with O@W's
+publishable CareerBench key; replace it with your own key on the Settings page
+or in `JUDGE_TOOL_SERVERS`.
 
 The `run_oaw_notebook_eval` command reads the same rubric from
 `Data/Rubric.md`. Keep it in sync with the content repo's `prompts/judge.md`.

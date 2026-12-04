@@ -52,6 +52,14 @@ servers: a URL and API key, which replace that server's `.env` entry) or in
 }
 ```
 
+### Publishable keys
+
+A server's owner may issue a key meant for every bench user, not a private
+credential each runner brings. Opportunity@Work's `career_pathways` ships one in
+the runner's `.env.example` (bound to `https://mcp.opportunityatwork.org/`). A
+binding saved on the Settings page replaces that entry the same way it replaces
+any other `.env` binding.
+
 ### Servers with expiring OAuth tokens
 
 A server that issues expiring OAuth access tokens is bound with its refresh token

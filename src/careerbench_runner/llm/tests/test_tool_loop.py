@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from asgiref.sync import async_to_sync
 from django.test import SimpleTestCase, override_settings
@@ -105,6 +105,53 @@ class ToolLoopTests(SimpleTestCase):
             self.generate(client)
         self.assertIn("refusal", str(ctx.exception))
         self.assertTrue(ctx.exception.tool_calls[0]["is_error"])
+
+
+@override_settings(JUDGE_TOOL_MAX_CONTINUATIONS=2, ANTHROPIC_API_KEY="k", PERSONA_MAX_RETRIES=5)
+class McpAuthFailFastTests(SimpleTestCase):
+    def client_failing(self, exc: Exception) -> tuple[AnthropicClient, AsyncMock]:
+        client = AnthropicClient(thinking_type="adaptive", thinking_effort="medium", rate_limits=MagicMock(wait=AsyncMock()))
+        create = AsyncMock(side_effect=exc)
+        sdk = MagicMock()
+        sdk.with_options.return_value.beta.messages.create = create
+        client._client = sdk
+        return client, create
+
+    def servers(self) -> list[dict]:
+        return [{"name": "career_pathways", "url": "https://mcp.example.org/", "authorization_token": "bad", "allow": ["lookup"]}]
+
+    def test_mcp_auth_errors_are_not_retried(self) -> None:
+        message = (
+            "Error code: 400 - {'type': 'error', 'error': {'type': 'invalid_request_error', "
+            "\"message\": \"mcp_servers[0] 'career_pathways': Authentication error while communicating "
+            "with MCP server. Please check your API key.\"}}"
+        )
+        err = type("APIError", (Exception,), {"status_code": 400})(message)
+        client, create = self.client_failing(err)
+        with self.assertRaises(ToolLoopError) as ctx:
+            async_to_sync(client.generate_json_with_tools)("p", "claude-x", SCHEMA, self.servers())
+        self.assertEqual(create.await_count, 1)
+        self.assertIn("career_pathways", str(ctx.exception))
+        self.assertIn("Explorer → Settings", str(ctx.exception))
+
+    def test_rate_limits_are_still_retried(self) -> None:
+        limited = type("RateLimitError", (Exception,), {"status_code": 429})("rate limited")
+        # is_rate_limit_error keys off the class name.
+        limited.__class__.__name__ = "RateLimitError"
+        ok = reply([], "end_turn", {"passed": True})
+        client = AnthropicClient(
+            thinking_type="adaptive",
+            thinking_effort="medium",
+            rate_limits=MagicMock(wait=AsyncMock(), record_hit=MagicMock(return_value=False)),
+        )
+        create = AsyncMock(side_effect=[limited, ok])
+        sdk = MagicMock()
+        sdk.with_options.return_value.beta.messages.create = create
+        client._client = sdk
+        with patch("careerbench_runner.llm.base.asyncio.sleep", new=AsyncMock()):
+            output, _calls = async_to_sync(client.generate_json_with_tools)("p", "claude-x", SCHEMA, self.servers())
+        self.assertEqual(output, {"passed": True})
+        self.assertEqual(create.await_count, 2)
 
 
 class AddUsageTests(SimpleTestCase):

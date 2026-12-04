@@ -288,18 +288,22 @@ def judge_panel(raw: str) -> list[dict[str, str]]:
 
 TOOL_SERVERS_SHAPE_ERROR = (
     'must be a JSON object of {"<server>": {"url": "...", "authorization_token": "..."}} or, for an OAuth '
-    'server, {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}}'
+    'server, {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}}, '
+    'or {"<server>": {"url": "...", "auth": "none"}} for a deliberately open endpoint'
 )
 OAUTH_KEYS = {"token_url", "client_id", "refresh_token", "client_secret"}
+TOOL_SERVER_KEYS = {"url", "authorization_token", "oauth", "cache_tools", "auth"}
 
 
 def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
     """Where each tool server an eval names lives, and how to authenticate to it.
 
     ``{name: {url, authorization_token?}}`` for a static key, ``{name: {url, oauth: {token_url,
-    client_id, refresh_token, client_secret?}}}`` for a server that issues expiring access tokens.
-    Either may add ``cache_tools``: the tools whose results tool steps may reuse (see
-    ``DAG_TOOL_CACHE_TTL_S``).
+    client_id, refresh_token, client_secret?}}}`` for a server that issues expiring access tokens,
+    or ``{name: {url, auth: "none"}}`` for a deliberately open endpoint. Either may add
+    ``cache_tools``: the tools whose results tool steps may reuse (see ``DAG_TOOL_CACHE_TTL_S``).
+    A URL with neither token, oauth, nor ``auth: none`` is still accepted here; admission treats
+    it as missing an API key so evals that need the server are skipped until configured.
     """
     if not raw.strip():
         return {}
@@ -313,12 +317,19 @@ def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
     for name, server in servers.items():
         if not isinstance(server, dict) or not str(server.get("url") or "").strip():
             raise ValueError(f"server {name!r} needs a url; {TOOL_SERVERS_SHAPE_ERROR}")
-        unknown = set(server) - {"url", "authorization_token", "oauth", "cache_tools"}
+        unknown = set(server) - TOOL_SERVER_KEYS
         if unknown:
             raise ValueError(f"server {name!r} has unknown keys {sorted(unknown)}; {TOOL_SERVERS_SHAPE_ERROR}")
         if "oauth" in server and "authorization_token" in server:
             raise ValueError(f"server {name!r} takes authorization_token or oauth, not both")
+        auth_mode = str(server.get("auth") or "").strip().lower()
+        if auth_mode and auth_mode != "none":
+            raise ValueError(f"server {name!r}: auth must be \"none\" when set; {TOOL_SERVERS_SHAPE_ERROR}")
+        if auth_mode == "none" and ("oauth" in server or server.get("authorization_token")):
+            raise ValueError(f"server {name!r}: auth \"none\" cannot combine with authorization_token or oauth")
         binding: dict[str, Any] = {"url": str(server["url"])}
+        if auth_mode == "none":
+            binding["auth"] = "none"
         if server.get("authorization_token"):
             binding["authorization_token"] = str(server["authorization_token"])
         if "oauth" in server:
@@ -361,7 +372,7 @@ class JudgeConfig(Section):
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
     prompt_cache: bool = setting("JUDGE_PROMPT_CACHE", True, "Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints")
     openai_prompt_cache_retention: str = setting("OPENAI_PROMPT_CACHE_RETENTION", "", "OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent", parse=prompt_cache_retention)
-    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database). Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound server can\'t be run', parse=tool_servers)
+    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database), or {"<server>": {"url": "...", "auth": "none"}} for a deliberately open endpoint. A URL with neither credentials nor auth "none" is treated as missing an API key at admission. Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound or unauthenticated server can\'t be run', parse=tool_servers)
     tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
     dispatch_sequential: bool = setting(
         "EVAL_DISPATCH_SEQUENTIAL",
