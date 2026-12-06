@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 💬 Questions, ideas & feature requests
+    url: https://github.com/orgs/CareerBench/discussions
+    about: Start here. Maintainers turn discussions into issues once they're actionable.
+  - name: 🔒 Report a security vulnerability
+    url: https://github.com/CareerBench/careerbench-runner/security/advisories/new
+    about: Please don't open a public issue for security problems.
+  - name: 📖 Documentation
+    url: https://github.com/CareerBench/careerbench-runner#readme
+    about: Setup, configuration and usage instructions.

@@ -1,0 +1,128 @@
+name: 🐛 Bug report
+description: Something in CareerBench Runner is broken and you can reproduce it.
+title: "[Bug]: "
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this! A few notes before you start:
+        - **Not sure it's a bug, or can't reproduce it?** Please [start a discussion](https://github.com/orgs/CareerBench/discussions) instead.
+        - **Think an eval, persona or goal is wrong** (e.g. a judge verdict you disagree with)? That belongs in the [content repo](https://github.com/CareerBench/CareerBench/issues/new/choose).
+        - We triage new issues weekly.
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and discussions (open and closed) and this hasn't been reported.
+          required: true
+        - label: I'm using the latest release of CareerBench Runner (or the latest `main`).
+          required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear description of the bug, and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: The exact commands, settings and requests needed to reproduce. Minimal is best.
+      placeholder: |
+        1. Start the Runner (`docker compose up -d --build`, or `just build && just up -d`)
+        2. Load content on the Settings page (or `just load-content`)
+        3. Create a target (type, and any settings, no secrets) and start a job from New job (or paste the API request)
+        4. See error
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error output / logs
+      description: Paste relevant output, for example from `docker compose logs api worker`. It's automatically formatted as code. **Remove any API keys.**
+      render: shell
+
+  - type: input
+    id: version
+    attributes:
+      label: Runner version
+      description: The version in `pyproject.toml`, or the commit SHA if you're running `main`.
+      placeholder: e.g. 4.0.0, or a commit SHA
+    validations:
+      required: true
+
+  - type: input
+    id: content-commit
+    attributes:
+      label: Bench content commit loaded
+      description: Shown on the Settings page after you load content, and as "Content version" on a run's overview. Optional, but helps if the problem involves a persona, goal or eval.
+      placeholder: e.g. a commit SHA
+
+  - type: input
+    id: target
+    attributes:
+      label: Target (AI coach) being evaluated
+      description: The target type and how it's connected. Don't include API keys or internal URLs.
+      placeholder: e.g. `echo`, `openrouter` with a named model, `anthropic`, or your own target interface
+    validations:
+      required: true
+
+  - type: input
+    id: judge
+    attributes:
+      label: Judge model / provider
+      placeholder: e.g. the default judges, or the models you configured
+
+  - type: dropdown
+    id: how-run
+    attributes:
+      label: How are you running the Runner?
+      options:
+        - Docker Compose (`docker compose up`)
+        - just (`just up`)
+        - Outside Docker (Python directly)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - macOS
+        - Linux
+        - Windows
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: docker
+    attributes:
+      label: Docker version
+      description: Output of `docker --version`. Skip if you're not using Docker.
+      placeholder: e.g. 27.3.1
+
+  - type: input
+    id: python
+    attributes:
+      label: Python version
+      description: Only needed if you run outside Docker. The Runner needs Python 3.14 or newer.
+      placeholder: e.g. 3.14.0
+
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to submit a fix?
+      description: If yes, wait for a maintainer to confirm the approach before opening a PR.
+      options:
+        - "No"
+        - "Yes, once a maintainer confirms the approach"
