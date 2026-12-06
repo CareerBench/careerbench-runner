@@ -1,12 +1,12 @@
 # Development: the checkout is bind-mounted so code and docs reload without a
-# rebuild; the bench content, a sibling checkout (../eval-persona-goal-content),
+# rebuild; the bench content, a sibling checkout (../CareerBench),
 # is mounted read-only for `just load-content`.
 x-dev-mounts: &dev-mounts
   - ./src:/src/app/src
   - ./manage.py:/src/app/manage.py:ro
   - ./docs:/src/app/docs:ro
   - ./reports:/src/app/reports
-  - ${CAREERBENCH_CONTENT_DIR:-../eval-persona-goal-content}:/eval-persona-goal-content:ro
+  - ${CAREERBENCH_CONTENT_DIR:-../CareerBench}:/eval-persona-goal-content:ro
 
 services:
   # Loopback only by default: the database password is the well-known default and Redis has none.

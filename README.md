@@ -64,9 +64,8 @@ echo "CAREERBENCH_CONTENT_DIR=../CareerBench" >> .env
 ```
 
 `CAREERBENCH_CONTENT_DIR` takes a path relative to this folder, or an absolute one. Without
-it, the Runner looks for a sibling folder named `eval-persona-goal-content`, the content
-repository's name during development. The content folder must be a git checkout, because the
-Runner records which commit it loaded.
+it, the Runner looks for a sibling folder named `CareerBench`. The content folder must be a
+git checkout, because the Runner records which commit it loaded.
 
 **2. Start the Runner** from this folder. The first build takes a few minutes:
 

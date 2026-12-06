@@ -8,7 +8,7 @@
   {% if not page.loaded %}
   <section class="cb-card flex flex-col gap-2 p-8">
     <span class="text-[20px] font-bold">No goals or criteria are loaded yet.</span>
-    <span class="text-ink-2">Bench content is loaded from the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
+    <span class="text-ink-2">Bench content is loaded from the CareerBench checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
   </section>
   {% else %}
   <form method="get" class="flex flex-wrap items-start gap-7">

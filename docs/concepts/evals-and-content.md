@@ -1,7 +1,7 @@
 # Bench content and evals
 
 The bench itself, CareerBench's personas, goals and evals, lives in a sibling
-content repository (checked out as `eval-persona-goal-content`). CareerBench Runner loads
+content repository (checked out as `CareerBench`). CareerBench Runner loads
 the published items, generates transcripts against a target, then scores them with
 a multi-provider LLM-as-judge panel.
 

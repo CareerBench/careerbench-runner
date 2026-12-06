@@ -8,7 +8,7 @@ A **persona** is a database record holding a behavioral **script** (`user_person
 |-------|------|
 | `user_persona` | Full text script (summary, context, behavior) injected into the persona LLM prompt each turn |
 | `geography` | Optional tag for filtering (`GET /api/user-persona?geography=...`) |
-| `content_id` / `slug` / hashes | Optional provenance when loaded from `eval-persona-goal-content` |
+| `content_id` / `slug` / hashes | Optional provenance when loaded from `CareerBench` |
 
 ## How personas are created
 

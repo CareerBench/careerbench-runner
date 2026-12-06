@@ -29,21 +29,25 @@ What the containers see:
 | On your machine | In the containers | Why |
 |---|---|---|
 | `src/` | `/src/app/src` | Code changes need no rebuild. Only `api` reloads by itself; the workers and beat keep the old code until `docker compose restart worker worker-eval beat` |
-| `../eval-persona-goal-content/` | `/eval-persona-goal-content` (read-only) | The bench, a sibling checkout; Load content on the Settings page (or `just load-content`) reads it |
+| `../CareerBench/` | `/eval-persona-goal-content` (read-only) | The bench, a sibling checkout; Load content on the Settings page (or `just load-content`) reads it |
 | `docs/` | `/src/app/docs` (read-only) | Served at `/docs/` as you edit |
 | `reports/` | `/src/app/reports` | Where `just eval-report` writes |
 
-The content checkout doesn't have to be called `eval-persona-goal-content`: set
+The content checkout doesn't have to be called `CareerBench`: set
 `CAREERBENCH_CONTENT_DIR` in `.env` to its path (relative to this folder, or absolute) and
 run `just up -d`. The path inside the containers stays `/eval-persona-goal-content`.
 
 ## First-time setup
 
 ```bash
-git clone https://github.com/CareerBench/bench-content-sample.git ../eval-persona-goal-content   # the bench content, a sibling checkout
+git clone https://github.com/CareerBench/CareerBench.git ../CareerBench   # the bench content, a sibling checkout
 just build
 just up -d                         # -d: in the background; the api applies migrations as it starts
 ```
+
+To try the Runner on a small stand-in for the bench instead (two personas and two goals, no
+criteria), clone `https://github.com/CareerBench/bench-content-sample.git` next to this folder,
+set `CAREERBENCH_CONTENT_DIR=../bench-content-sample` in `.env`, and run `just up -d`.
 
 Then open http://127.0.0.1:1080/. There is no account to create: while the ports are on
 127.0.0.1 (the default) and you browse to `localhost` or `127.0.0.1`, every browser on
