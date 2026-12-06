@@ -85,7 +85,7 @@ The main parts of the menu on the left:
 ## Learn more
 
 - **The CareerBench method, who made it, and how scoring will work:** the README of the
-  bench content (`careerbench-content/README.md` in your copy of CareerBench).
+  bench content (`CareerBench/README.md` in your copy of CareerBench).
 - **How to install and run the Runner:** the Runner's README
   (`careerbench-runner/README.md`), and the Runner's documentation, which the running
   Runner serves at `/docs/`.

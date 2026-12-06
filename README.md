@@ -10,7 +10,7 @@ pages and commands may change.
 and goals, and rubric-based quality criteria graded by LLM judges validated against expert human graders.
 More than 30 organizations contributed to it. The bench itself (every persona, goal and quality
 criterion, with how far each has been validated) lives in the sibling repository
-[careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
+[CareerBench](https://github.com/CareerBench/CareerBench). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
 
 In web addresses and in file and folder names, a quality criterion is called an **eval**.
@@ -55,12 +55,12 @@ needed to start the Runner or to browse the bench; keys are only needed to run j
 ```text
 some-folder/
 ├── careerbench-runner/     this repository
-└── careerbench-content/    the bench content
+└── CareerBench/            the bench content
 ```
 
 ```bash
-git clone https://github.com/CareerBench/careerbench-content.git ../careerbench-content
-echo "CAREERBENCH_CONTENT_DIR=../careerbench-content" >> .env
+git clone https://github.com/CareerBench/CareerBench.git ../CareerBench
+echo "CAREERBENCH_CONTENT_DIR=../CareerBench" >> .env
 ```
 
 `CAREERBENCH_CONTENT_DIR` takes a path relative to this folder, or an absolute one. Without
@@ -160,24 +160,37 @@ generated from `src/careerbench_runner/conf.py`.
 | `src/careerbench_runner/` | CareerBench Runner: settings and `conf.py`, `core` (platform), `content`, `targets` (+ the `echo`, `openrouter` and `anthropic` interfaces), `conversation`, `jobs`, `evals`, `compare`, `explorer`, `docs`, `llm` |
 | `docs/` | Documentation pages and Excalidraw diagrams, served at `/docs/` |
 | `docker/`, `Dockerfile`, `docker-compose.yml` | One image for the api, the workers and beat; the compose stack |
-| `../careerbench-content/` | The bench content, a sibling checkout next to this one (not part of this repository) |
+| `../CareerBench/` | The bench content, a sibling checkout next to this one (not part of this repository) |
 
 ## Stack
 
 Python 3.14+, Django 5, Django Ninja, Celery with Redis, Postgres, uvicorn.
 
-## Roadmap and contributing
+## Roadmap
 
 CareerBench v1.0, including this Runner, is released on December 7, 2026, and new versions
-will follow throughout 2027. Contributions to the Runner are welcome after the release, for
-example new target interfaces for other kinds of AI coaches. Ways to contribute to the bench
-itself are listed in the content README's
-[Roadmap and how to get involved](https://github.com/CareerBench/careerbench-content#roadmap-and-how-to-get-involved).
+will follow throughout 2027.
+
+## How to get involved
+
+- **Ask a question, share an idea or show what you built:** start a
+  [discussion](https://github.com/orgs/CareerBench/discussions). Maintainers turn
+  discussions into issues once they're actionable.
+- **Report a bug:** open an issue with the [bug report form](https://github.com/CareerBench/careerbench-runner/issues/new/choose).
+  Problems with the bench content (an eval, persona or goal) go to the
+  [content repository](https://github.com/CareerBench/CareerBench/issues/new/choose).
+- **Send a pull request:** small PRs (typos, docs, bug fixes linked to an issue) are welcome.
+  Larger changes, for example a new target interface, need an issue that a maintainer has
+  labeled `accepted` or `help wanted` first. Every commit needs a `Signed-off-by:` line
+  (`git commit -s`). Read [CONTRIBUTING.md](./CONTRIBUTING.md) before you start.
+- **Report a security problem:** use
+  [private vulnerability reporting](https://github.com/CareerBench/careerbench-runner/security/advisories/new),
+  not a public issue.
 
 ## License
 
 CareerBench Runner is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). The names are covered separately in [TRADEMARKS.md](TRADEMARKS.md).
 
 The bench (personas, goals, and quality criteria) is a separate repository,
-[careerbench-content](https://github.com/CareerBench/careerbench-content). It is not
+[CareerBench](https://github.com/CareerBench/CareerBench). It is not
 covered by this license; its content is licensed under CC BY 4.0.
