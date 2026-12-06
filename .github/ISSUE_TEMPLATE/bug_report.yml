@@ -54,7 +54,7 @@ body:
     attributes:
       label: Runner version
       description: The version in `pyproject.toml`, or the commit SHA if you're running `main`.
-      placeholder: e.g. 4.0.0, or a commit SHA
+      placeholder: e.g. 1.0.0, or a commit SHA
     validations:
       required: true
 

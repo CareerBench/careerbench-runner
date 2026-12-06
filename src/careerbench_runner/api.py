@@ -7,7 +7,7 @@ from careerbench_runner.core.auth import APIKeyAuth
 
 api = NinjaAPI(
     title=settings.PROJECT_NAME,
-    version="4.0.0",
+    version="1.0.0",
     description=(
         "Runs the CareerBench bench against an advisor target: a persona LLM plays each "
         "learner for a few turns towards a goal, and an LLM judge panel scores every "
