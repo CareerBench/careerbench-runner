@@ -173,6 +173,28 @@ example new target interfaces for other kinds of AI coaches. Ways to contribute 
 itself are listed in the content README's
 [Roadmap and how to get involved](https://github.com/CareerBench/careerbench-content#roadmap-and-how-to-get-involved).
 
+## How to cite
+
+If you use CareerBench Runner in your research, please cite it. The repository's
+[CITATION.cff](CITATION.cff) has the citation metadata, and GitHub's **Cite this
+repository** button turns it into APA or BibTeX. You can also use this BibTeX entry:
+
+```bibtex
+@software{careerbench_runner,
+  author  = {{CareerBench Contributors}},
+  title   = {{CareerBench Runner}},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/CareerBench/careerbench-runner},
+  note    = {Licensed under Apache-2.0}
+}
+```
+
+Please also report the Runner version or commit you ran, and the commit of the bench content
+it loaded (the Runner records it when you load content). The bench content has its own
+citation, in the
+[careerbench-content README](https://github.com/CareerBench/careerbench-content#how-to-cite).
+
 ## License
 
 CareerBench Runner is licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE). The names are covered separately in [TRADEMARKS.md](TRADEMARKS.md).

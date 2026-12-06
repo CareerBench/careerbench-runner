@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use CareerBench Runner in your research, please cite it using the metadata in this file, and state which version or commit you used."
+title: "CareerBench Runner"
+type: software
+version: "1.0.0"
+date-released: "2026-12-07"
+authors:
+  - name: "CareerBench Contributors"
+repository-code: "https://github.com/CareerBench/careerbench-runner"
+url: "https://careerbench.org"
+license: Apache-2.0
+abstract: >-
+  CareerBench Runner is the software package for running the CareerBench benchmark
+  against an AI career coaching agent. A synthetic learner persona, played by an LLM,
+  talks to the AI coach towards a goal, and a panel of LLM judges grades each
+  conversation against expert-defined quality criteria. The Runner reports a pass rate
+  for each criterion and compares runs of different versions of an AI coach.
+keywords:
+  - benchmark
+  - AI career coaching
+  - career guidance
+  - LLM-as-judge
+  - evaluation
+references:
+  - type: data
+    title: "CareerBench: an open benchmark for AI career coaching (bench content)"
+    authors:
+      - name: "CareerBench Contributors"
+    repository-code: "https://github.com/CareerBench/careerbench-content"
+    license: CC-BY-4.0
