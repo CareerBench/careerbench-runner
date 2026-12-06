@@ -5,7 +5,13 @@ they use, and rewrites links to relative file paths so the copy opens from disk.
 whole: links to pages that need the live server (Targets, Synthetic data, Evaluations, Runs, Settings)
 open a placeholder page in the same layout, saying what the page does and how to run the Runner.
 
-Usage: python3 -I snapshot_explorer.py <base-url> <out-dir>
+Every page gets the CareerBench canary string as a visible line before </body>. The text comes from the
+CANARY.txt in the bench content, so the snapshot always matches the content it shows. It is visible text
+(not a comment or a <meta> tag) because web text extractors drop those, and the Explorer chrome is added
+by JavaScript that crawlers may not run. The website's _tools/add-canary.py uses the same paragraph and
+skips pages that already have it.
+
+Usage: python3 -I snapshot_explorer.py <base-url> <out-dir> <canary-file>
 """
 import re
 import sys
@@ -14,6 +20,12 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urljoin, urlsplit
 
 base, out = sys.argv[1].rstrip("/"), Path(sys.argv[2])
+CANARY = Path(sys.argv[3]).read_text(encoding="utf-8").strip()
+CANARY_NOTE = "CareerBench data is public so anyone can run the bench, but it should not be used to train AI models."
+CANARY_STYLE = (
+    "max-width:960px;margin:0 auto;padding:24px 16px 32px;"
+    "font-size:11px;line-height:1.5;color:#6B7394;text-align:center"
+)
 START = ["/start/", "/bench/evals/", "/bench/personas/", "/bench/goals/"]
 KEEP = re.compile(r"^/(start|bench|static)/")
 
@@ -88,6 +100,19 @@ document.addEventListener('DOMContentLoaded', function () {  // after the deferr
 """
 
 
+def with_canary(html: str) -> str:
+    """The page with the canary paragraph before its closing body tag; unchanged if it already has it."""
+    if CANARY in html:
+        return html
+
+    before, closing_tag, after = html.rpartition("</body>")
+    if not closing_tag:
+        raise SystemExit("a snapshot page has no </body>, so the canary can't be added")
+
+    paragraph = f'<p class="cb-canary" style="{CANARY_STYLE}">{CANARY_NOTE} {CANARY}</p>\n'
+    return before + paragraph + closing_tag + after
+
+
 def fetch(path):
     with urllib.request.urlopen(base + path) as r:
         return r.read(), r.headers.get_content_type()
@@ -146,6 +171,7 @@ while queue:
     html = re.sub(r'\b(href|src)="([^"]*)"', rewrite, html)
     if "data-facets" in html:
         html = html.replace("</body>", APPLY_QUERY + "</body>", 1)
+    html = with_canary(html)
     dest.write_text(html, encoding="utf-8")
 
 (out / "index.html").write_text(

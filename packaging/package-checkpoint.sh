@@ -94,7 +94,10 @@ if [[ "$SKIP_EXPLORER" == 0 ]]; then
     sleep 2
   done
   "${compose[@]}" exec -T api python manage.py load_content /eval-persona-goal-content | tail -4
-  python3 -I "$PACKAGING/snapshot_explorer.py" "http://127.0.0.1:$SNAP_PORT" "$DIST/careerbench-explorer"
+  # Every snapshot page carries the content's canary string, so the content branch must have one.
+  canary_file="$DIST/careerbench-content/CANARY.txt"
+  [[ -f "$canary_file" ]] || { echo "the content branch $BRANCH has no CANARY.txt; add it there first" >&2; exit 2; }
+  python3 -I "$PACKAGING/snapshot_explorer.py" "http://127.0.0.1:$SNAP_PORT" "$DIST/careerbench-explorer" "$canary_file"
   # Links only: the live-only placeholder pages name http://127.0.0.1:1080 in their instructions on purpose.
   leak='(href|src)="(https?://(127\.0\.0\.1|localhost)|/[a-z])'
   if grep -rlqE "$leak" "$DIST/careerbench-explorer"; then

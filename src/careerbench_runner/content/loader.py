@@ -17,6 +17,7 @@ from django.conf import settings
 from django.db import models
 
 from careerbench_runner.content import labels as content_labels
+from careerbench_runner.content.canary import strip_canary
 from careerbench_runner.content.models import (
     Candidate,
     ContentSnapshot,
@@ -191,7 +192,7 @@ def read_applicability(path: Path) -> tuple[str, dict[str, Any]]:
     if not path.exists():
         return "", {}
     post = frontmatter.load(path)
-    return post.content.strip(), post.metadata
+    return strip_canary(post.content), post.metadata
 
 
 def single_prompt_problem(item_dir: Path, judge_meta: dict[str, Any], applicability_meta: dict[str, Any]) -> str | None:
@@ -376,7 +377,7 @@ class ContentLoader:
                     "name": str(meta.get("name") or item_dir.name),
                     "description": str(meta.get("description") or ""),
                     "labels": labels.get(item_dir.name, {}),
-                    "body": post.content.strip(),
+                    "body": strip_canary(post.content),
                     "content_hash": _tree_hash(self.content_root, rel),
                 }
                 sync_row(Candidate, content_id, fields, commit, counts, scope={"kind": kind})
@@ -428,7 +429,7 @@ class ContentLoader:
                     "judge_config": meta.get("judge_config"),
                     "validation_stats": meta.get("validation_stats"),
                     "research_grounding": research_grounding_id(meta),
-                    "judge_body": post.content.strip(),
+                    "judge_body": strip_canary(post.content),
                     "applicability_body": applicability_body,
                     "applicability_judge_config": applicability_meta.get("judge_config"),
                     "dag": None,
@@ -498,7 +499,7 @@ class ContentLoader:
                     "description": str(meta.get("description") or ""),
                     "status": content_status(meta),
                     "labels": labels.get(slug, {}),
-                    "body": post.content.strip(),
+                    "body": strip_canary(post.content),
                     "external_refs": goal_map.get(slug) or {},
                     "content_hash": _tree_hash(self.content_root, f"goals/{slug}"),
                 }
@@ -536,7 +537,7 @@ class ContentLoader:
                     "labels": labels.get(item_dir.name, {}),
                     "persona_config": meta.get("persona_config"),
                     "validation_stats": meta.get("validation_stats"),
-                    "user_persona": post.content.strip(),
+                    "user_persona": strip_canary(post.content),
                     "content_hash": _tree_hash(self.content_root, f"personas/{item_dir.name}"),
                 }
                 sync_row(Persona, content_id, fields, commit, counts)

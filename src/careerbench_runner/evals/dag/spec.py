@@ -15,6 +15,8 @@ from typing import Any
 import yaml
 from django.conf import settings
 
+from careerbench_runner.content.canary import strip_canary
+
 STEP_TYPES = ("llm", "decision", "python", "tool")
 STEP_ID = re.compile(r"^[a-z0-9]+(?:_[a-z0-9]+)*$")
 REF = re.compile(r"^(transcript|steps\.([a-z0-9_]+)\.(output|tool_results)(?:\.([A-Za-z0-9_.]+))?)$")
@@ -80,7 +82,7 @@ def read_spec(folder: Path) -> tuple[dict[str, Any], dict[str, Any]]:
     for step_id, step in (raw.get("steps") or {}).items():
         stored = {key: step[key] for key in STORED_KEYS if key in step}
         if "prompt" in step:
-            stored["prompt"] = _read(folder, step["prompt"])
+            stored["prompt"] = strip_canary(_read(folder, step["prompt"]))
         if "decision" in step:
             stored["decision"] = json.loads(_read(folder, step["decision"]))
         if "function" in step:

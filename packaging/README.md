@@ -7,7 +7,7 @@ content, the Runner and a static copy of the Explorer, with a reviewer README on
 |---|---|
 | `package-checkpoint.sh` | Builds the checkpoint folder from one branch of each repo. |
 | `checkpoint-README.md` | The README at the top of the checkpoint folder. Edit it for each checkpoint. |
-| `snapshot_explorer.py` | Saves a static, browse-only copy of the Explorer. The build script calls it. |
+| `snapshot_explorer.py` | Saves a static, browse-only copy of the Explorer. The build script calls it. It adds the content's canary string (`CANARY.txt`) as a visible line on every page. |
 | `validate-content.sh` | Runs the bench content's validator, the same check its CI runs. |
 
 ## Before you start
