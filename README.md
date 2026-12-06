@@ -1,14 +1,11 @@
 # CareerBench Runner
 
-> **Pre-release: embargoed.** This repository is shared in confidence ahead of its public release on December 7, 2026. Until then, all rights are reserved. If you have been given access as a reviewer, you're welcome to review it and use it as you see fit during the review period. Please don't redistribute it or share it publicly. The open-source license in this repository takes effect at release.
-
-**Status: pre-release.** CareerBench v1.0 is being finalized for release on December 7, 2026.
-This repository is in very active development, with several commits a day, so its features,
-pages and commands may change.
+This repository is in very active development, so its features, pages and commands may
+change.
 
 **CareerBench** is an open benchmark for the quality of AI career coaching: realistic personas
 and goals, and rubric-based quality criteria graded by LLM judges validated against expert human graders.
-More than 30 organizations contributed to it. The bench itself (every persona, goal and quality
+50 organizations contributed to it. The bench itself (every persona, goal and quality
 criterion, with how far each has been validated) lives in the sibling repository
 [careerbench-content](https://github.com/CareerBench/careerbench-content). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
@@ -85,8 +82,10 @@ listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
 **4. Open http://127.0.0.1:1080/** and browse the bench under **Bench content**. To run it, add
 a provider key on **Settings**, then create a target and start a job from **New job**.
 [Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
-with Swagger or curl. `just admin`, `just load-content` and `just apikey-create` do the same
-from a terminal.
+with Swagger or curl. Start with a cheap model, a couple of personas and goals, Sync
+evaluation, and the cost review — see **Best way to run a small test** at the top of that
+page. `just admin`, `just load-content` and `just apikey-create` do the same from a
+terminal.
 
 To stop the Runner, run `docker compose down` from this folder. Your data is kept for next
 time; `docker compose down -v` deletes it too.

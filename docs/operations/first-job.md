@@ -10,6 +10,29 @@ turn and the advisor answers on every turn (unless the target is `echo`). Evalua
 adds the judges. A dataset of one persona and one goal is a cheap first test, typically
 a few cents. In the UI a job is called a dataset; the API keeps the name job.
 
+## Best way to run a small test
+
+Do this before a full published run:
+
+1. **Pick a cheap, fast target.** Prefer a low-cost model, not a frontier thinking model.
+   Examples: Claude Haiku on the `anthropic` interface with **Effort** `none`, or
+   GPT-4o mini / Gemini Flash via `openrouter` (or the current equivalent on that
+   provider). **Send a test message** before you save.
+2. **Choose a couple of personas and a couple of goals** — for example two of each
+   (a 2×2 grid, four conversations). Enough to see the persona × goal grid; far
+   cheaper than All published.
+3. **Create a synthetic dataset** from those selections. Read the cost review before
+   you start generating.
+4. **Evaluate with Sync** so verdicts show up right away. Sync is full price; Batch
+   is about half the price but slower — fine for later, once the smoke test works.
+5. **Check costs** on the review screen and again on the dataset / run pages after
+   it finishes.
+6. **View results** — open the run overview, skim the persona × goal grid, then open
+   one conversation and one judge rationale.
+
+The steps below walk through the same flow in detail (including a 1×1 first run if
+you want to start even smaller).
+
 ## In the browser
 
 Open the Runner at http://127.0.0.1:1080/ (on your own machine you are signed in
