@@ -164,7 +164,7 @@ def load_bench_content(request: HttpRequest) -> dict:
     if not content_path.is_dir():
         messages.error(
             request,
-            f"No bench content at {content_path}. Clone it next to the runner as ../eval-persona-goal-content "
+            f"No bench content at {content_path}. Clone it next to the runner as ../CareerBench "
             "(or set CAREERBENCH_CONTENT_DIR in .env to its folder), then run just up -d so the containers see it.",
         )
         return {}

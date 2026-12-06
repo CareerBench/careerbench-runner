@@ -102,7 +102,7 @@ locally, the container environment in a deployment).
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CONTENT_PATH` | `/eval-persona-goal-content` | Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here) |
+| `CONTENT_PATH` | `/eval-persona-goal-content` | Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../CareerBench here) |
 | `GOAL_REFS_PATH` | *(empty)* | YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs |
 
 ## Eval / LLM-as-judge

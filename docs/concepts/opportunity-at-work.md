@@ -27,7 +27,7 @@ supports the framework and the scoring rules.
 ## Rubric and MCP tools (in the content repo)
 
 The bench content lives in the sibling content repository
-(`eval-persona-goal-content` / CareerBench):
+(`CareerBench`):
 
 | What | Where |
 |---|---|

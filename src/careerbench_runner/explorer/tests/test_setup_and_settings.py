@@ -386,6 +386,7 @@ class LoadContentTests(AdminClientMixin, TestCase):
         self.assertContains(response, "goals: created=1 updated=0 skipped=0 errors=0")
 
     def test_missing_content_says_where_to_put_it(self) -> None:
-        with self.settings(CONTENT_PATH="/nowhere/eval-persona-goal-content"):
+        with self.settings(CONTENT_PATH="/nowhere/CareerBench"):
             response = self.client.post("/settings/", {"action": "load_content"})
-        self.assertContains(response, "No bench content at /nowhere/eval-persona-goal-content")
+        self.assertContains(response, "No bench content at /nowhere/CareerBench")
+        self.assertContains(response, "../CareerBench")

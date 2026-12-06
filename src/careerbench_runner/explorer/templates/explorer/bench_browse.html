@@ -31,10 +31,10 @@
   <section class="cb-card flex flex-col gap-2 p-8">
     {% if page.is_candidate %}
     <span class="text-[20px] font-bold">No candidate {{ page.plural }} are loaded yet.</span>
-    <span class="text-ink-2">Candidates are loaded from the candidates/ folder of the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
+    <span class="text-ink-2">Candidates are loaded from the candidates/ folder of the CareerBench checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
     {% else %}
     <span class="text-[20px] font-bold">No {{ page.plural }} are loaded yet.</span>
-    <span class="text-ink-2">Bench content is loaded from the eval-persona-goal-content checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
+    <span class="text-ink-2">Bench content is loaded from the CareerBench checkout{% if user.is_superuser %} on the <a class="cb-link" href="{% url 'explorer:settings' %}">Settings</a> page{% endif %}.</span>
     {% endif %}
   </section>
   {% else %}

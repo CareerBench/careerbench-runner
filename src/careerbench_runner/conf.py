@@ -269,7 +269,7 @@ class DocsConfig(Section):
 @dataclass(frozen=True)
 class BenchContentConfig(Section):
     title = "Bench content"
-    path: str = setting("CONTENT_PATH", "/eval-persona-goal-content", "Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../eval-persona-goal-content here)")
+    path: str = setting("CONTENT_PATH", "/eval-persona-goal-content", "Bench content checkout inside the containers, read by the Settings page's Load content button (compose mounts ../CareerBench here)")
     goal_refs_path: str = setting("GOAL_REFS_PATH", "", "YAML map of advisor-side ids per goal slug (goals: {slug: {key: value}}) copied into GoalDefinition.external_refs by load_content; empty: goals load with no refs")
 
 

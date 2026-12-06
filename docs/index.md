@@ -4,7 +4,7 @@ Two names, two things:
 
 - **CareerBench** is the bench: a set of personas, goals and evals for career
   coaching, kept as content in a sibling repository (checked out as
-  `eval-persona-goal-content` or an equivalent repo with a compatible structure like `bench-content-sample`), and the method of scoring an advisor with them.
+  `CareerBench` or an equivalent repo with a compatible structure like `bench-content-sample`), and the method of scoring an advisor with them.
 - **CareerBench Runner**, this codebase, runs the bench against an advisor. It
   plays each persona with an LLM, talks to the advisor for a few turns towards a
   goal, and has a panel of LLM judges score every conversation against the evals.
