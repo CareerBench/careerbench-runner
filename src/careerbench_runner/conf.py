@@ -294,9 +294,25 @@ TOOL_SERVERS_SHAPE_ERROR = (
 OAUTH_KEYS = {"token_url", "client_id", "refresh_token", "client_secret"}
 TOOL_SERVER_KEYS = {"url", "authorization_token", "oauth", "cache_tools", "auth"}
 
+# Opportunity@Work's career_pathways server, bound out of the box so the pathways eval runs on
+# a fresh checkout with no .env. The key is O@W's publishable CareerBench key: shared by everyone
+# who runs the bench, rate-limited, and it only reads O@W's public pathway data, so it is safe to
+# commit. cache_tools keeps repeat tool-step calls off the shared key. Bind career_pathways in
+# JUDGE_TOOL_SERVERS or on the Settings page to use your own key instead.
+PUBLISHABLE_TOOL_SERVERS: dict[str, dict[str, Any]] = {
+    "career_pathways": {
+        "url": "https://mcp.opportunityatwork.org/",
+        "authorization_token": "cp_6PpP7dUS5YaSuszPMpQeD261HzRpjUaFzh5S__UbOXI",
+        "cache_tools": ["lookup_occupation", "eval_recommended_pathways"],
+    },
+}
+
 
 def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
     """Where each tool server an eval names lives, and how to authenticate to it.
+
+    The result starts from ``PUBLISHABLE_TOOL_SERVERS``; an entry in ``raw`` with the same name
+    replaces the built-in one, and other names are added next to it.
 
     ``{name: {url, authorization_token?}}`` for a static key, ``{name: {url, oauth: {token_url,
     client_id, refresh_token, client_secret?}}}`` for a server that issues expiring access tokens,
@@ -305,8 +321,9 @@ def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
     A URL with neither token, oauth, nor ``auth: none`` is still accepted here; admission treats
     it as missing an API key so evals that need the server are skipped until configured.
     """
+    publishable = copy.deepcopy(PUBLISHABLE_TOOL_SERVERS)
     if not raw.strip():
-        return {}
+        return publishable
     try:
         servers = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -337,7 +354,7 @@ def tool_servers(raw: str) -> dict[str, dict[str, Any]]:
         if "cache_tools" in server:
             binding["cache_tools"] = parse_cache_tools(name, server["cache_tools"])
         parsed[str(name)] = binding
-    return parsed
+    return {**publishable, **parsed}
 
 
 def parse_oauth(name: str, oauth: Any) -> dict[str, str]:
@@ -372,7 +389,7 @@ class JudgeConfig(Section):
     batch_poll_s: int = setting("JUDGE_BATCH_POLL_S", 60, "Seconds between beat polls of open judge batches")
     prompt_cache: bool = setting("JUDGE_PROMPT_CACHE", True, "Provider prompt caching of the rubric for applicability and judge calls (sync and batch); 0 sends prompts without cache hints")
     openai_prompt_cache_retention: str = setting("OPENAI_PROMPT_CACHE_RETENTION", "", "OpenAI prompt_cache_retention for judge calls: in_memory or 24h (only on models that support it); empty: not sent", parse=prompt_cache_retention)
-    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", {}, 'JSON map binding each tool server an eval names to its MCP endpoint: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database), or {"<server>": {"url": "...", "auth": "none"}} for a deliberately open endpoint. A URL with neither credentials nor auth "none" is treated as missing an API key at admission. Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound or unauthenticated server can\'t be run', parse=tool_servers)
+    tool_servers: dict[str, dict[str, Any]] = setting("JUDGE_TOOL_SERVERS", PUBLISHABLE_TOOL_SERVERS, 'JSON map binding each tool server an eval names to its MCP endpoint. career_pathways (Opportunity@Work) is bound by default with O@W\'s publishable CareerBench key; an entry here with the same name replaces it, and other names are added: {"<server>": {"url": "https://...", "authorization_token": "..."}}, or {"<server>": {"url": "...", "oauth": {"token_url": "...", "client_id": "...", "refresh_token": "..."}}} for a server that issues expiring tokens (the runner refreshes them and keeps the rotated refresh token in the database), or {"<server>": {"url": "...", "auth": "none"}} for a deliberately open endpoint. A URL with neither credentials nor auth "none" is treated as missing an API key at admission. Either may add "cache_tools": ["<tool>", ...], tools whose results tool steps may reuse for DAG_TOOL_CACHE_TTL_S; list only tools that read data and answer the same request the same way. llm steps reach the server through Anthropic\'s MCP connector, so the URL must be reachable from Anthropic; an eval naming an unbound or unauthenticated server can\'t be run', parse=tool_servers)
     tool_max_continuations: int = setting("JUDGE_TOOL_MAX_CONTINUATIONS", 5, "Extra requests an llm step that calls tools may make when Anthropic pauses a long tool loop (stop_reason pause_turn)")
     dispatch_sequential: bool = setting(
         "EVAL_DISPATCH_SEQUENTIAL",

@@ -17,6 +17,7 @@ from typing import Any
 
 from django.conf import settings
 
+from careerbench_runner.conf import PUBLISHABLE_TOOL_SERVERS
 from careerbench_runner.core.models import ProviderKey, ToolServerBinding
 
 SETTING_NAMES = {
@@ -151,8 +152,8 @@ def tool_server_statuses(catalog: dict[str, Any]) -> list[ToolServerStatus]:
             source = "settings page"
             binding = saved[name]
         elif name in from_env:
-            source = ".env"
             binding = from_env[name]
+            source = "built-in default" if binding == PUBLISHABLE_TOOL_SERVERS.get(name) else ".env"
         else:
             source = ""
             binding = {}
