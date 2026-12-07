@@ -417,6 +417,7 @@ class ApiTests(BatchFixtureMixin, TestCase):
         self.assertEqual(self.post(f"/api/eval-runs/{run.uuid}/cancel").status_code, 409)
         self.assertEqual(self.post(f"/api/eval-runs/{uuid.uuid4()}/cancel").status_code, 404)
 
+    @override_settings(EVAL_DISPATCH_SEQUENTIAL=False)
     def test_sync_runs_dispatch_pairs_as_before(self) -> None:
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
             run = self.make_run(judge_mode=JudgeMode.SYNC, evals=[self.open])
@@ -446,6 +447,7 @@ class PromptCacheOrderTests(BatchFixtureMixin, TestCase):
         start_eval_run(str(run.uuid), transcripts, [str(self.gated.content_id), str(self.gated2.content_id)])
         return run
 
+    @override_settings(EVAL_DISPATCH_SEQUENTIAL=False)
     def test_stubs_are_eval_major(self) -> None:
         with patch("careerbench_runner.evals.tasks.run_eval_pair") as pair:
             run = self.start(judge_mode=JudgeMode.SYNC)

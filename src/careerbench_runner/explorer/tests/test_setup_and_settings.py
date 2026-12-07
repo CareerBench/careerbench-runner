@@ -1,6 +1,7 @@
 """First-run setup and the Settings page: admin account, provider keys, runner API keys, Load content."""
 from __future__ import annotations
 
+import copy
 import subprocess
 import tempfile
 import uuid
@@ -13,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase, override_settings
 from rest_framework_api_key.models import APIKey
 
+from careerbench_runner.conf import PUBLISHABLE_TOOL_SERVERS
 from careerbench_runner.content.models import ContentSnapshot
 from careerbench_runner.core.local_login import LOCAL_ADMIN_EMAIL
 from careerbench_runner.core.models import ProviderKey, ReadOnlyAPIKey, ToolServerBinding
@@ -321,6 +323,17 @@ class ToolServerTests(AdminClientMixin, TestCase):
         self.assertFalse(ToolServerBinding.objects.exists())
         self.assertEqual(settings.JUDGE_TOOL_SERVERS["career_pathways"]["authorization_token"], "from-env")
         self.assertContains(response, "from the .env")
+
+    def test_the_built_in_binding_is_labelled_as_the_default_not_the_env_file(self) -> None:
+        self.env["career_pathways"] = copy.deepcopy(PUBLISHABLE_TOOL_SERVERS["career_pathways"])
+        response = self.client.get("/settings/")
+        self.assertContains(response, "from the built-in default")
+
+    def test_a_different_env_binding_is_not_labelled_as_the_built_in_default(self) -> None:
+        self.env["career_pathways"] = {"url": "https://env.example.org/", "authorization_token": "from-env"}
+        response = self.client.get("/settings/")
+        self.assertNotContains(response, "from the built-in default")
+        self.assertContains(response, "&hellip;-env")
 
     def test_workers_pick_up_a_saved_server_when_a_task_starts(self) -> None:
         ToolServerBinding.objects.create(server="career_pathways", binding={"url": "https://mcp.example.org/", "authorization_token": "k"})

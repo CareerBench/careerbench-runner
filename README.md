@@ -50,42 +50,52 @@ You need Docker (Docker Desktop, or Docker Engine with the Compose plugin). No A
 needed to start the Runner or to browse the bench; keys are only needed to run jobs (see
 [Keys](#keys) below).
 
-**1. Put the bench content next to this folder** and tell the Runner where it is:
+Set it up in seven steps:
 
-```text
-some-folder/
-├── careerbench-runner/     this repository
-└── CareerBench/            the bench content
-```
+1. **Clone the Runner and the bench content into the same folder:**
 
-```bash
-git clone https://github.com/CareerBench/CareerBench.git ../CareerBench
-echo "CAREERBENCH_CONTENT_DIR=../CareerBench" >> .env
-```
+   ```text
+   some-folder/
+   ├── careerbench-runner/     this repository
+   └── CareerBench/            the bench content
+   ```
 
-`CAREERBENCH_CONTENT_DIR` takes a path relative to this folder, or an absolute one. Without
-it, the Runner looks for a sibling folder named `CareerBench`. The content folder must be a
-git checkout, because the Runner records which commit it loaded.
+   ```bash
+   git clone https://github.com/CareerBench/CareerBench.git
+   git clone https://github.com/CareerBench/careerbench-runner.git
+   ```
 
-**2. Start the Runner** from this folder. The first build takes a few minutes:
+   The Runner looks for the content in a sibling folder named `CareerBench`. The content
+   folder must be a git checkout, because the Runner records which commit it loaded. If your
+   checkout has another name or location, set `CAREERBENCH_CONTENT_DIR` in `.env` to its
+   path (relative to the Runner's folder, or absolute) and run `docker compose up -d`.
 
-```bash
-docker compose up -d --build
-```
+2. **Start the Runner.** The first build takes a few minutes:
 
-([`just`](https://github.com/casey/just) users: `just build && just up -d` does the same. Every
-`just` command is a one-line `docker compose` command; see the [`justfile`](./justfile).)
+   ```bash
+   cd careerbench-runner
+   docker compose up -d --build
+   ```
 
-**3. Load the bench content.** Open http://127.0.0.1:1080/settings/ and click **Load content**.
-This copies the personas, goals and criteria into the Runner's database; until you do it, the
-**Bench content** pages are empty. No account or password is needed while the Runner only
-listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
+   ([`just`](https://github.com/casey/just) users: `just build && just up -d` does the same.
+   Every `just` command is a one-line `docker compose` command; see the
+   [`justfile`](./justfile).)
 
-**4. Open http://127.0.0.1:1080/** and browse the bench under **Bench content**. To run it, add
-a provider key on **Settings**, then create a target and start a job from **New job**.
-[Your first job](./docs/operations/first-job.md) walks through it, and through the same steps
-with Swagger or curl. `just admin`, `just load-content` and `just apikey-create` do the same
-from a terminal.
+3. **Load the bench content.** Open http://127.0.0.1:1080/settings/ and click **Load content**.
+   This copies the personas, goals and criteria into the Runner's database; until you do it,
+   the **Bench content** pages are empty. No account or password is needed while the Runner
+   only listens on this machine (see `LOCAL_NO_LOGIN` in `.env.example`).
+4. **Open http://127.0.0.1:1080/** and browse the bench under **Bench content**. You don't
+   need an API key to browse.
+5. **To run the bench, add an API key** on **Settings** (see [Keys](#keys) for which one).
+6. **Create a target** in the Explorer. A target is the AI coach you want to test. The `echo`
+   target needs no key and is the cheapest way to try the whole pipeline.
+7. **Start a job** from **New job**.
+
+For a first test, use a low-cost model, two personas and two goals. That makes four
+conversations. [Your first job](./docs/operations/first-job.md) walks through it, and through
+the same steps with Swagger or curl. `just admin`, `just load-content` and `just apikey-create`
+do the same from a terminal.
 
 To stop the Runner, run `docker compose down` from this folder. Your data is kept for next
 time; `docker compose down -v` deletes it too.
@@ -104,9 +114,8 @@ content.
 
 ### Keys
 
-Save keys on the **Settings** page, or put them in `.env` (`.env.example` lists every setting;
-keep your `CAREERBENCH_CONTENT_DIR` line if you copy it over). A key saved on Settings wins
-over `.env`.
+Save keys on the **Settings** page, or put them in `.env` (copy `.env.example`, which lists every
+setting; `.env` is optional). A key saved on Settings wins over `.env`.
 
 | Key | Needed for |
 |---|---|
@@ -115,7 +124,7 @@ over `.env`.
 | `OPENAI_API_KEY` | Criteria whose LLM judges include OpenAI models. Each criterion's page in the Explorer lists its judges under **Judged by**. Without the key, those judge calls fail |
 | `OPENROUTER_API_KEY` | The `openrouter` target, and judges from any other vendor |
 | `VERTEXAI_PROJECT_ID` | `vertexai/…` judges (Gemini on Vertex AI), which are off until `VERTEXAI_JUDGES_ENABLED=1`. Credentials come from `GCP_APP_CREDS_JSON` or Application Default Credentials |
-| `JUDGE_TOOL_SERVERS` | Criteria whose steps call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. `.env.example` already binds `career_pathways` with a publishable key. Without a binding those criteria are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
+| `JUDGE_TOOL_SERVERS` | Criteria whose steps call MCP tools: the URL and token (or OAuth refresh token) of each tool server they name. The Runner binds `career_pathways` by default with O@W's publishable CareerBench key; set this only to use your own key or add servers. Without a binding those criteria are left out of a run ([Tool servers](./docs/dynamic-evals/tool-servers.md)) |
 
 **Judges from other vendors.** A criterion's LLM judge can be any `vendor/model`. `anthropic/…` and
 `openai/…` are called directly; every other vendor, for example `google/gemini-2.5-pro`, goes

@@ -55,10 +55,15 @@ servers: a URL and API key, which replace that server's `.env` entry) or in
 ### Publishable keys
 
 A server's owner may issue a key meant for every bench user, not a private
-credential each runner brings. Opportunity@Work's `career_pathways` ships one in
-the runner's `.env.example` (bound to `https://mcp.opportunityatwork.org/`). A
-binding saved on the Settings page replaces that entry the same way it replaces
-any other `.env` binding.
+credential each runner brings. Opportunity@Work's `career_pathways` ships one, and the
+runner binds it by default to `https://mcp.opportunityatwork.org/` (the
+`PUBLISHABLE_TOOL_SERVERS` constant in `conf.py`), so the pathways eval runs on a fresh
+checkout with no `.env`. The key is shared by everyone who runs the bench and is
+rate-limited, so `cache_tools` keeps repeat calls off it. To use your own key, bind
+`career_pathways` in `JUDGE_TOOL_SERVERS` (an entry with the same name replaces the
+built-in one; other names are added next to it) or save a binding on the Settings page, which
+replaces either one. Removing the saved binding falls back to the `.env` entry, then to the
+built-in default.
 
 ### Servers with expiring OAuth tokens
 

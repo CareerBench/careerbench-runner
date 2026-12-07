@@ -120,7 +120,7 @@ def save_tool_server(request: HttpRequest) -> HttpResponse:
 def remove_tool_server(request: HttpRequest) -> HttpResponse:
     server = request.POST.get("server", "")
     ToolServerBinding.objects.filter(server=server).delete()
-    messages.success(request, f"{server} removed. The runner falls back to .env, if it binds it.")
+    messages.success(request, f"{server} removed. The runner falls back to .env or the built-in default, if either binds it.")
     return redirect("explorer:settings")
 
 

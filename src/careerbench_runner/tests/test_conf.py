@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from django.test import SimpleTestCase
 
-from careerbench_runner.conf import Config, ConfigError
+from careerbench_runner.conf import PUBLISHABLE_TOOL_SERVERS, Config, ConfigError
 from careerbench_runner.core.management.commands.config_reference import render
 
 
@@ -64,32 +64,54 @@ class ConfigTests(SimpleTestCase):
         self.assertIn("CELERY_TASK_TIME_LIMIT", str(ctx.exception))
 
     def test_judge_tool_servers_bind_a_name_to_an_endpoint(self) -> None:
-        self.assertEqual(Config.from_env({}).judge.tool_servers, {})
+        self.assertEqual(Config.from_env({}).judge.tool_servers, PUBLISHABLE_TOOL_SERVERS)
         cfg = Config.from_env(
             {"JUDGE_TOOL_SERVERS": '{"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t0k"}}'}
         )
         self.assertEqual(
-            cfg.judge.tool_servers,
-            {"occupation_reference": {"url": "https://mcp.example.org/", "authorization_token": "t0k"}},
+            cfg.judge.tool_servers["occupation_reference"],
+            {"url": "https://mcp.example.org/", "authorization_token": "t0k"},
         )
         # URL-only still parses; admission treats it as missing an API key unless auth is "none".
         cfg = Config.from_env({"JUDGE_TOOL_SERVERS": '{"open": {"url": "https://open.example.org/"}}'})
-        self.assertEqual(cfg.judge.tool_servers, {"open": {"url": "https://open.example.org/"}})
+        self.assertEqual(cfg.judge.tool_servers["open"], {"url": "https://open.example.org/"})
         cfg = Config.from_env({"JUDGE_TOOL_SERVERS": '{"open": {"url": "https://open.example.org/", "auth": "none"}}'})
-        self.assertEqual(cfg.judge.tool_servers, {"open": {"url": "https://open.example.org/", "auth": "none"}})
+        self.assertEqual(cfg.judge.tool_servers["open"], {"url": "https://open.example.org/", "auth": "none"})
+
+    def test_career_pathways_is_bound_by_default_and_env_can_replace_it(self) -> None:
+        default = Config.from_env({}).judge.tool_servers["career_pathways"]
+        self.assertEqual(default["url"], "https://mcp.opportunityatwork.org/")
+        self.assertTrue(default["authorization_token"])
+        self.assertEqual(default["cache_tools"], ["lookup_occupation", "eval_recommended_pathways"])
+        self.assertEqual(Config.from_env({"JUDGE_TOOL_SERVERS": ""}).judge.tool_servers, PUBLISHABLE_TOOL_SERVERS)
+
+        own = '{"career_pathways": {"url": "https://mine.example.org/", "authorization_token": "mine"}}'
+        replaced = Config.from_env({"JUDGE_TOOL_SERVERS": own}).judge.tool_servers
+        self.assertEqual(replaced["career_pathways"], {"url": "https://mine.example.org/", "authorization_token": "mine"})
+
+    def test_env_servers_are_added_next_to_the_built_in_one(self) -> None:
+        raw = '{"other": {"url": "https://other.example.org/", "auth": "none"}}'
+        servers = Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers
+        self.assertEqual(set(servers), {"career_pathways", "other"})
+
+    def test_changing_a_loaded_config_does_not_change_the_built_in_binding(self) -> None:
+        servers = Config.from_env({}).judge.tool_servers
+        servers["career_pathways"]["cache_tools"].append("changed")
+        self.assertNotIn("changed", PUBLISHABLE_TOOL_SERVERS["career_pathways"]["cache_tools"])
+        self.assertNotIn("changed", Config.from_env({}).judge.tool_servers["career_pathways"]["cache_tools"])
 
     def test_judge_tool_servers_take_an_oauth_refresh_binding(self) -> None:
         raw = '{"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}}'
         self.assertEqual(
-            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers,
-            {"p": {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}}},
+            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers["p"],
+            {"url": "https://a/", "oauth": {"token_url": "https://a/token", "client_id": "c", "refresh_token": "r"}},
         )
 
     def test_judge_tool_servers_take_cache_tools(self) -> None:
         raw = '{"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}}'
         self.assertEqual(
-            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers,
-            {"p": {"url": "https://a/", "cache_tools": ["lookup_occupation"]}},
+            Config.from_env({"JUDGE_TOOL_SERVERS": raw}).judge.tool_servers["p"],
+            {"url": "https://a/", "cache_tools": ["lookup_occupation"]},
         )
 
     def test_judge_tool_servers_reject_a_bad_shape(self) -> None:
