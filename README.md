@@ -96,8 +96,6 @@ the new copy its own name with `-p` on every command (for example
 `docker compose -p careerbench-checkpoint up -d --build`), and stop the other stack first or
 change the ports in `.env` (`CAREERBENCH_PORT` and friends), because both use port 1080.
 
-[`bench-content-sample`](https://github.com/CareerBench/bench-content-sample) is a small
-stand-in for the bench content: two personas and two goals, enough to try a job, and no criteria.
 Any repository in the bench content layout (published `personas/`, `goals/` and `evals/`, see
 [Bench content and evals](./docs/concepts/evals-and-content.md)) can stand in for the bench
 content.
@@ -193,7 +191,7 @@ repository** button turns it into APA or BibTeX. You can also use this BibTeX en
 Please also report the Runner version or commit you ran, and the commit of the bench content
 it loaded (the Runner records it when you load content). The bench content has its own
 citation, in the
-[careerbench-content README](https://github.com/CareerBench/careerbench-content#how-to-cite).
+[CareerBench README](https://github.com/CareerBench/CareerBench#citation).
 
 ## License
 

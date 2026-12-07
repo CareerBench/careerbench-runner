@@ -26,5 +26,5 @@ references:
     title: "CareerBench: an open benchmark for AI career coaching (bench content)"
     authors:
       - name: "CareerBench Contributors"
-    repository-code: "https://github.com/CareerBench/careerbench-content"
+    repository-code: "https://github.com/CareerBench/CareerBench"
     license: CC-BY-4.0
