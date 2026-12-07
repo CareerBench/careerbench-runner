@@ -1,14 +1,11 @@
 # CareerBench Runner
 
-> **Pre-release: embargoed.** This repository is shared in confidence ahead of its public release on December 7, 2026. Until then, all rights are reserved. If you have been given access as a reviewer, you're welcome to review it and use it as you see fit during the review period. Please don't redistribute it or share it publicly. The open-source license in this repository takes effect at release.
-
-**Status: pre-release.** CareerBench v1.0 is being finalized for release on December 7, 2026.
-This repository is in very active development, with several commits a day, so its features,
-pages and commands may change.
+This repository is in very active development, so its features, pages and commands may
+change.
 
 **CareerBench** is an open benchmark for the quality of AI career coaching: realistic personas
 and goals, and rubric-based quality criteria graded by LLM judges validated against expert human graders.
-More than 30 organizations contributed to it. The bench itself (every persona, goal and quality
+50 organizations contributed to it. The bench itself (every persona, goal and quality
 criterion, with how far each has been validated) lives in the sibling repository
 [CareerBench](https://github.com/CareerBench/CareerBench). Its README
 explains what CareerBench is, who made it, and how the content was made and validated.
@@ -194,6 +191,27 @@ will follow throughout 2027.
 - **Report a security problem:** use
   [private vulnerability reporting](https://github.com/CareerBench/careerbench-runner/security/advisories/new),
   not a public issue.
+
+## Citation
+
+If you use CareerBench Runner in your research, please cite it. GitHub's **Cite this
+repository** button gives APA and BibTeX from [CITATION.cff](CITATION.cff). You can also use
+this entry:
+
+```bibtex
+@software{careerbench_runner,
+  author  = {{CareerBench Contributors}},
+  title   = {{CareerBench Runner}},
+  year    = {2026},
+  version = {1.0.0},
+  url     = {https://github.com/CareerBench/careerbench-runner},
+  note    = {Licensed under Apache-2.0}
+}
+```
+
+Also report the Runner version or commit you ran, and the commit of the bench content it
+loaded (the Runner records it when you load content). The bench content has its own
+[citation](https://github.com/CareerBench/CareerBench#citation).
 
 ## License
 

@@ -1,15 +1,13 @@
 # Start here
 
-**Pre-release.** This is a pre-release copy of CareerBench, shared in confidence until its
-public release on December 7, 2026. The content changes several times a day, so what you
-see here may change.
+The content changes often, so what you see here may change.
 
 ## What CareerBench is
 
 CareerBench is an open benchmark for the quality of AI career advice. It tests an AI career
 coaching agent in realistic coaching conversations with simulated learners. Then it grades each
 conversation against quality criteria that career coaches and other subject-matter
-experts wrote. More than 30 organizations contributed to it, including workforce
+experts wrote. 50 organizations contributed to it, including workforce
 development nonprofits, schools, career-services providers, education technology
 companies, researchers and AI labs.
 
